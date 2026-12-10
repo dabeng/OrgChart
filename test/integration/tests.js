@@ -5,7 +5,7 @@ const should = chai.should();
 chai.use(sinonChai);
 require('jsdom-global')();
 process.env.ORGCHART_TEST = '1';
-const OrgChart = require('../../src/js/orgchart');
+const OrgChart = require('../../dist/js/orgchart');
 const getState = OrgChart.__testing__.getState;
 const setState = OrgChart.__testing__.setState;
 

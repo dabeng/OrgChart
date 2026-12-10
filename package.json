@@ -1,16 +1,19 @@
 {
   "name": "orgchart",
-  "version": "8.0.0",
+  "version": "8.1.0",
   "description": "Simple and direct organization chart(tree-like hierarchy) library based on pure DOM.",
   "main": "./dist/js/orgchart.min.js",
+  "types": "./dist/js/orgchart.d.ts",
   "style": [
     "./dist/css/orgchart.min.css"
   ],
   "scripts": {
     "test": "gulp test",
+    "test:types": "gulp type-tests",
+    "compile": "gulp compile",
     "unit-tests": "gulp unit-tests",
     "integration-tests": "gulp integration-tests",
-    "compatibility-tests": "mocha test/compatibility/*.tests.js",
+    "compatibility-tests": "gulp compatibility-tests",
     "e2e-tests": "gulp e2e-tests",
     "e2e-tests:collapse": "gulp collapse-e2e-tests",
     "e2e-tests:family-tree": "gulp family-tree-e2e-tests",
@@ -70,6 +73,7 @@
     "puppeteer": "^25.14.0",
     "sinon": "^22.1.0",
     "sinon-chai": "^4.0.1",
-    "stylelint": "^17.16.0"
+    "stylelint": "^17.16.0",
+    "typescript": "~5.9.3"
   }
 }

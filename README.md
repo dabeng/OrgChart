@@ -6,7 +6,7 @@
 
 OrgChart renders interactive organization charts from hierarchical data using the native DOM. No jQuery is required.
 
-**Other versions:** [Vanilla JavaScript (ES6)](https://dabeng.github.io/orgchartjs/) · [Web Components](https://dabeng.github.io/webcomponents-orgchart/) · [Vue.js](https://dabeng.github.io/vue-orgchart/) · [Angular](https://dabeng.github.io/angular-orgchart/) · [React](https://dabeng.github.io/react-orgchart/)
+**Other versions:** [Vanilla JavaScript (ES6)](https://github.com/dabeng/orgchartjs) · [Web Components](https://github.com/dabeng/webcomponents-orgchart) · [Vue.js](https://github.com/dabeng/vue-orgchart) · [Angular](https://github.com/dabeng/angular-orgchart) · [React](https://github.com/dabeng/react-orgchart)
 
 ## Foreword
 First of all, thanks a lot for [wesnolte](https://github.com/wesnolte)'s great work:blush: -- [jOrgChart](https://github.com/wesnolte/jOrgChart). The thought that using nested tables to build out the tree-like organization chart is amazing. This idea is more simple and direct than its counterparts based on svg
@@ -49,6 +49,24 @@ $ bower install orgchart
 $ npm install orgchart
 ```
 In CommonJS environments, `require('orgchart')` exports the `OrgChart` constructor directly.
+
+### TypeScript
+
+Starting with 8.1.0, `orgchart` includes its own type declarations; no `@types` package is needed. Use a default import with ES module interop, or `import OrgChart = require('orgchart')` in CommonJS:
+
+```ts
+import OrgChart from 'orgchart';
+
+interface Employee { id: number; name: string; department: string }
+const chart = new OrgChart<Employee>('#chart-container', {
+  data: { id: 1, name: 'Taylor', department: 'Engineering' },
+  createNode(node, employee) { node.title = employee.department; }
+});
+```
+
+The browser script still exposes `window.OrgChart`. Contributors should edit `src/orgchart.ts` and run `npm run build` to regenerate the distribution; `npm run test:types` checks the package's public types.
+
+The core and the public TypeScript consumer tests both use `strict` mode with no exceptions. The core also checks return paths with `noImplicitReturns`.
 
 FYI, [How to use jQuery Orchart in React](https://stackblitz.com/edit/vitejs-vite-hqv4nbdt)
 

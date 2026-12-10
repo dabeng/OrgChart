@@ -1,4 +1,5 @@
 # compiled output
+/.build/
 /demo/js
 /demo/css/font-awesome.min.css
 /demo/css/orgchart.css

@@ -1,5 +1,6 @@
 const gulp = require('gulp');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
+const fs = require('node:fs');
 const browserSync = require('browser-sync').create();
 const uglify = require('gulp-uglify');
 const rename = require("gulp-rename");
@@ -30,7 +31,7 @@ const paths = {
   srcFiles: 'src/**/*',
   srcHTML: 'src/**/*.html',
   srcCSS: 'src/css/*.css',
-  srcJS: 'src/js/*.js',
+  compiledJS: 'dist/js/orgchart.js',
   demo: 'demo',
   demoFiles: 'demo/**/*',
   demoHTML: 'demo/**/*.html',
@@ -46,21 +47,44 @@ const paths = {
   distJSFolder: 'dist/js'
 };
 
-gulp.task('unit-tests', function () {
-  return runMocha(['test/unit/*.js']);
+const tsc = (project) => execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), '-p', project], { stdio: 'inherit' });
+
+gulp.task('compile', function (done) {
+  tsc('tsconfig.json');
+  fs.mkdirSync(paths.distJSFolder, { recursive: true });
+  const compiled = fs.readFileSync('.build/orgchart.js', 'utf8');
+  fs.writeFileSync(paths.compiledJS, '(function (module) {\n' + compiled +
+    '\n})(typeof module === "object" && typeof module.exports === "object" ? module : { set exports(value) { window.OrgChart = value; } });\n');
+  fs.writeFileSync('dist/js/orgchart.d.ts', fs.readFileSync('.build/orgchart.d.ts', 'utf8') + '\nexport as namespace OrgChart;\n');
+  done();
 });
+
+gulp.task('type-tests', gulp.series('compile', function (done) {
+  const consumer = '.build/type-consumer';
+  const pkg = consumer + '/node_modules/orgchart';
+  fs.cpSync('test/types', consumer, { recursive: true });
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.copyFileSync('package.json', pkg + '/package.json');
+  fs.cpSync(paths.distJSFolder, pkg + '/dist/js', { recursive: true });
+  tsc(consumer);
+  done();
+}));
+
+gulp.task('unit-tests', gulp.series('compile', function () {
+  return runMocha(['test/unit/*.js']);
+}));
 
 gulp.task('integration-tests', gulp.series('unit-tests', function () {
   return runMocha(['test/integration/*.js']);
 }));
 
-gulp.task('compatibility-tests', function () {
+gulp.task('compatibility-tests', gulp.series('type-tests', function () {
   return runMocha(['test/compatibility/*.tests.js']);
-});
+}));
 
 gulp.task('addAssets', gulp.series('integration-tests', function () {
   const jsFiles = gulp.src([
-      paths.srcJS,
+      paths.compiledJS,
       'node_modules/html2canvas/dist/html2canvas.min.js',
       'node_modules/jspdf/dist/jspdf.umd.min.js'
     ])
@@ -117,25 +141,22 @@ gulp.task('family-tree-e2e-tests', gulp.series('addAssets', function () {
 
 gulp.task('test', gulp.series('compatibility-tests', 'e2e-tests'));
 
-gulp.task('cleanupJS', function() {
-  return deletePaths([paths.distJSFolder + '/**']);
-});
-
 gulp.task('eslint', function () {
-  return gulp.src(paths.srcJS)
+  return gulp.src(paths.compiledJS)
     .pipe(eslint.format())
     .pipe(eslint.failOnError());
 });
 
-gulp.task('js', gulp.series('cleanupJS', 'eslint', 'test', function () {
-  return gulp.src(paths.srcJS)
-    .pipe(gulp.dest(paths.distJSFolder))
+gulp.task('minifyJS', function () {
+  return gulp.src(paths.compiledJS)
     .pipe(sourcemaps.init())
     .pipe(uglify())
     .pipe(rename('orgchart.min.js'))
     .pipe(sourcemaps.write('./'))
     .pipe(gulp.dest(paths.distJSFolder));
-}));
+});
+
+gulp.task('js', gulp.series('test', 'eslint', 'minifyJS'));
 
 gulp.task('cleanupCSS', function() {
   return deletePaths([paths.distCSSFolder + '/**']);

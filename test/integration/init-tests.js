@@ -4,7 +4,7 @@ const sinonChai = require('sinon-chai').default;
 const should = chai.should();
 chai.use(sinonChai);
 require('jsdom-global')();
-const OrgChart = require('../../src/js/orgchart');
+const OrgChart = require('../../dist/js/orgchart');
 
 function query(selector, root) {
   return (root || document).querySelector(selector);

@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "ES2020",
+    "module": "Node16",
+    "types": []
+  },
+  "include": ["*.ts", "*.mts"]
+}

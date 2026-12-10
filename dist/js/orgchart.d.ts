@@ -1,0 +1,128 @@
+interface OrgChart<T extends object = Record<string, unknown>> {
+    readonly chart: HTMLDivElement | null;
+    readonly chartContainer: HTMLElement | null;
+    init(options?: Partial<OrgChart.Options<T>>): this;
+    destroy(): this;
+    setOptions(options: Partial<OrgChart.Options<T>>): this;
+    setOptions<K extends keyof OrgChart.Options<T>>(name: K, value: OrgChart.Options<T>[K]): this;
+    attachMinimap(): void;
+    detachMinimap(): void;
+    updateMinimap(forceRefresh?: boolean): void;
+    addAncestors(data: OrgChart.NodeData<T>, parentId: OrgChart.Id): void;
+    addDescendants(data: OrgChart.Branches<T>, parent: HTMLElement): void;
+    addParent(root: HTMLElement, data: OrgChart.NodeData<T>): void;
+    addChildren(node: HTMLElement, data: OrgChart.Branches<T>): void;
+    addSiblings(node: HTMLElement, data: OrgChart.Branches<T> | OrgChart.NodeData<T>): void;
+    removeNodes(node: HTMLElement): void;
+    getHierarchy(includeNodeData?: false): OrgChart.Hierarchy | string;
+    getHierarchy(includeNodeData: true): OrgChart.Hierarchy<T> | string;
+    getHierarchy(includeNodeData: boolean): OrgChart.Hierarchy | OrgChart.Hierarchy<T> | string;
+    getFlatDatasource(): (T & {
+        id: OrgChart.Id;
+        parent_id: OrgChart.Id | null;
+        family_id?: string;
+    })[] | string;
+    getNodeState(node: HTMLElement, relation?: OrgChart.Relation | 'self'): {
+        exist: boolean;
+        visible: boolean;
+    };
+    getParent(node: HTMLElement): HTMLElement | null;
+    getChildren(node: HTMLElement): HTMLElement[];
+    getSiblings(node: HTMLElement): HTMLElement[];
+    getRelatedNodes(node: HTMLElement, relation: 'parent'): HTMLElement | null;
+    getRelatedNodes(node: HTMLElement, relation: 'siblings' | 'children'): HTMLElement[];
+    getRelatedNodes(node: HTMLElement, relation: OrgChart.Relation): HTMLElement | HTMLElement[] | null;
+    hideParent(node: HTMLElement): void;
+    showParent(node: HTMLElement): void;
+    hideChildren(node: HTMLElement): void;
+    showChildren(node: HTMLElement): void;
+    hideSiblings(node: HTMLElement, direction?: 'left' | 'right'): void;
+    showSiblings(node: HTMLElement, direction?: 'left' | 'right'): void;
+    setChartScale(chart: HTMLElement | null, multiplier: number, anchor?: {
+        x: number;
+        y: number;
+    }): void;
+    export(filename?: string, extension?: OrgChart.Extension): Promise<HTMLCanvasElement> | false;
+    exportPNG(canvas: HTMLCanvasElement, filename: string): void;
+    exportPDF(canvas: HTMLCanvasElement, filename: string, scale?: number): void;
+}
+declare namespace OrgChart {
+    type Id = string | number;
+    type Extension = 'png' | 'pdf';
+    type Relation = 'parent' | 'children' | 'siblings';
+    type Container = string | HTMLElement;
+    type NodeData<T extends object = Record<string, unknown>> = T & {
+        id?: Id;
+        name?: string;
+        title?: string;
+        parent_id?: Id | null;
+        children?: Branches<T>;
+        className?: string;
+        collapsed?: boolean;
+        hybrid?: boolean;
+        compact?: boolean;
+    };
+    type Branches<T extends object> = NodeData<T>[] | NodeData<T>[][];
+    type DataSource<T extends object = Record<string, unknown>> = HTMLUListElement | NodeData<T> | Branches<T>;
+    type HierarchyNode<T extends object> = T & {
+        id: Id;
+        children?: HierarchyNode<T>[] | HierarchyNode<T>[][];
+    };
+    type Hierarchy<T extends object = object> = HierarchyNode<T> | HierarchyNode<T>[][];
+    type Icon = 'theme' | 'parentNode' | 'expandToUp' | 'collapseToDown' | 'collapseToLeft' | 'expandToRight' | 'backToCompact' | 'backToLoose' | 'collapsed' | 'expanded' | 'spinner';
+    interface ChartOptions<T extends object = Record<string, unknown>> {
+        data: DataSource<T>;
+        chartContainer?: Container;
+        container?: Container;
+        direction?: 't2b' | 'b2t' | 'l2r' | 'r2l';
+        pan?: boolean;
+        zoom?: boolean;
+        minimap?: boolean;
+        zoominLimit?: number;
+        zoomoutLimit?: number;
+        draggable?: boolean;
+        drag?: boolean;
+        toggleSiblingsResp?: boolean;
+        visibleLevel?: number | boolean;
+        verticalLevel?: number;
+        nodeId?: string;
+        nodeTitle?: string;
+        nodeContent?: string;
+        chartClass?: string;
+        icons?: Partial<Record<Icon, string>>;
+        exportButton?: boolean;
+        exportButtonName?: string;
+        exportFilename?: string;
+        exportFileextension?: Extension;
+        exportScale?: number;
+        compact?: boolean | ((data: NodeData<T>) => boolean);
+        createNode?: (node: HTMLElement, data: NodeData<T>) => void;
+        nodeTemplate?: (data: NodeData<T>) => string;
+        dropCriteria?: (dragged: HTMLElement, parent: HTMLElement | null, target: HTMLElement) => boolean;
+        initCompleted?: (chart: HTMLDivElement) => void;
+    }
+    type Options<T extends object = Record<string, unknown>> = ChartOptions<T> & ({
+        chartContainer: Container;
+    } | {
+        container: Container;
+    });
+    type Arguments<T extends object> = [options: Options<T>] | [container: Container, options: ChartOptions<T>];
+    interface Constructor {
+        new (...args: ListArguments): OrgChart;
+        new <T extends object = Record<string, unknown>>(...args: Arguments<T>): OrgChart<T>;
+        (...args: ListArguments): OrgChart;
+        <T extends object = Record<string, unknown>>(...args: Arguments<T>): OrgChart<T>;
+    }
+    type ListArguments = [options: Options & {
+        data: HTMLUListElement;
+    }] | [
+        container: Container,
+        options: ChartOptions & {
+            data: HTMLUListElement;
+        }
+    ];
+}
+declare const OrgChart: OrgChart.Constructor;
+export = OrgChart;
+
+export as namespace OrgChart;

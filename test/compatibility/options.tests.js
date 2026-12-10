@@ -3,7 +3,7 @@ const sinon = require('sinon');
 
 require('jsdom-global')();
 
-const OrgChart = require('../../src/js/orgchart');
+const OrgChart = require('../../dist/js/orgchart');
 const getState = OrgChart.__testing__.getState;
 const defaultOptions = new OrgChart().defaultOptions;
 const customIcons = Object.fromEntries(Object.entries(defaultOptions.icons).map(function (entry) {

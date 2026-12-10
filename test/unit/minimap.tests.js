@@ -6,7 +6,7 @@ chai.use(sinonChai);
 require('jsdom-global')();
 process.env.ORGCHART_TEST = '1';
 
-const OrgChart = require('../../src/js/orgchart');
+const OrgChart = require('../../dist/js/orgchart');
 
 function query(selector, root) {
   return (root || document).querySelector(selector);

@@ -10,17 +10,77 @@
  */
 'use strict';
 
-(function (factory) {
-  if (typeof module === 'object' && typeof module.exports === 'object') {
-    module.exports = factory(window, document);
-  } else {
-    window.OrgChart = factory(window, document);
+type PdfDocument = { addImage(image: string, format: string, x: number, y: number, width: number, height: number): void; save(filename: string): void };
+type PdfConstructor = new (options: { orientation: string; unit: string; format: number[] }) => PdfDocument;
+type Renderer = (chart: HTMLElement, options: { width: number; height: number; scale: number; useCORS: boolean; onclone(doc: Document): void }) => Promise<HTMLCanvasElement>;
+type ChartWindow = Window & typeof globalThis & { jsPDF?: PdfConstructor; jspdf?: { jsPDF: PdfConstructor }; html2canvas?: Renderer };
+declare const html2canvas: Renderer | undefined;
+declare const exports: object | undefined;
+
+type Branches = OrgChart.Branches<Record<string, unknown>>;
+type DefaultOptions = Required<Omit<OrgChart.ChartOptions, 'data' | 'chartContainer' | 'container' | 'verticalLevel' |
+  'nodeContent' | 'drag' | 'compact' | 'createNode' | 'nodeTemplate' | 'dropCriteria' | 'initCompleted'>> &
+  { icons: Record<OrgChart.Icon, string>; visibleLevel: number };
+type ResolvedOptions = OrgChart.ChartOptions & DefaultOptions & { ajaxURL?: unknown };
+type Wrapped<E> = E | { originalEvent: E };
+function nativeOf<E extends object>(event: Wrapped<E>): E {
+  return 'originalEvent' in event ? event.originalEvent : event;
+}
+interface NodeAction {
+  originalEvent?: NodeAction;
+  type?: string;
+  target?: EventTarget | null;
+  currentTarget?: EventTarget | null;
+  node?: HTMLElement | null;
+  nodeContainer?: Element | null;
+  compactNode?: HTMLElement;
+  parent?: Element | null;
+  edge?: Element | null;
+  topEdge?: Element | null;
+  toggleButton?: HTMLElement | null;
+  animatedNode?: Element | null;
+  animatedNodes?: Element[];
+  visibleNodes?: Element[];
+  siblingNodes?: Element[];
+  vNodes?: Element[];
+  direction?: 'left' | 'right';
+  dropZone?: HTMLElement;
+}
+type PanEndAction = { chart?: HTMLElement | null; currentTarget?: EventTarget | null; originalEvent?: PanEndAction };
+type DragAction = Wrapped<DragEvent> & { sourceNode?: HTMLElement; draggedNode?: HTMLElement; dropZone?: HTMLElement };
+type TouchAction = Wrapped<TouchEvent> & { draggedNode?: HTMLElement };
+type TransitionCancel = (() => void) & { element: HTMLElement };
+
+function createOrgChart(window: ChartWindow, document: Document) {
+  // Method groups share one prototype at runtime; their receiver is the chart, not the group.
+  interface RuntimeChart extends ChartState, Omit<OrgChart, 'chart' | 'chartContainer'>, Omit<typeof methods, keyof OrgChart> {
+    init(options?: Partial<OrgChart.Options>): this;
   }
-}(function (window, document, undefined) {
+  type ActiveChart = RuntimeChart & { chart: HTMLDivElement; chartContainer: HTMLElement };
+  interface ChartState {
+    chart: HTMLDivElement | null;
+    chartContainer: HTMLElement | null;
+    opts: Partial<OrgChart.ChartOptions>;
+    defaultOptions: DefaultOptions;
+    options: ResolvedOptions;
+    nodeIndex: WeakMap<object, HTMLElement>;
+    datasource: OrgChart.NodeData | Branches;
+    touchHandled: boolean;
+    touchMoved: boolean;
+    touchTargetNode: HTMLElement | null;
+    touchDragImage?: HTMLElement | null;
+    touchDragFrame?: number | null;
+    touchDragPoint?: { x: number; y: number } | null;
+    touchDragImageOffset?: { x: number; y: number } | null;
+    exportButtonElement: HTMLButtonElement | null;
+    downloadAnchorElement?: HTMLAnchorElement | null;
+    exportMaskElement?: HTMLElement | null;
+    exportState?: { active: boolean; mask: HTMLElement; promise?: Promise<HTMLCanvasElement> } | null;
+  }
   const elementDataStore = new WeakMap();
   const nodeLayoutStore = new WeakMap();
   let exportSequence = 0;
-  const getWindow = () => (typeof globalThis !== 'undefined' && globalThis.window ? globalThis.window : window);
+  const getWindow = (): ChartWindow => (typeof globalThis !== 'undefined' && globalThis.window ? globalThis.window : window);
   const getDocument = () => {
     const currentWindow = getWindow();
     return currentWindow && currentWindow.document
@@ -28,24 +88,37 @@
       : (typeof globalThis !== 'undefined' && globalThis.document ? globalThis.document : document);
   };
 
-  const isElement = (value) => value && (value.nodeType === 1 || value.nodeType === 9 || value === getWindow());
-  const isNode = (value) => value && typeof value.nodeType === 'number';
-  const isNodeList = (value) => value && typeof value.length === 'number' && typeof value !== 'string' && !isNode(value);
-  const isHtmlString = (value) => typeof value === 'string' && value.trim().startsWith('<') && value.trim().endsWith('>');
-  const isPlainObject = (value) => Object.prototype.toString.call(value) === '[object Object]';
-  const unique = (elements) => Array.from(new Set(elements.filter(Boolean)));
+  const isNode = (value: unknown): value is Node => !!value && typeof value === 'object' && 'nodeType' in value && typeof value.nodeType === 'number';
+  const isElementNode = (value: EventTarget | null | undefined): value is Element =>
+    !!value && 'nodeType' in value && value.nodeType === 1;
+  const isHtmlElement = (value: EventTarget | null): value is HTMLElement =>
+    isElementNode(value) && value.namespaceURI === 'http://www.w3.org/1999/xhtml';
+  const isStyledElement = (element: Element): element is HTMLElement | SVGElement | MathMLElement => 'style' in element;
+  const isNodeList = (value: unknown): value is ArrayLike<unknown> => !!value && typeof value === 'object' && 'length' in value && typeof value.length === 'number' && !isNode(value);
+  const isHtmlString = (value: unknown) => typeof value === 'string' && value.trim().startsWith('<') && value.trim().endsWith('>');
+  const isPlainObject = (value: unknown): value is Record<string, unknown> => Object.prototype.toString.call(value) === '[object Object]';
+  const unique = <T>(elements: T[]): T[] => Array.from(new Set(elements.filter(Boolean)));
 
-  function getElement(input, context) {
-    return normalizeInput(input, context || getDocument())[0] || null;
+  function getElement(input: unknown, context?: ParentNode): HTMLElement | null {
+    const node = normalizeInput(input, context || getDocument())[0];
+    return isHtmlElement(node) ? node : null;
   }
 
-  function getElements(input, context) {
-    return normalizeInput(input, context || getDocument());
+  function getElements(input: unknown, context?: ParentNode): HTMLElement[] {
+    return normalizeInput(input, context || getDocument()).filter((node): node is HTMLElement => isHtmlElement(node));
   }
 
-  function getChildNodesContainer(nodeElement) {
+  function findAll<E extends Element = HTMLElement>(parent: ParentNode, selector: string): E[] {
+    return Array.from(parent.querySelectorAll<E>(selector));
+  }
+
+  function childrenOf(parent: Element): Element[] {
+    return Array.from(parent.children);
+  }
+
+  function getChildNodesContainer(nodeElement: Element) {
     const nodeData = getState(nodeElement, 'sourceData');
-    const containers = Array.from(nodeElement.parentElement ? nodeElement.parentElement.children : []).filter(function (element) {
+    const containers = (nodeElement?.parentElement ? childrenOf(nodeElement.parentElement) : []).filter(function (element) {
       return element.classList.contains('nodes');
     });
     const ownedContainer = containers.find(function (container) {
@@ -62,42 +135,42 @@
       return nextElement;
     }
     if (nodeElement.parentElement && nodeElement.parentElement.classList.contains('hierarchy')) {
-      return Array.from(nodeElement.parentElement.children).find(function (element) {
+      return childrenOf(nodeElement.parentElement).find(function (element) {
         return element.classList.contains('nodes');
       }) || null;
     }
     return null;
   }
 
-  function getChildControlNode(nodeElement) {
+  function getChildControlNode(nodeElement: HTMLElement) {
     const familyElement = nodeElement.parentElement;
     if (getChildNodesContainer(nodeElement) || !familyElement || !familyElement.classList.contains('couple')) {
       return nodeElement;
     }
-    const containers = Array.from(familyElement.children).filter(function (element) {
+    const containers = childrenOf(familyElement).filter(function (element) {
       return element.classList.contains('nodes');
     });
     if (containers.length !== 1) {
       return nodeElement;
     }
     const parentData = getState(containers[0], 'parentData');
-    return Array.from(familyElement.children).find(function (element) {
+    return childrenOf(familyElement).filter(isHtmlElement).find(function (element) {
       return element.classList.contains('node') && getState(element, 'sourceData') === parentData;
     }) || nodeElement;
   }
 
-  function mergeObjects() {
-    return Object.assign.apply(Object, [{}].concat(Array.from(arguments)));
+  function mergeObjects(...objects: object[]) {
+    return Object.assign({}, ...objects);
   }
 
-  function mergeChartOptions(defaults) {
+  function mergeChartOptions(defaults: DefaultOptions, ...overridesList: (Partial<OrgChart.ChartOptions> | undefined)[]): ResolvedOptions {
     const options = mergeObjects({}, defaults);
     options.icons = mergeObjects({}, defaults.icons);
-    Array.from(arguments).slice(1).forEach(function (overrides) {
+    overridesList.forEach(function (overrides) {
       if (!overrides) {
         return;
       }
-      Object.assign(options, overrides, { icons: mergeObjects({}, options.icons, overrides.icons) });
+      Object.assign(options, overrides, { icons: mergeObjects({}, options.icons, overrides.icons ?? {}) });
       if (Object.prototype.hasOwnProperty.call(overrides, 'drag')
         && !Object.prototype.hasOwnProperty.call(overrides, 'draggable')) {
         options.draggable = overrides.drag;
@@ -124,15 +197,24 @@
     return options;
   }
 
-  function normalizeDatasource(data, nodeId) {
-    if (!Array.isArray(data) || Array.isArray(data[0])) {
+  function isFamilySource(rows: OrgChart.Branches<Record<string, unknown>>): rows is OrgChart.NodeData[][] {
+    return Array.isArray(rows[0]);
+  }
+
+  function isListDatasource(data: OrgChart.DataSource): data is HTMLUListElement {
+    return isNode(data) && isElementNode(data) && data.tagName === 'UL';
+  }
+
+  function normalizeDatasource(data: OrgChart.DataSource<Record<string, unknown>>, nodeId: string) {
+    if (!Array.isArray(data) || isFamilySource(data)) {
       return data;
     }
     if (!data.length) {
       return {};
     }
-    const nodes = new Map();
-    const roots = [];
+    type FlatTree = Record<string, unknown> & { children?: FlatTree[] };
+    const nodes = new Map<string, FlatTree>();
+    const roots: FlatTree[] = [];
     data.forEach(function (row) {
       const id = row && row[nodeId];
       if (!isPlainObject(row) || (typeof id !== 'string' && typeof id !== 'number')
@@ -143,18 +225,19 @@
       if (nodes.has(key)) {
         throw new Error('Duplicate node ID in flat datasource: ' + key);
       }
-      nodes.set(key, Object.assign({}, row, { children: [] }));
+      // Flat rows derive children exclusively from parent_id.
+      const { children: _children, ...record } = row;
+      nodes.set(key, record);
     });
-    data.forEach(function (row) {
-      const node = nodes.get(String(row[nodeId]));
-      if (row.parent_id === null || row.parent_id === undefined) {
+    nodes.forEach(function (node) {
+      if (node.parent_id === null || node.parent_id === undefined) {
         roots.push(node);
       } else {
-        const parent = nodes.get(String(row.parent_id));
+        const parent = nodes.get(String(node.parent_id));
         if (!parent) {
-          throw new Error('Missing parent in flat datasource: ' + row.parent_id);
+          throw new Error('Missing parent in flat datasource: ' + node.parent_id);
         }
-        parent.children.push(node);
+        (parent.children ??= []).push(node);
       }
     });
     if (roots.length !== 1) {
@@ -162,14 +245,11 @@
     }
     const pending = [roots[0]];
     let visitedCount = 0;
-    while (pending.length) {
-      const node = pending.pop();
+    let node: FlatTree | undefined;
+    while ((node = pending.pop()) !== undefined) {
       visitedCount += 1;
-      node.children.forEach(function (child) {
-        pending.push(child);
-      });
-      if (!node.children.length) {
-        delete node.children;
+      if (node.children) {
+        for (const child of node.children) pending.push(child);
       }
     }
     if (visitedCount !== nodes.size) {
@@ -178,7 +258,8 @@
     return roots[0];
   }
 
-  function cloneDatasource(data) {
+  function cloneDatasource<T>(data: T): T;
+  function cloneDatasource(data: unknown): unknown {
     if (Array.isArray(data)) {
       return data.map(cloneDatasource);
     }
@@ -192,7 +273,7 @@
     return copy;
   }
 
-  function prepareNodeData(data, resetLayout) {
+  function prepareNodeData(data: unknown, resetLayout = false) {
     if (Array.isArray(data)) {
       data.forEach(function (item) {
         prepareNodeData(item, resetLayout);
@@ -224,57 +305,56 @@
         delete data[key];
       }
     });
-    (data.children || []).forEach(function (child) {
-      prepareNodeData(child, resetLayout);
-    });
+    if (Array.isArray(data.children)) data.children.forEach(child => prepareNodeData(child, resetLayout));
   }
 
-  function usesCompactLayout(data, options, level) {
+  function usesCompactLayout(data: OrgChart.NodeData, options: Pick<OrgChart.ChartOptions, "verticalLevel">, level: number) {
     return !!data.compact && !data.hybrid && !data.vertical
       && !(options.verticalLevel && level + 1 >= options.verticalLevel);
   }
 
-  function findDataLocation(datasource, target) {
-    let location = null;
-    const visit = function (data, parent, list, index, outerList, outerIndex) {
-      if (location) {
-        return;
-      }
+  type DataBranch = OrgChart.NodeData | DataBranch[];
+  interface DataLocation {
+    parent: OrgChart.NodeData | null;
+    list: DataBranch[] | null;
+    index: number;
+    outerList: DataBranch[] | null;
+    outerIndex: number;
+  }
+  function findDataLocation(datasource: DataBranch, target: OrgChart.NodeData): DataLocation | null {
+    const visit = function (data: DataBranch, parent: OrgChart.NodeData | null, list: DataBranch[] | null,
+      index: number, outerList: DataBranch[] | null, outerIndex: number): DataLocation | null {
       if (Array.isArray(data)) {
-        data.forEach(function (item, itemIndex) {
-          visit(item, parent, data, itemIndex, list, index);
-        });
+        for (const [itemIndex, item] of data.entries()) {
+          const found = visit(item, parent, data, itemIndex, list, index);
+          if (found) return found;
+        }
       } else if (data === target) {
-        location = { parent: parent, list: list, index: index, outerList: outerList, outerIndex: outerIndex };
-      } else if (data && data.children) {
-        visit(data.children, data, null, null, null, null);
+        return { parent, list, index, outerList, outerIndex };
+      } else if (data?.children) {
+        return visit(data.children, data, null, -1, null, -1);
       }
+      return null;
     };
-    visit(datasource, null, null, null, null, null);
-    return location;
+    return visit(datasource, null, null, -1, null, -1);
   }
 
-  function hasHybridNodes(data) {
+  function hasHybridNodes(data: DataBranch): boolean {
     if (Array.isArray(data)) {
       return data.some(hasHybridNodes);
     }
     return !!data && (data.hybrid === true || (Array.isArray(data.children) && data.children.some(hasHybridNodes)));
   }
 
-  function forEachValue(collection, callback) {
-    if (Array.isArray(collection) || isNodeList(collection)) {
-      for (let index = 0; index < collection.length; index += 1) {
-        if (callback.call(collection[index], index, collection[index]) === false) {
-          break;
-        }
+  function forEachValue<T>(collection: ArrayLike<T>, callback: (this: T, key: number, value: T) => unknown) {
+    for (let index = 0; index < collection.length; index += 1) {
+      if (callback.call(collection[index], index, collection[index]) === false) {
+        break;
       }
-      return collection;
     }
-    Object.keys(collection || {}).some((key) => callback.call(collection[key], key, collection[key]) === false);
-    return collection;
   }
 
-  function createEventLike(type) {
+  function createEventLike(type: string) {
     return {
       type,
       defaultPrevented: false,
@@ -287,20 +367,20 @@
     };
   }
 
-  function normalizeSelector(selector) {
+  function normalizeSelector(selector: string) {
     if (!selector) {
       return selector;
     }
     return selector.replace(/:not\("([^"]+)"\)/g, ':not($1)');
   }
 
-  function parseSelector(selector) {
+  function parseSelector(selector: string) {
     const normalizedSelector = normalizeSelector(selector || '*');
     const meta = {
       selector: normalizedSelector,
       first: false,
       last: false,
-      gt: null,
+      gt: null as number | null,
       hidden: false,
       visible: false
     };
@@ -328,16 +408,17 @@
     return meta;
   }
 
-  function isVisibleElement(element, cache) {
+  function isVisibleElement(element: Element | null, cache?: WeakMap<Element, boolean>): boolean {
     if (!element || element.nodeType !== 1) {
       return false;
     }
-    const visited = [];
+    const visited: Element[] = [];
     let visible = true;
-    let currentElement = element;
+    let currentElement: Element | null = element;
     while (currentElement && currentElement.nodeType === 1) {
-      if (cache && cache.has(currentElement)) {
-        visible = cache.get(currentElement);
+      const cached = cache?.get(currentElement);
+      if (cached !== undefined) {
+        visible = cached;
         break;
       }
       visited.push(currentElement);
@@ -355,7 +436,7 @@
     return visible;
   }
 
-  function matchesSelector(element, selector) {
+  function matchesSelector(element: Element, selector: string) {
     if (!selector || selector === '*') {
       return true;
     }
@@ -369,7 +450,7 @@
     }
   }
 
-  function filterBySelector(elements, selector) {
+  function filterBySelector(elements: Element[], selector: string) {
     const meta = parseSelector(selector);
     let filtered = elements.filter((element) => matchesSelector(element, meta.selector));
     if (meta.hidden) {
@@ -380,8 +461,9 @@
       const cache = new WeakMap();
       filtered = filtered.filter((element) => isVisibleElement(element, cache));
     }
-    if (meta.gt !== null) {
-      filtered = filtered.filter((_, index) => index > meta.gt);
+    const { gt } = meta;
+    if (gt !== null) {
+      filtered = filtered.filter((_, index) => index > gt);
     }
     if (meta.first) {
       filtered = filtered.slice(0, 1);
@@ -392,29 +474,29 @@
     return filtered;
   }
 
-  function createNodesFromHtml(html) {
+  function createNodesFromHtml(html: string) {
     const template = getDocument().createElement('template');
     template.innerHTML = html.trim();
     return Array.from(template.content.childNodes);
   }
 
-  function toDataKey(key) {
+  function toDataKey(key: string) {
     return String(key).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
   }
 
-  function getStoredState(element) {
+  function getStoredState(element: object) {
     if (!elementDataStore.has(element)) {
       elementDataStore.set(element, {});
     }
     return elementDataStore.get(element);
   }
 
-  function setState(element, key, value) {
+  function setState(element: object, key: string, value: unknown) {
     const store = getStoredState(element);
     store[toDataKey(key)] = value;
   }
 
-  function getState(element, key) {
+  function getState(element: object, key: string) {
     const store = getStoredState(element);
     const normalizedKey = toDataKey(key);
     if (Object.prototype.hasOwnProperty.call(store, normalizedKey)) {
@@ -423,11 +505,11 @@
     return undefined;
   }
 
-  function getDatasetSnapshot(element) {
+  function getDatasetSnapshot(element: HTMLElement) {
     return element.dataset ? Object.assign({}, element.dataset) : {};
   }
 
-  function normalizeInput(input, context) {
+  function normalizeInput(input: unknown, context: ParentNode): Node[] {
     if (input === null || input === undefined) {
       return [];
     }
@@ -445,49 +527,38 @@
         return createNodesFromHtml(input);
       }
       const currentDocument = getDocument();
-      const parents = normalizeInput(context || currentDocument, currentDocument);
-      const select = function (parent) {
+      const selector = input;
+      const select = function (parent: ParentNode) {
         try {
-          return Array.from(parent.querySelectorAll(input));
+          return findAll(parent, selector);
         } catch (error) {
-          const meta = parseSelector(input);
-          if (meta.selector === input) {
+          const meta = parseSelector(selector);
+          if (meta.selector === selector) {
             throw error;
           }
-          return filterBySelector(Array.from(parent.querySelectorAll(meta.selector)), input);
+          return filterBySelector(findAll(parent, meta.selector), selector);
         }
       };
-      const selected = parents.length
-        ? parents.flatMap((parent) => {
-            if (parent.nodeType !== 1 && parent.nodeType !== 9) {
-              return [];
-            }
-            return select(parent);
-          })
-        : select(currentDocument);
-      return unique(selected);
+      return select(context || currentDocument);
     }
     return [];
   }
 
-  function createTriggeredEvent(eventLike, extraData) {
+  function createTriggeredEvent(eventLike: string | { type: string }, extraData?: object) {
     const type = typeof eventLike === 'string' ? eventLike : eventLike.type;
     const event = new (getWindow().CustomEvent)(type, {
       bubbles: true,
       cancelable: true,
       detail: extraData
     });
-    event.originalEvent = event;
-    event.data = extraData;
-    event.delegateTarget = null;
-    return event;
+    return Object.assign(event, { originalEvent: event, data: extraData, delegateTarget: null as HTMLElement | null });
   }
 
-  function clampValue(value, min, max) {
+  function clampValue(value: number, min: number, max: number) {
     return Math.min(Math.max(value, min), max);
   }
 
-  function isTransparentColor(colorValue) {
+  function isTransparentColor(colorValue: string) {
     const normalizedColor = (colorValue || '').replace(/\s+/g, '').toLowerCase();
 
     return !normalizedColor
@@ -496,7 +567,7 @@
       || normalizedColor === 'hsla(0,0%,0%,0)';
   }
 
-  function toReadableMinimapColor(colorValue) {
+  function toReadableMinimapColor(colorValue: string) {
     const rgbaMatch = /^rgba?\(([^)]+)\)$/i.exec((colorValue || '').trim());
     const darkenFactor = 0.68;
     let channelValues;
@@ -516,7 +587,7 @@
     return 'rgb(' + channelValues.join(', ') + ')';
   }
 
-  function getMinimapNodeColor(nodeElement) {
+  function getMinimapNodeColor(nodeElement: Element) {
     const fallbackColor = 'rgba(217, 83, 79, 0.8)';
     const titleElement = nodeElement ? nodeElement.querySelector('.title') : null;
     const primaryColor = titleElement ? getWindow().getComputedStyle(titleElement).backgroundColor : '';
@@ -550,11 +621,11 @@
 
   const MINIMAP_NODE_HEIGHT = 18;
 
-  function renderMinimapNodes(chartElement, minimapContentElement, chartRect, chartScale) {
+  function renderMinimapNodes(chartElement: HTMLElement, minimapContentElement: HTMLElement, chartRect: DOMRect, chartScale: number) {
     const fragment = getDocument().createDocumentFragment();
     const visibilityCache = new WeakMap();
 
-    Array.from(chartElement.querySelectorAll('.node')).filter(function (nodeElement) {
+    findAll(chartElement, '.node').filter(function (nodeElement) {
       return isVisibleElement(nodeElement, visibilityCache);
     }).forEach(function (nodeElement) {
       const nodeRect = nodeElement.getBoundingClientRect();
@@ -574,7 +645,7 @@
     minimapContentElement.appendChild(fragment);
   }
 
-  function getChartTransform(chartElement) {
+  function getChartTransform(chartElement: HTMLElement) {
     let currentTransform;
     let matrixValues = [1, 0, 0, 1, 0, 0];
     let currentScale = 1;
@@ -629,7 +700,8 @@
     };
   }
 
-  function applyChartTransform(chartElement, chartTransform, scale, translateX, translateY) {
+  function applyChartTransform(chartElement: HTMLElement, chartTransform: ReturnType<typeof getChartTransform>,
+    scale: number, translateX: number, translateY: number) {
     const matrixValues = chartTransform.matrix.slice();
     const scaleRatio = scale / chartTransform.scale;
     const is3d = matrixValues.length === 16;
@@ -644,7 +716,7 @@
     chartElement.style.transform = (is3d ? 'matrix3d(' : 'matrix(') + matrixValues.join(', ') + ')';
   }
 
-  function getCommonAncestorData(orgChart, firstNode, secondNode) {
+  function getCommonAncestorData(orgChart: OrgChart, firstNode: HTMLElement | null, secondNode: HTMLElement | null) {
     const ancestors = new Set();
     let current = firstNode;
     while (current) {
@@ -661,7 +733,7 @@
     return null;
   }
 
-  function synchronizeNodeData(orgChart, node, level, parentData) {
+  function synchronizeNodeData(orgChart: ActiveChart, node: HTMLElement, level: number, parentData: OrgChart.NodeData | null) {
     const data = getState(node, 'sourceData');
     if (!data) {
       return;
@@ -677,13 +749,13 @@
     const stored = Object.assign({}, data);
     delete stored.children;
     setState(node, 'nodeData', stored);
-    node.__ocNodeData = stored;
+    Object.assign(node, { __ocNodeData: stored });
     orgChart.getChildren(node).forEach(function (child) {
       synchronizeNodeData(orgChart, child, level + 1, data);
     });
   }
 
-  function rebuildFromData(orgChart, expandedData, updatedDatasource, affectedData) {
+  function rebuildFromData(orgChart: ActiveChart, expandedData?: DataBranch | null, updatedDatasource?: OrgChart.DataSource | null, affectedData?: DataBranch | null) {
     const chartElement = orgChart.chart;
     const datasource = updatedDatasource || getState(chartElement, 'datasource') || orgChart.options.data;
     const expansionStates = new Map();
@@ -691,21 +763,22 @@
     const transformOrigin = chartElement.style.transformOrigin;
     const scrollLeft = orgChart.chartContainer.scrollLeft;
     const scrollTop = orgChart.chartContainer.scrollTop;
-    const activeElement = getDocument().activeElement;
+    const activeElement = getDocument().activeElement as HTMLElement | null;
     const focusedNode = activeElement && activeElement.closest ? activeElement.closest('.node') : null;
     const hadFocus = !!focusedNode && chartElement.contains(focusedNode);
     const focusedData = focusedNode ? getState(focusedNode, 'sourceData') : null;
     const focusControl = activeElement ? ['topEdge', 'bottomEdge', 'leftEdge', 'rightEdge', 'toggleBtn', 'backToCompactSymbol', 'backToLooseSymbol']
       .find(function (className) { return activeElement.classList.contains(className); }) : null;
-    let rebuildNode = !updatedDatasource && (affectedData || expandedData) ? orgChart.nodeIndex.get(affectedData || expandedData) : null;
-    while (rebuildNode && rebuildNode.parentElement.classList.contains('node')) {
+    const rebuildData = affectedData || expandedData;
+    let rebuildNode = !updatedDatasource && rebuildData ? orgChart.nodeIndex.get(rebuildData) ?? null : null;
+    while (rebuildNode?.parentElement?.classList.contains('node')) {
       rebuildNode = rebuildNode.parentElement;
     }
-    const oldNodes = [];
-    const pendingNodes = rebuildNode ? [rebuildNode] : Array.from(chartElement.querySelectorAll('.node'));
+    const oldNodes: HTMLElement[] = [];
+    const pendingNodes = rebuildNode ? [rebuildNode] : findAll(chartElement, '.node');
     if (rebuildNode) {
-      while (pendingNodes.length) {
-        const node = pendingNodes.pop();
+      let node: HTMLElement | undefined;
+      while ((node = pendingNodes.pop()) !== undefined) {
         oldNodes.push(node);
         Array.prototype.push.apply(pendingNodes, orgChart.getChildren(node));
       }
@@ -737,7 +810,7 @@
       const oldNodeSet = new Set(oldNodes);
       const transitions = getState(chartElement, 'pendingTransitions');
       if (transitions) {
-        transitions.forEach(function (cancel) {
+        transitions.forEach(function (cancel: TransitionCancel) {
           if (oldNodeSet.has(cancel.element)) {
             cancel();
           }
@@ -747,7 +820,7 @@
       if (layer) {
         layer.remove();
       }
-      Array.from(rebuildNode.children).filter(function (child) { return child.matches('.node, .nodes'); })
+      childrenOf(rebuildNode).filter(function (child) { return child.matches('.node, .nodes'); })
         .forEach(function (child) { child.remove(); });
       prepareNodeData(data, true);
       data.level = level;
@@ -766,7 +839,7 @@
       rebuildNode.style.gridTemplateColumns = compact ? 'repeat(' + Math.floor(Math.sqrt(data.children.length + 1)) + ', auto)' : '';
       rebuildNode.classList.remove('sliding');
       if (data.children && data.children.length) {
-        data.children.flat().forEach(function (child) { child.parentId = data[orgChart.options.nodeId]; });
+        data.children.flat().forEach(function (child: OrgChart.NodeData) { child.parentId = data[orgChart.options.nodeId]; });
         orgChart.buildInferiorNodes(rebuildNode.parentElement, rebuildNode, data, level);
       }
       synchronizeNodeData(orgChart, rebuildNode, level, parentData);
@@ -779,11 +852,11 @@
     }
     orgChart.chart.style.transform = transform;
     orgChart.chart.style.transformOrigin = transformOrigin;
-    const restoredNodes = rebuildNode ? [rebuildNode] : Array.from(orgChart.chart.querySelectorAll('.node'));
+    const restoredNodes = rebuildNode ? [rebuildNode] : findAll(orgChart.chart, '.node');
     if (rebuildNode) {
       const pending = orgChart.getChildren(rebuildNode);
-      while (pending.length) {
-        const node = pending.pop();
+      let node: HTMLElement | undefined;
+      while ((node = pending.pop()) !== undefined) {
         restoredNodes.push(node);
         Array.prototype.push.apply(pending, orgChart.getChildren(node));
       }
@@ -799,7 +872,7 @@
         const hierarchy = nodeElement.closest('.hierarchy');
         if (hierarchy) {
           hierarchy.classList.toggle('hidden', !!state.hierarchyHidden);
-          state.hierarchyClasses.forEach(function (className) { hierarchy.classList.add(className); });
+          state.hierarchyClasses.forEach(function (className: string) { hierarchy.classList.add(className); });
         }
       }
       if (state && state.visible) {
@@ -813,7 +886,7 @@
         const childContainer = getChildNodesContainer(nodeElement);
         if (childContainer && (state || nodeData === expandedData)) {
           childContainer.classList.toggle('hidden', !expanded);
-          nodeElement.closest('.hierarchy').classList.toggle('isChildrenCollapsed', !expanded);
+          nodeElement.closest('.hierarchy')?.classList.toggle('isChildrenCollapsed', !expanded);
           if (expanded) {
             orgChart.getChildren(nodeElement).forEach(function (child) { child.classList.remove('slide-up'); });
           }
@@ -828,7 +901,7 @@
     });
     const focusTarget = focusedData ? orgChart.nodeIndex.get(focusedData) : null;
     if (focusTarget && hadFocus) {
-      const control = focusControl ? focusTarget.querySelector(':scope > .' + focusControl) : null;
+      const control = focusControl ? focusTarget.querySelector<HTMLElement>(':scope > .' + focusControl) : null;
       (control || focusTarget).focus({ preventScroll: true });
     }
     orgChart.chartContainer.scrollLeft = scrollLeft;
@@ -836,7 +909,7 @@
     orgChart.scheduleMinimapUpdate(true);
   }
 
-  function waitForTransition(element, callback) {
+  function waitForTransition(element: HTMLElement, callback: (event: NodeAction) => void) {
     const chart = element.closest('.orgchart');
     let pending = chart ? getState(chart, 'pendingTransitions') : null;
     if (chart && !pending) {
@@ -846,13 +919,13 @@
     const style = getWindow().getComputedStyle(element);
     const durations = (style.transitionDuration || '0.3s').split(',');
     const delays = (style.transitionDelay || '0s').split(',');
-    const milliseconds = function (value) {
+    const milliseconds = function (value: string) {
       return parseFloat(value) * (value.trim().endsWith('ms') ? 1 : 1000) || 0;
     };
     const duration = Math.max.apply(Math, durations.map(function (value, index) {
       return milliseconds(value) + milliseconds(delays[index % delays.length]);
     }));
-    let timer;
+    let timer: number | undefined;
     let finished = false;
     const cancel = function () {
       finished = true;
@@ -864,7 +937,7 @@
       }
     };
     cancel.element = element;
-    const finish = function (event) {
+    const finish = function (event?: TransitionEvent) {
       if (finished || (event && (event.target !== element
         || (event.propertyName && !['transform', 'opacity'].includes(event.propertyName))))) {
         return;
@@ -884,7 +957,7 @@
     }
   }
 
-  function releaseChart(orgChart) {
+  function releaseChart(orgChart: RuntimeChart) {
     orgChart.detachMinimap();
     if (!orgChart.chart) {
       return;
@@ -895,7 +968,7 @@
     }
     const transitions = getState(orgChart.chart, 'pendingTransitions');
     if (transitions) {
-      transitions.forEach(function (cancel) { cancel(); });
+      transitions.forEach(function (cancel: TransitionCancel) { cancel(); });
     }
     orgChart.panEndHandler({ chart: orgChart.chart });
     orgChart.unbindPan();
@@ -906,17 +979,22 @@
     if (orgChart.exportState) {
       orgChart.exportState.active = false;
       orgChart.exportState.mask.remove();
-      orgChart.chartContainer.classList.remove('canvasContainer');
+      orgChart.chartContainer?.classList.remove('canvasContainer');
       orgChart.exportState = null;
     }
     orgChart.chart.remove();
   }
 
-  const OrgChart = function (elem, opts) {
+  function isOptions<T extends object>(input: OrgChart.Container | OrgChart.Options<T>): input is OrgChart.Options<T> {
+    return isPlainObject(input);
+  }
+
+  const OrgChart = function (this: RuntimeChart | void, ...args: OrgChart.Arguments<Record<string, unknown>>) {
     if (!(this instanceof OrgChart)) {
-      return new OrgChart(elem, opts);
+      return Reflect.construct(OrgChart, args);
     }
-    if (isPlainObject(elem) && !opts) {
+    const [elem, opts] = args;
+    if (isOptions(elem) && !opts) {
       this.opts = elem;
       this.chartContainer = getElement(elem.chartContainer || elem.container);
     } else {
@@ -962,7 +1040,7 @@
     }
   };
 
-  if (typeof module === 'object' && typeof module.exports === 'object') {
+  if (typeof exports === 'object') {
     Object.defineProperty(OrgChart, '__testing__', {
       value: {
         getState: getState,
@@ -973,7 +1051,7 @@
   //
   const lifecycleMethods = {
     //
-    init: function (opts) {
+    init: function (opts?: Partial<OrgChart.Options>): RuntimeChart {
       const options = mergeChartOptions(this.defaultOptions, this.opts, opts);
       const normalizedData = normalizeDatasource(options.data, options.nodeId);
       const data = normalizedData === this.datasource ? normalizedData : cloneDatasource(normalizedData);
@@ -1001,15 +1079,15 @@
         this.bindDragDrop(chartElement);
       }
       chartElement.addEventListener('click', function (event) {
-        const nativeEvent = event.originalEvent || event;
-        const clickTargetElement = getElement(nativeEvent.target);
+        const nativeEvent = nativeOf(event);
+        const clickTargetElement = isElementNode(nativeEvent.target) ? nativeEvent.target : null;
 
         if (!clickTargetElement || !(typeof clickTargetElement.closest === 'function' && clickTargetElement.closest('.node'))) {
-          Array.from(chartElement.querySelectorAll('.node.focused')).forEach(function (focusedNodeEl) {
+          findAll(chartElement, '.node.focused').forEach(function (focusedNodeEl) {
             focusedNodeEl.classList.remove('focused');
           });
           const activeElement = getDocument().activeElement;
-          if (activeElement && chartElement.contains(activeElement) && activeElement.closest('.node')) {
+          if (isHtmlElement(activeElement) && chartElement.contains(activeElement) && activeElement.closest('.node')) {
             activeElement.blur();
           }
         }
@@ -1017,7 +1095,7 @@
       if (typeof getWindow().MutationObserver !== 'undefined') {
         this.triggerInitEvent();
       }
-      const isListElementData = isElement(data) && data.tagName === 'UL';
+      const isListElementData = isListDatasource(data);
       const datasource = isListElementData ? this.buildJsonDS(data.firstElementChild) : data;
       prepareNodeData(datasource);
       this.datasource = datasource;
@@ -1069,7 +1147,7 @@
 
       return this;
     },
-    destroy: function () {
+    destroy: function (): RuntimeChart {
       releaseChart(this);
       if (this.exportButtonElement) {
         this.exportButtonElement.remove();
@@ -1094,7 +1172,7 @@
         return;
       }
       // caculate the compact nodes' level which is used to add different styles
-      Array.from(chartElement.querySelectorAll('.node.compact')).forEach(function (compactNodeEl) {
+      findAll(chartElement, '.node.compact').forEach(function (compactNodeEl) {
         let compactAncestorCount = 0;
         let currentAncestorElement = compactNodeEl.parentElement;
 
@@ -1113,6 +1191,7 @@
     triggerInitEvent: function () {
       const orgChart = this;
       const chartElement = this.chart;
+      if (!chartElement || !this.chartContainer) return;
       const options = this.options;
       const MutationObserverCtor = getWindow().MutationObserver;
       const mo = new MutationObserverCtor(function (mutations) {
@@ -1138,12 +1217,12 @@
       setState(chartElement, 'initMutationObserver', mo);
       mo.observe(this.chartContainer, { childList: true });
     },
-    triggerShowEvent: function (targetEl, rel) {
+    triggerShowEvent: function (targetEl: HTMLElement, rel: OrgChart.Relation) {
       if (targetEl && typeof targetEl.dispatchEvent === 'function') {
         targetEl.dispatchEvent(createTriggeredEvent('show-' + rel + '.orgchart'));
       }
     },
-    triggerHideEvent: function (targetEl, rel) {
+    triggerHideEvent: function (targetEl: HTMLElement, rel: OrgChart.Relation) {
       if (targetEl && typeof targetEl.dispatchEvent === 'function') {
         targetEl.dispatchEvent(createTriggeredEvent('hide-' + rel + '.orgchart'));
       }
@@ -1172,7 +1251,7 @@
       this.exportButtonElement = exportButtonElement;
       chartContainerElement.insertAdjacentElement('afterend', exportButtonElement);
     },
-    setOptions: function (opts, val) {
+    setOptions: function (opts: Partial<OrgChart.Options> | keyof OrgChart.Options, val?: OrgChart.Options[keyof OrgChart.Options]): RuntimeChart {
       const overrides = typeof opts === 'string' ? { [opts]: val } : opts;
       if (!overrides || typeof overrides !== 'object') {
         return this;
@@ -1213,7 +1292,7 @@
       }
       return this;
     },
-  };
+  } satisfies ThisType<RuntimeChart>;
 
   const minimapMethods = {
     attachMinimap: function () {
@@ -1255,10 +1334,10 @@
       minimapElement.appendChild(minimapStageElement);
       chartContainerElement.appendChild(minimapElement);
 
-      minimapWheelBoundHandler = function (event) {
+      minimapWheelBoundHandler = function (event: WheelEvent) {
         orgChart.minimapWheelHandler(event);
       };
-      minimapPointerDownBoundHandler = function (event) {
+      minimapPointerDownBoundHandler = function (event: MouseEvent) {
         orgChart.minimapStartHandler(event);
       };
       minimapViewportChangeBoundHandler = function () {
@@ -1276,13 +1355,13 @@
           const needsRefresh = mutations.some(function (mutation) {
             if (mutation.type === 'childList') {
               return Array.from(mutation.addedNodes).concat(Array.from(mutation.removedNodes)).some(function (node) {
-                return node.nodeType !== 1 || !node.matches(controlsSelector);
+                return !isElementNode(node) || !node.matches(controlsSelector);
               });
             }
-            if (mutation.target.matches(controlsSelector)) {
+            if (!isElementNode(mutation.target) || mutation.target.matches(controlsSelector)) {
               return false;
             }
-            const layoutClasses = function (value) {
+            const layoutClasses = function (value: string | null) {
               return (value || '').split(/\s+/).filter(function (className) {
                 return className && !['controls-active', 'focused', 'allowedDrop', 'currentDropTarget'].includes(className);
               }).sort().join(' ');
@@ -1370,7 +1449,7 @@
           minimapMutationObserver.disconnect();
         }
         if (minimapViewportChangeBoundHandler) {
-          chartContainerElement.removeEventListener('scroll', minimapViewportChangeBoundHandler);
+          chartContainerElement?.removeEventListener('scroll', minimapViewportChangeBoundHandler);
           getWindow().removeEventListener('resize', minimapViewportChangeBoundHandler);
         }
         if (minimapResizeObserver) {
@@ -1409,7 +1488,7 @@
         setState(chartContainerElement, 'minimapOriginalPosition', null);
       }
     },
-    minimapWheelHandler: function (event) {
+    minimapWheelHandler: function (event: WheelEvent) {
       const chartContainerElement = this.chartContainer;
 
       if (!this.chart || !chartContainerElement) {
@@ -1427,7 +1506,7 @@
         y: chartContainerElement.getBoundingClientRect().top + (chartContainerElement.clientHeight / 2)
       });
     },
-    minimapStartHandler: function (event) {
+    minimapStartHandler: function (event: MouseEvent) {
       const chartElement = this.chart;
       const minimapViewportElement = chartElement ? getState(chartElement, 'minimapViewportElement') : null;
       const minimapMoveBoundHandler = this.minimapMoveHandler.bind(this);
@@ -1454,7 +1533,7 @@
       getDocument().addEventListener('mousemove', minimapMoveBoundHandler);
       getDocument().addEventListener('mouseup', minimapEndBoundHandler);
     },
-    minimapMoveHandler: function (event) {
+    minimapMoveHandler: function (event: MouseEvent) {
       const chartElement = this.chart;
       const dragState = chartElement ? getState(chartElement, 'minimapDragState') : null;
       const minimapStageElement = chartElement ? getState(chartElement, 'minimapStageElement') : null;
@@ -1474,6 +1553,7 @@
     },
     minimapEndHandler: function () {
       const chartElement = this.chart;
+      if (!chartElement) return;
       const minimapMoveBoundHandler = chartElement ? getState(chartElement, 'minimapMoveBoundHandler') : null;
       const minimapEndBoundHandler = chartElement ? getState(chartElement, 'minimapEndBoundHandler') : null;
 
@@ -1489,7 +1569,7 @@
         setState(chartElement, 'minimapDragState', null);
       }
     },
-    moveChartFromMinimap: function (stageLeft, stageTop, viewportWidth, viewportHeight) {
+    moveChartFromMinimap: function (stageLeft: number, stageTop: number, viewportWidth: number, viewportHeight: number) {
       const chartElement = this.chart;
       const chartContainerElement = this.chartContainer;
       const minimapStageElement = chartElement ? getState(chartElement, 'minimapStageElement') : null;
@@ -1498,7 +1578,6 @@
       const minimapOffsetY = chartElement ? getState(chartElement, 'minimapOffsetY') : 0;
       const minimapContentWidth = chartElement ? getState(chartElement, 'minimapContentWidth') : 0;
       const minimapContentHeight = chartElement ? getState(chartElement, 'minimapContentHeight') : 0;
-      const chartTransform = getChartTransform(chartElement);
       const chartRect = chartElement ? chartElement.getBoundingClientRect() : null;
       const containerRect = chartContainerElement ? chartContainerElement.getBoundingClientRect() : null;
       let localViewportWidth;
@@ -1511,6 +1590,7 @@
         return;
       }
 
+      const chartTransform = getChartTransform(chartElement);
       localViewportWidth = viewportWidth / minimapScale;
       localViewportHeight = viewportHeight / minimapScale;
       localLeft = clampValue((stageLeft - minimapOffsetX) / minimapScale, 0, Math.max(minimapContentWidth - localViewportWidth, 0));
@@ -1522,7 +1602,7 @@
         chartTransform.translateY + containerRect.top - (localTop * chartTransform.scale) - transformedRect.top);
       this.scheduleMinimapUpdate();
     },
-    scheduleMinimapUpdate: function (forceRefresh) {
+    scheduleMinimapUpdate: function (forceRefresh?: boolean) {
       const chart = this.chart;
       if (!chart || !this.options.minimap || !getState(chart, 'minimapElement')) {
         return;
@@ -1533,8 +1613,8 @@
       }
       const schedule = getWindow().requestAnimationFrame
         ? getWindow().requestAnimationFrame.bind(getWindow())
-        : function (callback) { return getWindow().setTimeout(callback, 0); };
-      setState(chart, 'minimapFrame', schedule(function () {
+        : function (callback: FrameRequestCallback) { return getWindow().setTimeout(callback, 0); };
+      setState(chart, 'minimapFrame', schedule(function (this: RuntimeChart) {
         setState(chart, 'minimapFrame', null);
         const refresh = getState(chart, 'minimapNeedsRefresh');
         setState(chart, 'minimapNeedsRefresh', false);
@@ -1543,7 +1623,7 @@
         }
       }.bind(this)));
     },
-    updateMinimap: function (forceRefresh) {
+    updateMinimap: function (forceRefresh?: boolean) {
       const chartElement = this.chart;
       const chartContainerElement = this.chartContainer;
       if (!this.options || !this.options.minimap || !chartElement || !chartContainerElement
@@ -1610,19 +1690,19 @@
       setState(chartElement, 'minimapContentHeight', contentHeight);
     },
     //
-  };
+  } satisfies ThisType<RuntimeChart>;
 
   const viewportMethods = {
-    panStartHandler: function (e) {
+    panStartHandler: function (e: Wrapped<MouseEvent | TouchEvent> & { chart?: HTMLElement }) {
       const orgChart = this;
-      const nativeEvent = e.originalEvent || e;
+      const nativeEvent = nativeOf(e);
       const chartElement = getElement(e.chart || nativeEvent.currentTarget);
-      const targetElement = getElement(nativeEvent.target);
+      const targetElement = isElementNode(nativeEvent.target) ? nativeEvent.target : null;
       if (!chartElement) {
         return;
       }
       this.panEndHandler({ chart: chartElement });
-      if ((targetElement && typeof targetElement.closest === 'function' && targetElement.closest('.node')) || (nativeEvent.touches && nativeEvent.touches.length > 1)) {
+      if ((targetElement && typeof targetElement.closest === 'function' && targetElement.closest('.node')) || ('touches' in nativeEvent && nativeEvent.touches.length > 1)) {
         setState(chartElement, 'panning', false);
         return;
       } else {
@@ -1630,7 +1710,7 @@
         setState(chartElement, 'panning', true);
       }
       const chartTransform = getChartTransform(chartElement);
-      const point = nativeEvent.targetTouches ? nativeEvent.targetTouches[0] : nativeEvent;
+      const point = 'targetTouches' in nativeEvent ? nativeEvent.targetTouches[0] : nativeEvent;
       const startX = typeof point.pageX === 'number' ? point.pageX : point.clientX;
       const startY = typeof point.pageY === 'number' ? point.pageY : point.clientY;
       const beforeRect = chartElement.getBoundingClientRect();
@@ -1639,11 +1719,11 @@
       chartTransform.translateX += beforeRect.left - afterRect.left;
       chartTransform.translateY += beforeRect.top - afterRect.top;
       applyChartTransform(chartElement, chartTransform, chartTransform.scale, chartTransform.translateX, chartTransform.translateY);
-      const panMoveHandler = function (event) {
-        if (!getState(chartElement, 'panning') || (event.targetTouches && event.targetTouches.length !== 1)) {
+      const panMoveHandler = function (event: MouseEvent | TouchEvent) {
+        if (!getState(chartElement, 'panning') || ('targetTouches' in event && event.targetTouches.length !== 1)) {
           return;
         }
-        const currentPoint = event.targetTouches ? event.targetTouches[0] : event;
+        const currentPoint = 'targetTouches' in event ? event.targetTouches[0] : event;
         const currentX = typeof currentPoint.pageX === 'number' ? currentPoint.pageX : currentPoint.clientX;
         const currentY = typeof currentPoint.pageY === 'number' ? currentPoint.pageY : currentPoint.clientY;
         applyChartTransform(chartElement, chartTransform, chartTransform.scale,
@@ -1656,7 +1736,7 @@
       chartElement.addEventListener('touchmove', panMoveHandler);
     },
     //
-    panEndHandler: function (e) {
+    panEndHandler: function (e: PanEndAction) {
       const nativeEvent = e.originalEvent || e;
       const chartElement = getElement(e.chart || nativeEvent.chart || nativeEvent.currentTarget);
       let panMoveHandler;
@@ -1692,7 +1772,7 @@
       setState(chartElement, 'panOriginalOverflow', chartContainerElement.style.overflow);
       setState(chartElement, 'panManagedOverflow', true);
       chartContainerElement.style.overflow = 'hidden';
-      panStartBoundHandler = function (event) {
+      panStartBoundHandler = function (event: MouseEvent | TouchEvent) {
         orgChart.panStartHandler({
           chart: chartElement,
           originalEvent: event
@@ -1742,15 +1822,15 @@
       }
     },
     //
-    zoomWheelHandler: function (e) {
-      const nativeEvent = e.originalEvent || e;
+    zoomWheelHandler: function (e: Wrapped<WheelEvent> & { orgChart: RuntimeChart }) {
+      const nativeEvent = nativeOf(e);
       const orgChart = e.orgChart;
       const chartContainerElement = orgChart ? orgChart.chartContainer : null;
       const chartContainerRect = chartContainerElement && typeof chartContainerElement.getBoundingClientRect === 'function'
         ? chartContainerElement.getBoundingClientRect()
         : null;
       const hasPointerPosition = nativeEvent && typeof nativeEvent.clientX === 'number' && typeof nativeEvent.clientY === 'number';
-      let zoomAnchor = null;
+      let zoomAnchor: { x: number; y: number } | null = null;
 
       if (!orgChart || !orgChart.chart || !chartContainerElement) {
         return;
@@ -1772,15 +1852,15 @@
         nativeEvent.preventDefault();
       }
       const newScale  = 1 + (nativeEvent.deltaY > 0 ? -0.2 : 0.2);
-      orgChart.setChartScale(orgChart.chart, newScale, zoomAnchor);
+      orgChart.setChartScale(orgChart.chart, newScale, zoomAnchor ?? undefined);
     },
     //
-    zoomStartHandler: function (e) {
+    zoomStartHandler: function (e: Wrapped<TouchEvent> & { orgChart: RuntimeChart }) {
       let orgChart;
       let chartElement;
       let dist;
       let pinchCenter;
-      const nativeEvent = e.originalEvent || e;
+      const nativeEvent = nativeOf(e);
 
       if(nativeEvent.touches && nativeEvent.touches.length === 2) {
         orgChart = e.orgChart;
@@ -1797,8 +1877,8 @@
         setState(chartElement, 'pinchCenterEnd', pinchCenter);
       }
     },
-    zoomingHandler: function (e) {
-      const nativeEvent = e.originalEvent || e;
+    zoomingHandler: function (e: Wrapped<TouchEvent> & { orgChart: RuntimeChart }) {
+      const nativeEvent = nativeOf(e);
       const orgChart = e.orgChart;
       const chartElement = orgChart.chart;
       let dist;
@@ -1811,7 +1891,7 @@
         setState(chartElement, 'pinchCenterEnd', pinchCenter);
       }
     },
-    zoomEndHandler: function (e) {
+    zoomEndHandler: function (e: { orgChart: RuntimeChart }) {
       const orgChart = e.orgChart;
       const chartElement = orgChart.chart;
       let diff;
@@ -1843,19 +1923,19 @@
       }
 
       this.unbindZoom();
-      zoomWheelBoundHandler = function (event) {
+      zoomWheelBoundHandler = function (event: WheelEvent) {
         orgChart.zoomWheelHandler({
           orgChart: orgChart,
           originalEvent: event
         });
       };
-      zoomStartBoundHandler = function (event) {
+      zoomStartBoundHandler = function (event: TouchEvent) {
         orgChart.zoomStartHandler({
           orgChart: orgChart,
           originalEvent: event
         });
       };
-      zoomingBoundHandler = function (event) {
+      zoomingBoundHandler = function (event: TouchEvent) {
         orgChart.zoomingHandler({
           orgChart: orgChart,
           originalEvent: event
@@ -1910,14 +1990,14 @@
       }
     },
     //
-    getPinchDist: function (e) {
-      const nativeEvent = e.originalEvent || e;
+    getPinchDist: function (e: Wrapped<TouchEvent>) {
+      const nativeEvent = nativeOf(e);
 
       return Math.sqrt((nativeEvent.touches[0].clientX - nativeEvent.touches[1].clientX) * (nativeEvent.touches[0].clientX - nativeEvent.touches[1].clientX) +
       (nativeEvent.touches[0].clientY - nativeEvent.touches[1].clientY) * (nativeEvent.touches[0].clientY - nativeEvent.touches[1].clientY));
     },
-    getPinchCenter: function (e) {
-      const nativeEvent = e.originalEvent || e;
+    getPinchCenter: function (e: Wrapped<TouchEvent>) {
+      const nativeEvent = nativeOf(e);
 
       return {
         x: (nativeEvent.touches[0].clientX + nativeEvent.touches[1].clientX) / 2,
@@ -1925,7 +2005,7 @@
       };
     },
     //
-    setChartScale: function (chartEl, newScale, zoomAnchor) {
+    setChartScale: function (chartEl: HTMLElement | null, newScale: number, zoomAnchor?: { x: number; y: number }) {
       const chartElement = getElement(chartEl);
       const chartContainerElement = this.chartContainer;
       let opts;
@@ -1976,31 +2056,38 @@
       this.scheduleMinimapUpdate();
     },
     //
-  };
+  } satisfies ThisType<RuntimeChart>;
+
+  function collectHierarchy(chart: RuntimeChart, node: HTMLElement, includeNodeData: boolean): OrgChart.HierarchyNode<Record<string, unknown>> {
+    const result: OrgChart.HierarchyNode<Record<string, unknown>> = {
+      id: node.id, ...(includeNodeData ? getState(node, 'nodeData') : {})
+    };
+    const children = chart.getChildren(node);
+    if (children.length) {
+      result.children = children.map(child => collectHierarchy(chart, child, includeNodeData));
+    }
+    return result;
+  }
 
   const datasourceMethods = {
-    buildJsonDS: function (liEl) {
+    buildJsonDS: function (liEl: Element | null) {
       const orgChart = this;
       const liElement = getElement(liEl);
       let childListElement;
-      let jsonNodeData;
 
       if (!liElement) {
         return {};
       }
 
-      childListElement = Array.from(liElement.children || []).find(function (childEl) {
+      childListElement = childrenOf(liElement).find(function (childEl) {
         return childEl.tagName === 'UL';
       }) || null;
 
-      jsonNodeData = {
-        'name': ((liElement.childNodes && liElement.childNodes[0]) ? liElement.childNodes[0].textContent : '').trim()
+      const jsonNodeData: OrgChart.NodeData & { children?: OrgChart.NodeData[] } = {
+        name: (liElement.firstChild?.textContent ?? '').trim(), ...getDatasetSnapshot(liElement)
       };
-      forEachValue(getDatasetSnapshot(liElement), function(key, value) {
-        jsonNodeData[key] = value;
-      });
       if (childListElement) {
-        Array.from(childListElement.children).forEach(function (childEl) {
+        childrenOf(childListElement).forEach(function (childEl) {
           if (childEl.tagName !== 'LI') {
             return;
           }
@@ -2013,11 +2100,9 @@
 
       return jsonNodeData;
     },
-    loopChart: function (chartEl, includeNodeData) {
-      const orgChart = this;
+    loopChart: function (chartEl: Element | undefined, includeNodeData: boolean) {
       const chartElement = getElement(chartEl);
       let nodeElement;
-      let hierarchyNodeData;
 
       includeNodeData = (includeNodeData !== null && includeNodeData !== undefined) ? includeNodeData : false;
 
@@ -2028,31 +2113,18 @@
       nodeElement = chartElement.classList && chartElement.classList.contains('node')
         ? chartElement
         : chartElement.classList && chartElement.classList.contains('hierarchy')
-          ? Array.from(chartElement.children || []).find(function (childEl) {
+          ? childrenOf(chartElement).find(function (childEl) {
             return childEl.classList && childEl.classList.contains('node');
           })
           : chartElement.querySelector('.node');
-      if (!nodeElement) {
+      if (!nodeElement || !isHtmlElement(nodeElement)) {
         return {};
       }
 
-      hierarchyNodeData = { 'id': nodeElement.id };
-      if (includeNodeData) {
-        forEachValue(getState(nodeElement, 'nodeData'), function (key, value) {
-          hierarchyNodeData[key] = value;
-        });
-      }
-      const childNodeElements = this.getChildren(nodeElement);
-      if (childNodeElements.length) {
-        hierarchyNodeData.children = childNodeElements.map(function (childNodeElement) {
-          return orgChart.loopChart(childNodeElement, includeNodeData);
-        });
-      }
-
-      return hierarchyNodeData;
+      return collectHierarchy(this, nodeElement, includeNodeData);
     },
     //
-    getHierarchy: function (includeNodeData) {
+    getHierarchy: function (includeNodeData = false) {
       const chartElement = this.chart;
       let nodeElements;
 
@@ -2060,7 +2132,7 @@
       if (!chartElement) {
         return 'Error: orgchart does not exist'
       } else {
-        nodeElements = chartElement ? Array.from(chartElement.querySelectorAll('.node')) : [];
+        nodeElements = chartElement ? findAll(chartElement, '.node') : [];
         if (!nodeElements.length) {
           return 'Error: nodes do not exist'
         } else {
@@ -2071,36 +2143,34 @@
       }
       const datasource = getState(chartElement, 'datasource');
       if (Array.isArray(datasource)) {
-        const exportFamily = function (groups) {
-          return groups.map(function (group) {
-            return group.map(function (data) {
+        const exportFamily = (groups: OrgChart.NodeData[][]): OrgChart.HierarchyNode<Record<string, unknown>>[][] =>
+          groups.map(group =>
+            group.map(data => {
               const node = this.nodeIndex.get(data);
-              const result = includeNodeData ? mergeObjects({}, getState(node, 'nodeData')) : {};
-              result.id = node.id;
+              if (!node) throw new Error('Missing rendered family member');
+              const result: Record<string, unknown> & { id: string } = {
+                ...(includeNodeData ? getState(node, 'nodeData') : {}), id: node.id
+              };
               if (data.children && data.children.length) {
-                result.children = Array.isArray(data.children[0]) ? exportFamily(data.children)
-                  : data.children.map(function (childData) {
-                    const childNode = this.nodeIndex.get(childData);
-                    return this.loopChart(childNode, includeNodeData);
-                  }, this);
+                result.children = isFamilySource(data.children) ? exportFamily(data.children)
+                  // loopChart preserves the empty placeholder for an unrendered child.
+                  : data.children.map(childData => this.loopChart(this.nodeIndex.get(childData), includeNodeData));
               }
               return result;
-            }, this);
-          }, this);
-        }.bind(this);
+            }));
         return exportFamily(datasource);
       }
-      return this.loopChart(chartElement, includeNodeData);
+      return collectHierarchy(this, nodeElements[0], includeNodeData);
     },
     getFlatDatasource: function () {
       const hierarchy = this.getHierarchy(true);
       if (typeof hierarchy === 'string') {
         return hierarchy;
       }
-      const records = [];
+      const records: (Record<string, unknown> & { id: OrgChart.Id; parent_id: OrgChart.Id | null; family_id?: string })[] = [];
       const nodeId = this.options.nodeId;
       let familyIndex = 0;
-      const flatten = function (data, parentId, familyId) {
+      const flatten = function (data: OrgChart.Hierarchy<Record<string, unknown>>, parentId: OrgChart.Id | null, familyId: string | undefined) {
         if (Array.isArray(data)) {
           data.forEach(function (group) {
             const groupId = 'family-' + (++familyIndex);
@@ -2118,15 +2188,17 @@
           record.family_id = familyId;
         }
         records.push(record);
+        const id = data[nodeId];
+        const childParentId = typeof id === 'number' || typeof id === 'string' ? id : data.id;
         (data.children || []).forEach(function (child) {
-          flatten(Array.isArray(child) ? [child] : child, data[nodeId], undefined);
+          flatten(Array.isArray(child) ? [child] : child, childParentId, undefined);
         });
       };
       flatten(hierarchy, null, undefined);
       return records;
     },
     // detect the exist/display state of related node
-    getNodeState: function (nodeEl, relation) {
+    getNodeState: function (nodeEl: HTMLElement, relation?: OrgChart.Relation | 'self') {
       const nodeElement = getElement(nodeEl);
 
       if (!nodeElement || !nodeElement.classList || !nodeElement.classList.contains('node')) {
@@ -2143,7 +2215,7 @@
         return {
           exist: childElements.length > 0 || !!childContainer,
           visible: childElements.length > 0
-            ? childElements.some(function (childElement) { return this.getNodeState(childElement).visible; }, this)
+            ? childElements.some(function (this: RuntimeChart, childElement: HTMLElement) { return this.getNodeState(childElement).visible; }, this)
             : !!childContainer && !childContainer.closest('.hidden') && this.getNodeState(nodeElement).visible
         };
       } else if (relation === 'siblings') {
@@ -2151,87 +2223,92 @@
         return {
           exist: siblingElements.length > 0,
           visible: siblingElements.length > 0
-            && siblingElements.every(function (siblingElement) { return this.getNodeState(siblingElement).visible; }, this)
+            && siblingElements.every(function (this: RuntimeChart, siblingElement: HTMLElement) { return this.getNodeState(siblingElement).visible; }, this)
         };
       }
       const collapsedCompactAncestor = nodeElement.parentElement
         ? nodeElement.parentElement.closest('.node.compact:not(.looseMode)') : null;
       return { exist: true, visible: !nodeElement.closest('.hidden') && !collapsedCompactAncestor };
     },
-    getParent: function (nodeEl) {
+    getParent: function (nodeEl: HTMLElement): HTMLElement | null {
       return this.getRelatedNodes(nodeEl, 'parent');
     },
-    getChildren: function (nodeEl) {
+    getChildren: function (nodeEl: HTMLElement): HTMLElement[] {
       return this.getRelatedNodes(nodeEl, 'children');
     },
-    getSiblings: function (nodeEl) {
+    getSiblings: function (nodeEl: HTMLElement): HTMLElement[] {
       return this.getRelatedNodes(nodeEl, 'siblings');
     },
-    // find the related nodes
-    getRelatedNodes: function (nodeEl, relation) {
-      const nodeElement = getElement(nodeEl);
-      let nodesContainerEl;
-      let childNodesContainerElement;
-      let hierarchyEl;
+    getRelatedNodes,
+  } satisfies ThisType<RuntimeChart>;
 
-      if (!nodeElement || !nodeElement.classList || !nodeElement.classList.contains('node')) {
-        return relation === 'parent' ? null : [];
+  function getRelatedNodes(this: RuntimeChart, node: HTMLElement, relation: 'parent'): HTMLElement | null;
+  function getRelatedNodes(this: RuntimeChart, node: HTMLElement, relation: 'children' | 'siblings'): HTMLElement[];
+  function getRelatedNodes(this: RuntimeChart, node: HTMLElement, relation: OrgChart.Relation): HTMLElement | HTMLElement[] | null;
+  function getRelatedNodes(this: RuntimeChart, nodeEl: HTMLElement, relation: OrgChart.Relation): HTMLElement | HTMLElement[] | null {
+    const nodeElement = getElement(nodeEl);
+    let nodesContainerEl;
+    let childNodesContainerElement;
+    let hierarchyEl;
+
+    if (!nodeElement || !nodeElement.classList || !nodeElement.classList.contains('node')) {
+      return relation === 'parent' ? null : [];
+    }
+
+    if (relation === 'parent') {
+      if (nodeElement.parentElement && nodeElement.parentElement.classList.contains('node')) {
+        return nodeElement.parentElement;
+      }
+      nodesContainerEl = nodeElement.closest('.nodes');
+      const parentData = nodesContainerEl ? getState(nodesContainerEl, 'parentData') : null;
+      if (parentData) {
+        return this.nodeIndex.get(parentData) || null;
+      }
+      const previous = nodesContainerEl?.previousElementSibling ?? null;
+      return isHtmlElement(previous) ? previous : null;
+    } else if (relation === 'children') {
+      const nestedNodeElements = childrenOf(nodeElement).filter(function (childElement) {
+        return childElement.classList.contains('node');
+      });
+      if (nestedNodeElements.length) {
+        return nestedNodeElements.filter(isHtmlElement);
+      }
+      childNodesContainerElement = getChildNodesContainer(nodeElement);
+
+      if (!childNodesContainerElement) {
+        return [];
       }
 
-      if (relation === 'parent') {
-        if (nodeElement.parentElement && nodeElement.parentElement.classList.contains('node')) {
-          return nodeElement.parentElement;
-        }
-        nodesContainerEl = nodeElement.closest('.nodes');
-        const parentData = nodesContainerEl ? getState(nodesContainerEl, 'parentData') : null;
-        if (parentData) {
-          return this.nodeIndex.get(parentData) || null;
-        }
-        return nodesContainerEl ? nodesContainerEl.previousElementSibling : null;
-      } else if (relation === 'children') {
-        const nestedNodeElements = Array.from(nodeElement.children).filter(function (childElement) {
-          return childElement.classList.contains('node');
-        });
-        if (nestedNodeElements.length) {
-          return nestedNodeElements;
-        }
-        childNodesContainerElement = getChildNodesContainer(nodeElement);
-
-        if (!childNodesContainerElement) {
-          return [];
-        }
-
-        return Array.from(childNodesContainerElement.children).filter(function (childEl) {
-          return childEl.classList && childEl.classList.contains('hierarchy');
-        }).flatMap(function (childHierarchyEl) {
-          return Array.from(childHierarchyEl.children).filter(function (element) { return element.classList.contains('node'); });
-        });
-      } else if (relation === 'siblings') {
-        if (nodeElement.parentElement && nodeElement.parentElement.classList.contains('node')) {
-          return Array.from(nodeElement.parentElement.children).filter(function (siblingElement) {
-            return siblingElement !== nodeElement && siblingElement.classList.contains('node');
-          });
-        }
-        hierarchyEl = nodeElement.closest('.hierarchy');
-        if (!hierarchyEl || !hierarchyEl.parentElement) {
-          return [];
-        }
-
-        return Array.from(hierarchyEl.parentElement.children).filter(function (siblingEl) {
-          return siblingEl.classList.contains('hierarchy');
-        }).flatMap(function (siblingHierarchyEl) {
-          return Array.from(siblingHierarchyEl.children).filter(function (element) {
-            return element !== nodeElement && element.classList.contains('node');
-          });
+      return childrenOf(childNodesContainerElement).filter(function (childEl) {
+        return childEl.classList && childEl.classList.contains('hierarchy');
+      }).flatMap(function (childHierarchyEl) {
+        return childrenOf(childHierarchyEl).filter(isHtmlElement).filter(function (element) { return element.classList.contains('node'); });
+      });
+    } else if (relation === 'siblings') {
+      if (nodeElement.parentElement && nodeElement.parentElement.classList.contains('node')) {
+        return childrenOf(nodeElement.parentElement).filter(isHtmlElement).filter(function (siblingElement) {
+          return siblingElement !== nodeElement && siblingElement.classList.contains('node');
         });
       }
+      hierarchyEl = nodeElement.closest('.hierarchy');
+      if (!hierarchyEl || !hierarchyEl.parentElement) {
+        return [];
+      }
 
-      return [];
-    },
-  };
+      return childrenOf(hierarchyEl.parentElement).filter(function (siblingEl) {
+        return siblingEl.classList.contains('hierarchy');
+      }).flatMap(function (siblingHierarchyEl) {
+        return childrenOf(siblingHierarchyEl).filter(isHtmlElement).filter(function (element) {
+          return element !== nodeElement && element.classList.contains('node');
+        });
+      });
+    }
+
+    return [];
+  }
 
   const visibilityMethods = {
-    hideParentEnd: function (event) {
+    hideParentEnd: function (event: NodeAction) {
       const nativeEvent = event.originalEvent || event;
       const animatedNodeElement = getElement(event.animatedNode || nativeEvent.animatedNode || nativeEvent.target);
       const parentElement = getElement(event.parent || nativeEvent.parent);
@@ -2244,7 +2321,7 @@
       }
     },
     // recursively hide the ancestor node and sibling nodes of the specified node
-    hideParent: function (nodeEl) {
+    hideParent: function (nodeEl: HTMLElement) {
       const nodeElement = getElement(nodeEl);
       let parentEl;
       let chartElement;
@@ -2270,9 +2347,10 @@
       if (hierarchyElement) {
         hierarchyElement.classList.add('isAncestorsCollapsed');
       }
+      if (!parentEl) return;
       if (this.getNodeState(parentEl).visible) {
         parentEl.classList.add('sliding', 'slide-down');
-        waitForTransition(parentEl, function (event) {
+        waitForTransition(parentEl, function (event: NodeAction) {
           event.animatedNode = parentEl;
             event.parent = parentEl;
           OrgChart.prototype.hideParentEnd(event);
@@ -2283,7 +2361,7 @@
         this.hideParent(parentEl);
       }
     },
-    showParentEnd: function (event) {
+    showParentEnd: function (event: NodeAction) {
       const nativeEvent = event.originalEvent || event;
       const animatedNodeElement = getElement(event.animatedNode || nativeEvent.animatedNode || nativeEvent.target);
       const nodeElement = getElement(event.node || nativeEvent.node);
@@ -2294,7 +2372,7 @@
       this.refreshNodeControls(nodeElement);
     },
     // show the parent node of the specified node
-    showParent: function (nodeEl) {
+    showParent: function (nodeEl: HTMLElement) {
       const orgChart = this;
       const nodeElement = getElement(nodeEl);
       let parentEl;
@@ -2316,14 +2394,14 @@
       if (parentEl && parentEl.classList) {
         parentEl.classList.add('sliding');
         parentEl.classList.remove('slide-down');
-        waitForTransition(parentEl, function (event) {
+        waitForTransition(parentEl, function (event: NodeAction) {
           event.animatedNode = parentEl;
           event.node = nodeElement;
           orgChart.showParentEnd(event);
         });
       }
     },
-    stopAjax: function (nodeLevelEl) {
+    stopAjax: function (nodeLevelEl: Element) {
       const nodeLevelElement = getElement(nodeLevelEl);
       let chartElement;
 
@@ -2336,14 +2414,14 @@
         setState(chartElement, 'inAjax', false);
       }
     },
-    isVisibleNode: function (index, elem) {
+    isVisibleNode: function (index: number, elem: HTMLElement) {
       return this.getNodeState(elem).visible;
     },
-    isCompactDescendant: function (index, elem) {
+    isCompactDescendant: function (index: number, elem: HTMLElement) {
       return !!(elem && elem.parentElement && elem.parentElement.matches('.node.compact'));
     },
     // do some necessary cleanup tasks when hide animation is finished
-    hideChildrenEnd: function (event) {
+    hideChildrenEnd: function (event: NodeAction) {
       const nativeEvent = event.originalEvent || event;
       const nodeElement = getElement(event.node || nativeEvent.node);
       const animatedNodeElements = event.animatedNodes || nativeEvent.animatedNodes;
@@ -2364,7 +2442,7 @@
       this.refreshNodeControls(nodeElement);
     },
     // recursively hide the descendant nodes of the specified node
-    hideChildren: function (nodeEl) {
+    hideChildren: function (nodeEl: HTMLElement) {
       const orgChart = this;
       const nodeElement = getElement(nodeEl);
       let hierarchyElement;
@@ -2387,7 +2465,7 @@
         hierarchyElement.classList.add('isChildrenCollapsed');
       }
       this.stopAjax(lowerLevelElement);
-      animatedNodeElements = Array.from(lowerLevelElement.querySelectorAll('.node')).filter(function (visibleNodeEl, index) {
+      animatedNodeElements = findAll(lowerLevelElement, '.node').filter(function (this: ActiveChart, visibleNodeEl, index) {
         return this.isVisibleNode(index, visibleNodeEl) && !this.isCompactDescendant(index, visibleNodeEl);
       }, this);
       isVerticalDesc = lowerLevelElement.classList.contains('vertical');
@@ -2401,8 +2479,8 @@
         });
       }
       if (lowerLevelElement.classList.contains('vertical') || lowerLevelElement.querySelector('.vertical')) {
-        animatedNodeElements.forEach(function (animatedNodeEl) {
-          Array.from(animatedNodeEl.querySelectorAll('.' + this.options.icons.expanded)).forEach(function (expandedIconEl) {
+        animatedNodeElements.forEach(function (this: ActiveChart, animatedNodeEl) {
+          findAll(animatedNodeEl, '.' + this.options.icons.expanded).forEach(function (this: ActiveChart, expandedIconEl) {
             expandedIconEl.classList.remove(this.options.icons.expanded);
             expandedIconEl.classList.add(this.options.icons.collapsed);
           }, this);
@@ -2413,7 +2491,7 @@
         animatedNodeEl.classList.add('sliding', 'slide-up');
       });
       if (animatedNodeElements[0]) {
-        waitForTransition(animatedNodeElements[0], function (event) {
+        waitForTransition(animatedNodeElements[0], function (event: NodeAction) {
           event.node = nodeElement;
           event.animatedNodes = animatedNodeElements;
           orgChart.hideChildrenEnd(event);
@@ -2421,7 +2499,7 @@
       }
     },
     //
-    showChildrenEnd: function (event) {
+    showChildrenEnd: function (event: NodeAction) {
       const nativeEvent = event.originalEvent || event;
       const nodeElement = getElement(event.node || nativeEvent.node);
       const animatedNodeElements = event.animatedNodes || nativeEvent.animatedNodes;
@@ -2434,7 +2512,7 @@
       this.refreshNodeControls(nodeElement);
     },
     // show the children nodes of the specified node
-    showChildren: function (nodeEl) {
+    showChildren: function (nodeEl: HTMLElement) {
       const orgChart = this;
       const nodeElement = getElement(nodeEl);
       let hierarchyElement;
@@ -2459,14 +2537,14 @@
       levelsElement.classList.remove('hidden');
       isVerticalDesc = levelsElement.classList.contains('vertical');
       animatedNodeElements = isVerticalDesc
-        ? Array.from(levelsElement.querySelectorAll('.node')).filter(function (visibleNodeEl, index) {
+        ? findAll(levelsElement, '.node').filter(function (this: ActiveChart, visibleNodeEl, index) {
             return this.isVisibleNode(index, visibleNodeEl);
           }, this)
-        : this.getChildren(nodeElement).filter(function (visibleNodeEl, index) {
+        : this.getChildren(nodeElement).filter(function (this: ActiveChart, visibleNodeEl: HTMLElement, index: number) {
             return this.isVisibleNode(index, visibleNodeEl);
           }, this);
       if (!isVerticalDesc) {
-        animatedNodeElements.forEach(function (animatedNodeEl) {
+        animatedNodeElements.forEach(function (animatedNodeEl: HTMLElement) {
           const animatedHierarchyElement = animatedNodeEl.closest('.hierarchy');
 
           if (animatedHierarchyElement && !animatedNodeEl.matches(':only-child')) {
@@ -2478,12 +2556,12 @@
         });
       }
       this.repaint(animatedNodeElements[0]);
-      animatedNodeElements.forEach(function (animatedNodeEl) {
+      animatedNodeElements.forEach(function (animatedNodeEl: HTMLElement) {
         animatedNodeEl.classList.add('sliding');
         animatedNodeEl.classList.remove('slide-up');
       });
       if (animatedNodeElements[0]) {
-        waitForTransition(animatedNodeElements[0], function (event) {
+        waitForTransition(animatedNodeElements[0], function (event: NodeAction) {
           event.node = nodeElement;
           event.animatedNodes = animatedNodeElements;
           orgChart.showChildrenEnd(event);
@@ -2491,7 +2569,7 @@
       }
     },
     //
-    hideSiblingsEnd: function (event) {
+    hideSiblingsEnd: function (event: NodeAction) {
       const orgChart = this;
       const nativeEvent = event.originalEvent || event;
       const nodeElement = getElement(event.node || nativeEvent.node);
@@ -2502,7 +2580,7 @@
       if (typeof direction === 'undefined') {
         direction = nativeEvent.direction;
       }
-      let siblingElements = [];
+      let siblingElements: Element[] = [];
       let currentSiblingElement;
 
       if (nodeContainerElement) {
@@ -2523,7 +2601,7 @@
             currentSiblingElement = currentSiblingElement.nextElementSibling;
           }
         } else if (nodeContainerElement.parentElement) {
-          siblingElements = Array.from(nodeContainerElement.parentElement.children).filter(function (childEl) {
+          siblingElements = childrenOf(nodeContainerElement.parentElement).filter(function (childEl) {
             return childEl !== nodeContainerElement;
           });
         }
@@ -2535,8 +2613,8 @@
         }
       });
       siblingElements.forEach(function (siblingElement) {
-        Array.from(siblingElement.querySelectorAll('.node')).filter(function (siblingNodeEl) {
-          return siblingNodeEl.parentElement !== siblingElement && orgChart.isVisibleNode(null, siblingNodeEl);
+        findAll(siblingElement, '.node').filter(function (siblingNodeEl) {
+          return siblingNodeEl.parentElement !== siblingElement && orgChart.isVisibleNode(0, siblingNodeEl);
         })
           .forEach(function (siblingNodeEl) {
             siblingNodeEl.classList.remove('slide-left', 'slide-right');
@@ -2544,7 +2622,7 @@
               siblingNodeEl.classList.add('slide-up');
             }
           });
-        Array.from(siblingElement.querySelectorAll('.nodes, .vertical')).forEach(function (descendantEl) {
+        findAll(siblingElement, '.nodes, .vertical').forEach(function (descendantEl) {
           descendantEl.classList.add('hidden');
         });
         siblingElement.classList.add('hidden');
@@ -2554,18 +2632,18 @@
         siblingNodeEl.classList.add('hidden');
       });
 
-      if (this.isInAction(nodeElement)) {
+      if (nodeElement && this.isInAction(nodeElement)) {
         this.switchHorizontalArrow(nodeElement);
       }
     },
     // hide the sibling nodes of the specified node
-    hideSiblings: function (nodeEl, direction) {
+    hideSiblings: function (nodeEl: HTMLElement, direction?: 'left' | 'right') {
       const orgChart = this;
       const nodeElement = getElement(nodeEl);
       let chartElement;
       let nodeContainerElement;
-      let siblingContainerElements = [];
-      let animatedNodeElements = [];
+      let siblingContainerElements: Element[] = [];
+      let animatedNodeElements: HTMLElement[] = [];
 
       if (!nodeElement) {
         return;
@@ -2579,7 +2657,7 @@
 
       nodeContainerElement.classList.add('isSiblingsCollapsed');
       siblingContainerElements = nodeContainerElement.parentElement
-        ? Array.from(nodeContainerElement.parentElement.children).filter(function (childEl) {
+        ? childrenOf(nodeContainerElement.parentElement).filter(function (childEl) {
             return childEl !== nodeContainerElement;
           })
         : [];
@@ -2606,7 +2684,7 @@
           while (currentPreviousSiblingElement) {
             currentPreviousSiblingElement.classList.add('isCollapsedSibling', 'isChildrenCollapsed');
             animatedNodeElements = animatedNodeElements.concat(
-              Array.from(currentPreviousSiblingElement.querySelectorAll('.node')).filter(function (visibleNodeEl, index) {
+              findAll(currentPreviousSiblingElement, '.node').filter(function (this: ActiveChart, visibleNodeEl, index) {
                 return this.isVisibleNode(index, visibleNodeEl);
               }, this)
             );
@@ -2628,7 +2706,7 @@
           while (currentNextSiblingElement) {
             currentNextSiblingElement.classList.add('isCollapsedSibling', 'isChildrenCollapsed');
             animatedNodeElements = animatedNodeElements.concat(
-              Array.from(currentNextSiblingElement.querySelectorAll('.node')).filter(function (visibleNodeEl, index) {
+              findAll(currentNextSiblingElement, '.node').filter(function (this: ActiveChart, visibleNodeEl, index) {
                 return this.isVisibleNode(index, visibleNodeEl);
               }, this)
             );
@@ -2639,8 +2717,8 @@
           });
         }
       } else {
-        siblingContainerElements.forEach(function (siblingContainerEl) {
-          const siblingAnimatedNodeElements = Array.from(siblingContainerEl.querySelectorAll('.node')).filter(function (visibleNodeEl, index) {
+        siblingContainerElements.forEach(function (this: ActiveChart, siblingContainerEl) {
+          const siblingAnimatedNodeElements = findAll(siblingContainerEl, '.node').filter(function (this: ActiveChart, visibleNodeEl, index) {
             return this.isVisibleNode(index, visibleNodeEl);
           }, this);
 
@@ -2657,20 +2735,20 @@
         }, this);
       }
 
-      const siblingNodeElements = this.getSiblings(nodeElement).filter(function (siblingNodeEl) {
+      const siblingNodeElements = this.getSiblings(nodeElement).filter(function (siblingNodeEl: HTMLElement) {
         const isPrevious = !!(siblingNodeEl.compareDocumentPosition(nodeElement) & Node.DOCUMENT_POSITION_FOLLOWING);
         return siblingNodeEl.parentElement === nodeContainerElement
           && orgChart.getNodeState(siblingNodeEl).visible
           && (!direction || (direction === 'left' ? isPrevious : !isPrevious));
       });
-      siblingNodeElements.forEach(function (siblingNodeEl) {
+      siblingNodeElements.forEach(function (siblingNodeEl: HTMLElement) {
         const isPrevious = !!(siblingNodeEl.compareDocumentPosition(nodeElement) & Node.DOCUMENT_POSITION_FOLLOWING);
         siblingNodeEl.classList.add('sliding', isPrevious ? 'slide-right' : 'slide-left');
       });
       animatedNodeElements = animatedNodeElements.concat(siblingNodeElements);
 
       if (animatedNodeElements[0]) {
-        waitForTransition(animatedNodeElements[0], function (event) {
+        waitForTransition(animatedNodeElements[0], function (event: NodeAction) {
           event.node = nodeElement;
           event.nodeContainer = nodeContainerElement;
           event.direction = direction;
@@ -2681,7 +2759,7 @@
       }
     },
     //
-    showSiblingsEnd: function (event) {
+    showSiblingsEnd: function (event: NodeAction) {
       const nativeEvent = event.originalEvent || event;
       const nodeElement = getElement(event.node || nativeEvent.node);
       const visibleNodeElements = event.visibleNodes || nativeEvent.visibleNodes;
@@ -2694,7 +2772,7 @@
       this.refreshNodeControls(nodeElement);
     },
     //
-    showRelatedParentEnd: function(event) {
+    showRelatedParentEnd: function(event: NodeAction) {
       const nativeEvent = event.originalEvent || event;
       const animatedNodeElement = getElement(event.animatedNode || nativeEvent.animatedNode || nativeEvent.target);
 
@@ -2703,11 +2781,11 @@
       }
     },
     // show the sibling nodes of the specified node
-    showSiblings: function (nodeEl, direction) {
+    showSiblings: function (nodeEl: HTMLElement, direction?: 'left' | 'right') {
       const orgChart = this;
       const nodeElement = getElement(nodeEl);
       let nodeContainerElement;
-      let siblingElements = [];
+      let siblingElements: Element[] = [];
       let parentNodesContainerElement;
       let upperLevelElement;
       let visibleNodeElements;
@@ -2740,7 +2818,7 @@
         }
       } else {
         siblingElements = nodeContainerElement.parentElement
-          ? Array.from(nodeContainerElement.parentElement.children).filter(function (childEl) {
+          ? childrenOf(nodeContainerElement.parentElement).filter(function (childEl) {
               return childEl !== nodeContainerElement;
             })
           : [];
@@ -2753,7 +2831,7 @@
       upperLevelElement = parentNodesContainerElement ? parentNodesContainerElement.previousElementSibling : null;
       if (direction) {
         nodeContainerElement.classList.remove(direction + '-sibs');
-        if (!Array.from(nodeContainerElement.classList).some(function (className) { return className.indexOf('-sibs') > -1; })) {
+        if (!Array.from<string>(nodeContainerElement.classList).some(function (className) { return className.indexOf('-sibs') > -1; })) {
           nodeContainerElement.classList.remove('isSiblingsCollapsed');
         }
         siblingElements.forEach(function (siblingEl) {
@@ -2768,29 +2846,29 @@
       // thirdly, show parent node if it is collapsed
       if (!this.getNodeState(nodeElement, 'parent').visible) {
         nodeContainerElement.classList.remove('isAncestorsCollapsed');
-        if (upperLevelElement) {
+        if (isHtmlElement(upperLevelElement)) {
           upperLevelElement.classList.remove('hidden');
           this.repaint(upperLevelElement);
           upperLevelElement.classList.add('sliding');
           upperLevelElement.classList.remove('slide-down');
-          waitForTransition(upperLevelElement, function (event) {
+          waitForTransition(upperLevelElement, function (event: NodeAction) {
             event.animatedNode = upperLevelElement;
             orgChart.showRelatedParentEnd(event);
           });
         }
       }
       // lastly, show the sibling nodes with animation
-      const siblingNodeElements = this.getSiblings(nodeElement).filter(function (siblingNodeEl) {
+      const siblingNodeElements = this.getSiblings(nodeElement).filter(function (siblingNodeEl: HTMLElement) {
         const isPrevious = !!(siblingNodeEl.compareDocumentPosition(nodeElement) & Node.DOCUMENT_POSITION_FOLLOWING);
         return siblingNodeEl.parentElement === nodeContainerElement
           && (!direction || (direction === 'left' ? isPrevious : !isPrevious));
       });
-      siblingNodeElements.forEach(function (siblingNodeEl) {
+      siblingNodeElements.forEach(function (siblingNodeEl: HTMLElement) {
         siblingNodeEl.classList.remove('hidden');
       });
       visibleNodeElements = siblingElements.flatMap(function (siblingEl) {
-        return Array.from(siblingEl.querySelectorAll('.node'));
-      }, this).filter(function (visibleNodeEl, index) {
+        return findAll(siblingEl, '.node');
+      }, this).filter(function (this: ActiveChart, visibleNodeEl, index) {
         return this.isVisibleNode(index, visibleNodeEl);
       }, this).concat(siblingNodeElements);
       this.repaint(visibleNodeElements[0]);
@@ -2799,7 +2877,7 @@
         visibleNodeEl.classList.remove('slide-left', 'slide-right');
       });
       if (visibleNodeElements[0]) {
-        waitForTransition(visibleNodeElements[0], function (event) {
+        waitForTransition(visibleNodeElements[0], function (event: NodeAction) {
           event.node = nodeElement;
           event.visibleNodes = visibleNodeElements;
           orgChart.showSiblingsEnd(event);
@@ -2807,11 +2885,11 @@
       }
     },
     // start up loading status for requesting new nodes
-    startLoading: function (edgeEl) {
+    startLoading: function (edgeEl: HTMLElement) {
       const edgeElement = getElement(edgeEl);
       const chartElement = this.chart;
       let nodeElement;
-      let spinnerElement;
+      let spinnerElement: Element | null;
 
       if (!edgeElement || !chartElement) {
         return false;
@@ -2826,18 +2904,19 @@
       if (nodeElement) {
         setState(nodeElement, 'loadingEdge', edgeElement);
         nodeElement.insertAdjacentHTML('beforeend', `<i class="${this.options.icons.theme} ${this.options.icons.spinner} spinner"></i>`);
-        spinnerElement = Array.from(nodeElement.children || []).find(function (childEl) {
+        spinnerElement = childrenOf(nodeElement).find(function (childEl) {
           return childEl.classList && childEl.classList.contains('spinner');
         }) || null;
-        Array.from(nodeElement.children || []).forEach(function (childEl) {
-          if (childEl !== spinnerElement) {
-            setState(childEl, 'loadingOriginalOpacity', childEl.style.opacity);
-            childEl.style.opacity = 0.2;
+        childrenOf(nodeElement).forEach(function (childEl) {
+          if (childEl !== spinnerElement && 'style' in childEl) {
+            const style = (childEl as HTMLElement | SVGElement).style;
+            setState(childEl, 'loadingOriginalOpacity', style.opacity);
+            style.opacity = '0.2';
           }
         });
       }
       setState(chartElement, 'inAjax', true);
-      Array.from(getDocument().querySelectorAll('.oc-export-btn')).filter(function (exportButtonEl) {
+      findAll<HTMLButtonElement>(getDocument(), '.oc-export-btn').filter(function (this: ActiveChart, exportButtonEl) {
         return !getState(exportButtonEl, 'orgChart') || getState(exportButtonEl, 'orgChart') === this;
       }, this).forEach(function (exportButtonEl) {
         exportButtonEl.disabled = true;
@@ -2845,7 +2924,7 @@
       return true;
     },
     // terminate loading status for requesting new nodes
-    endLoading: function (edgeEl) {
+    endLoading: function (edgeEl: HTMLElement) {
       const edgeElement = getElement(edgeEl);
       let nodeElement;
       const chartElement = this.chart;
@@ -2857,12 +2936,14 @@
       nodeElement = edgeElement.parentElement;
       edgeElement.classList.remove('hidden');
       if (nodeElement) {
-        Array.from(nodeElement.querySelectorAll('.spinner')).forEach(function (spinnerEl) {
+        findAll(nodeElement, '.spinner').forEach(function (spinnerEl) {
           spinnerEl.remove();
         });
-        Array.from(nodeElement.children || []).forEach(function (childEl) {
-          childEl.style.opacity = getState(childEl, 'loadingOriginalOpacity') || '';
-          if (!childEl.style.cssText) {
+        childrenOf(nodeElement).forEach(function (childEl) {
+          if (!('style' in childEl)) return;
+          const style = (childEl as HTMLElement | SVGElement).style;
+          style.opacity = getState(childEl, 'loadingOriginalOpacity') || '';
+          if (!style.cssText) {
             childEl.removeAttribute('style');
           }
         });
@@ -2874,18 +2955,18 @@
         }
       }
       setState(chartElement, 'inAjax', false);
-      Array.from(getDocument().querySelectorAll('.oc-export-btn')).filter(function (exportButtonEl) {
+      findAll<HTMLButtonElement>(getDocument(), '.oc-export-btn').filter(function (this: ActiveChart, exportButtonEl) {
         return !getState(exportButtonEl, 'orgChart') || getState(exportButtonEl, 'orgChart') === this;
       }, this).forEach(function (exportButtonEl) {
         exportButtonEl.disabled = false;
       });
     },
     // whether the cursor is hovering over the node
-    isInAction: function (nodeEl) {
+    isInAction: function (nodeEl: HTMLElement | null) {
       const nodeElement = getElement(nodeEl);
       return !!nodeElement && nodeElement.classList.contains('controls-active');
     },
-    renderNodeControls: function (nodeEl) {
+    renderNodeControls: function (nodeEl: HTMLElement) {
       const nodeElement = getElement(nodeEl);
       if (!nodeElement || !this.isInAction(nodeElement) || getState(nodeElement, 'loadingEdge')
         || getState(nodeElement, 'updatingControls')) {
@@ -2897,7 +2978,7 @@
       const hasChildren = this.getNodeState(nodeElement, 'children').exist;
       const isVertical = data.vertical || (opts.verticalLevel && data.level >= opts.verticalLevel)
         || !!nodeElement.closest('.nodes.vertical');
-      const controls = [];
+      const controls: string[] = [];
       if (isVertical) {
         if (hasChildren) {
           controls.push(`<i class="toggleBtn ${icons.theme}"></i>`);
@@ -2925,15 +3006,15 @@
         }
       }
       const controlClasses = ['topEdge', 'bottomEdge', 'leftEdge', 'rightEdge', 'toggleBtn', 'backToCompactSymbol', 'backToLooseSymbol'];
-      const newControls = createNodesFromHtml(controls.join(''));
+      const newControls = createNodesFromHtml(controls.join('')).filter((node): node is HTMLElement => isHtmlElement(node));
       const desiredClasses = newControls.map(function (control) {
         return controlClasses.find(function (className) { return control.classList.contains(className); });
       });
       setState(nodeElement, 'updatingControls', true);
       try {
-        Array.from(nodeElement.children).filter(function (child) {
+        childrenOf(nodeElement).filter(function (child) {
           return controlClasses.some(function (className) { return child.classList.contains(className); })
-            && !desiredClasses.some(function (className) { return child.classList.contains(className); });
+            && !desiredClasses.some(function (className) { return className !== undefined && child.classList.contains(className); });
         }).forEach(function (control) { control.remove(); });
         newControls.forEach(function (control, index) {
           const existingControl = nodeElement.querySelector(':scope > .' + desiredClasses[index]);
@@ -2955,14 +3036,14 @@
         setState(nodeElement, 'updatingControls', false);
       }
     },
-    removeNodeControls: function (nodeEl) {
+    removeNodeControls: function (nodeEl: HTMLElement) {
       const nodeElement = getElement(nodeEl);
       if (!nodeElement || getState(nodeElement, 'updatingControls')) {
         return;
       }
       setState(nodeElement, 'updatingControls', true);
       try {
-        Array.from(nodeElement.children).filter(function (child) {
+        childrenOf(nodeElement).filter(function (child) {
           return child.matches('.edge, .toggleBtn, .backToCompactSymbol, .backToLooseSymbol')
             && child !== getState(nodeElement, 'loadingEdge');
         }).forEach(function (control) { control.remove(); });
@@ -2970,13 +3051,13 @@
         setState(nodeElement, 'updatingControls', false);
       }
     },
-    refreshNodeControls: function (nodeEl) {
+    refreshNodeControls: function (nodeEl?: HTMLElement | null) {
       const nodeElement = getElement(nodeEl);
       const familyElement = nodeElement ? nodeElement.parentElement : null;
       const relatedNodes = familyElement && familyElement.classList.contains('couple')
-        ? Array.from(familyElement.children).filter(function (element) { return element.classList.contains('node'); })
+        ? childrenOf(familyElement).filter(isHtmlElement).filter(function (element) { return element.classList.contains('node'); })
         : nodeElement ? [nodeElement] : [];
-      relatedNodes.forEach(function (relatedNode) {
+      relatedNodes.forEach(function (this: ActiveChart, relatedNode) {
         const titleElement = relatedNode.querySelector(':scope > .title');
         const symbol = titleElement ? titleElement.querySelector('.parentNodeSymbol') : null;
         const hasChildren = this.getNodeState(getChildControlNode(relatedNode), 'children').exist;
@@ -2987,13 +3068,13 @@
         }
       }, this);
       if (this.chart) {
-        Array.from(this.chart.querySelectorAll('.node.controls-active')).forEach(function (activeNode) {
+        findAll(this.chart, '.node.controls-active').forEach(function (this: ActiveChart, activeNode) {
           this.nodeEnterLeaveHandler({ type: 'mouseenter', node: activeNode });
         }, this);
       }
     },
     //
-    switchVerticalArrow: function (arrowEl) {
+    switchVerticalArrow: function (arrowEl: HTMLElement) {
       const arrowElement = getElement(arrowEl);
 
       if (!arrowElement || !arrowElement.classList) {
@@ -3004,7 +3085,7 @@
       arrowElement.classList.toggle(this.options.icons.collapseToDown);
     },
     //
-    switchHorizontalArrow: function (nodeEl) {
+    switchHorizontalArrow: function (nodeEl: HTMLElement) {
       const nodeElement = getElement(nodeEl);
       const opts = this.options;
       let hierarchyElement;
@@ -3020,14 +3101,14 @@
 
       hierarchyElement = nodeElement.closest('.hierarchy');
       siblingsContainerElement = nodeElement.closest('.nodes');
-      leftEdgeElement = Array.from(nodeElement.children || []).find(function (childEl) {
+      leftEdgeElement = childrenOf(nodeElement).find(function (childEl) {
         return childEl.classList && childEl.classList.contains('leftEdge');
       }) || null;
-      rightEdgeElement = Array.from(nodeElement.children || []).find(function (childEl) {
+      rightEdgeElement = childrenOf(nodeElement).find(function (childEl) {
         return childEl.classList && childEl.classList.contains('rightEdge');
       }) || null;
 
-      if (opts.toggleSiblingsResp && (typeof opts.ajaxURL === 'undefined' || getState(siblingsContainerElement, 'siblingsLoaded'))) {
+      if (opts.toggleSiblingsResp && (typeof opts.ajaxURL === 'undefined' || (siblingsContainerElement && getState(siblingsContainerElement, 'siblingsLoaded')))) {
         previousSiblingElement = hierarchyElement ? hierarchyElement.previousElementSibling : null;
         if (previousSiblingElement && leftEdgeElement) {
           leftEdgeElement.classList.toggle(opts.icons.collapseToLeft, previousSiblingElement.classList.contains('hidden'));
@@ -3051,27 +3132,26 @@
       }
     },
     //
-    repaint: function (node) {
-      if (node) {
-        return node.offsetWidth;
-      }
+    repaint: function (node: HTMLElement | null) {
+      return node?.offsetWidth;
     },
-    bindNodeEvents: function (chartElement) {
+    bindNodeEvents: function (chartElement: HTMLElement) {
       const controlSelector = '.edge, .toggleBtn, .backToCompactSymbol, .backToLooseSymbol';
-      const route = function (event) {
+      const route = function (this: ActiveChart, event: Event & Partial<Pick<KeyboardEvent, "key"> & Pick<MouseEvent, "relatedTarget"> & Pick<TransitionEvent, "propertyName">>) {
         const target = event.target;
-        const node = target && target.closest ? target.closest('.node') : null;
+        if (!isElementNode(target)) return;
+        const node = target.closest<HTMLElement>('.node');
         if (!node || node.closest('.orgchart') !== chartElement) {
           return;
         }
-        const control = target.closest(controlSelector);
+        const control = target.closest<HTMLElement>(controlSelector);
         const routed = { node: node, compactNode: node, edge: control, toggleButton: control, originalEvent: event };
         if (event.type === 'transitionend' || event.type === 'transitioncancel') {
-          if (target === node && ['transform', 'opacity'].includes(event.propertyName)) {
+          if (target === node && event.propertyName && ['transform', 'opacity'].includes(event.propertyName)) {
             this.scheduleMinimapUpdate(true);
           }
         } else if (['mouseenter', 'mouseleave'].includes(event.type)) {
-          if (event.relatedTarget && event.relatedTarget.nodeType
+          if (isNode(event.relatedTarget)
             && node.contains(event.relatedTarget)) {
             return;
           }
@@ -3098,11 +3178,12 @@
         chartElement.addEventListener(type, route, true);
       });
     },
-    // determines how to show arrow buttons 
-    nodeEnterLeaveHandler: function (event) {
+    // determines how to show arrow buttons
+    nodeEnterLeaveHandler: function (event: NodeAction) {
       const nativeEvent = event.originalEvent || event;
       const eventType = nativeEvent.type;
-      const nodeElement = event.node || nativeEvent.currentTarget;
+      const nodeElement = event.node || getElement(nativeEvent.currentTarget);
+      if (!nodeElement) return;
       if (!nodeElement || getState(nodeElement, 'updatingControls')) {
         return;
       }
@@ -3136,19 +3217,20 @@
       }
     },
     //
-    nodeClickHandler: function (event) {
+    nodeClickHandler: function (event: NodeAction) {
       const chartElement = this.chart;
       const nativeEvent = event.originalEvent || event;
-      const nodeElement = event.node || nativeEvent.currentTarget;
+      const nodeElement = event.node || getElement(nativeEvent.currentTarget);
+      if (!nodeElement) return;
 
       if (!chartElement || !nodeElement || !nodeElement.classList) {
         return;
       }
-      if (nativeEvent.target && nativeEvent.target.closest && nativeEvent.target.closest('.node') !== nodeElement) {
+      if (isElementNode(nativeEvent.target) && nativeEvent.target.closest('.node') !== nodeElement) {
         return;
       }
 
-      Array.from(chartElement.querySelectorAll('.focused')).forEach(function (focusedEl) {
+      findAll(chartElement, '.focused').forEach(function (focusedEl) {
         focusedEl.classList.remove('focused');
       });
       nodeElement.classList.add('focused');
@@ -3156,7 +3238,7 @@
         nodeElement.focus({ preventScroll: true });
       }
     },
-    addAncestors: function (data, parentId) {
+    addAncestors: function (data: OrgChart.NodeData, parentId: OrgChart.Id) {
       data = cloneDatasource(data);
       const rootHierarchyElement = this.chart ? this.chart.querySelector(':scope > .nodes > .hierarchy') : null;
       let originalRootChildren;
@@ -3169,16 +3251,16 @@
       }
 
       this.buildHierarchy(rootHierarchyElement, data);
-      originalRootChildren = Array.from(rootHierarchyElement.children).slice(0, 2);
+      originalRootChildren = childrenOf(rootHierarchyElement).slice(0, 2);
       ancestorWrapperElement = getDocument().createElement('li');
       ancestorWrapperElement.className = 'hierarchy';
       rootHierarchyElement.insertBefore(ancestorWrapperElement, originalRootChildren[0] || null);
       originalRootChildren.forEach(function (childEl) {
         ancestorWrapperElement.appendChild(childEl);
       });
-      targetParentNodeElement = getDocument().getElementById(parentId);
+      targetParentNodeElement = getDocument().getElementById(String(parentId));
       targetSiblingsContainerElement = targetParentNodeElement
-        ? Array.from(targetParentNodeElement.parentElement ? targetParentNodeElement.parentElement.children : []).find(function (childEl) {
+        ? (targetParentNodeElement?.parentElement ? childrenOf(targetParentNodeElement.parentElement) : []).find(function (childEl) {
             return childEl !== targetParentNodeElement && childEl.classList && childEl.classList.contains('nodes');
           }) || null
         : null;
@@ -3187,7 +3269,7 @@
       }
       this.refreshNodeControls(targetParentNodeElement);
     },
-    addDescendants:function (data, parentEl) {
+    addDescendants:function (data: Branches, parentEl: HTMLElement) {
       const orgChart = this;
       const parentElement = getElement(parentEl);
       let descendantsElement;
@@ -3204,7 +3286,7 @@
       descendantsElement = getDocument().createElement('ul');
       descendantsElement.className = 'nodes';
       parentElement.after(descendantsElement);
-      forEachValue(data, function () {
+      forEachValue<OrgChart.NodeData | OrgChart.NodeData[]>(data, function () {
         const descendantHierarchyElement = getDocument().createElement('li');
 
         descendantHierarchyElement.className = 'hierarchy';
@@ -3213,7 +3295,7 @@
       });
     },
     //
-    HideFirstParentEnd: function (event) {
+    HideFirstParentEnd: function (event: NodeAction) {
       const nativeEvent = event.originalEvent || event;
       const previousEdge = getElement(event.topEdge || nativeEvent.topEdge);
       const nodeElement = getElement(event.node || nativeEvent.node) || (previousEdge ? previousEdge.parentElement : null);
@@ -3224,10 +3306,11 @@
       }
     },
     // actions on clinking top edge of a node
-    topEdgeClickHandler: function (event) {
+    topEdgeClickHandler: function (event: NodeAction) {
       const orgChart = this;
       const nativeEvent = event.originalEvent || event;
-      const nodeElement = event.node || nativeEvent.currentTarget;
+      const nodeElement = event.node || getElement(nativeEvent.currentTarget);
+      if (!nodeElement) return;
       const topEdgeElement = getElement(event.edge || nativeEvent.target);
       const parentEl = this.getParent(nodeElement);
       const parentState = this.getNodeState(nodeElement, 'parent');
@@ -3241,7 +3324,7 @@
         if (parentState.visible && !parentHiding) {
           this.hideParent(nodeElement);
           if (parentEl) {
-            waitForTransition(parentEl, function (transitionEvent) {
+            waitForTransition(parentEl, function (transitionEvent: NodeAction) {
               transitionEvent.node = nodeElement;
               orgChart.HideFirstParentEnd(transitionEvent);
             });
@@ -3254,9 +3337,10 @@
       }
     },
     // actions on clinking bottom edge of a node
-    bottomEdgeClickHandler: function (event) {
+    bottomEdgeClickHandler: function (event: NodeAction) {
       const nativeEvent = event.originalEvent || event;
-      const nodeElement = event.node || nativeEvent.currentTarget;
+      const nodeElement = event.node || getElement(nativeEvent.currentTarget);
+      if (!nodeElement) return;
       const childControlNode = getChildControlNode(nodeElement);
       const childrenState = this.getNodeState(childControlNode, 'children');
       let childNodesContainerElement;
@@ -3264,7 +3348,7 @@
       if (childrenState.exist) {
         childNodesContainerElement = getChildNodesContainer(childControlNode);
         childNodeElements = childNodesContainerElement ? this.getChildren(childControlNode) : [];
-        if (childNodeElements.some(function (childNodeEl) { return childNodeEl.classList.contains('sliding'); })) { return; }
+        if (childNodeElements.some(function (childNodeEl: HTMLElement) { return childNodeEl.classList.contains('sliding'); })) { return; }
         // hide the descendant nodes of the specified node
         if (childrenState.visible) {
           this.hideChildren(childControlNode);
@@ -3276,24 +3360,25 @@
       }
     },
     // actions on clicking horizontal edges
-    hEdgeClickHandler: function (event) {
+    hEdgeClickHandler: function (event: NodeAction) {
       const nativeEvent = event.originalEvent || event;
-      const nodeElement = event.node || nativeEvent.currentTarget;
+      const nodeElement = event.node || getElement(nativeEvent.currentTarget);
+      if (!nodeElement) return;
       const edgeElement = getElement(event.edge || nativeEvent.target);
       const opts = this.options;
       const siblingsState = this.getNodeState(nodeElement, 'siblings');
-      let hierarchyElement;
+      let hierarchyElement: Element | null;
       let siblingElements;
       let previousSiblingElement;
       let nextSiblingElement;
       if (siblingsState.exist) {
         hierarchyElement = nodeElement.closest('.hierarchy');
         siblingElements = hierarchyElement && hierarchyElement.parentElement
-          ? Array.from(hierarchyElement.parentElement.children).filter(function (childEl) {
+          ? childrenOf(hierarchyElement.parentElement).filter(function (childEl) {
               return childEl !== hierarchyElement;
             })
           : [];
-        if (this.getSiblings(nodeElement).some(function (siblingEl) {
+        if (this.getSiblings(nodeElement).some(function (siblingEl: HTMLElement) {
           return siblingEl.classList.contains('sliding');
         }) || siblingElements.some(function (siblingEl) {
           return siblingEl.querySelector('.sliding');
@@ -3330,9 +3415,9 @@
       }
     },
     // show the compact node's children in the compact mode
-    backToCompactHandler: function (event) {
+    backToCompactHandler: function (event: NodeAction) {
       const nativeEvent = event.originalEvent || event;
-      const compactNodeEl = event.compactNode || nativeEvent.currentTarget;
+      const compactNodeEl = event.compactNode || getElement(nativeEvent.currentTarget);
       let nestedLooseModeElements;
       let backToCompactSymbolElement;
       let backToLooseSymbolElement;
@@ -3346,14 +3431,14 @@
       if (familyContainer && familyContainer.classList.contains('compact-family')) {
         familyContainer.classList.add('hidden');
       }
-      nestedLooseModeElements = Array.from(compactNodeEl.querySelectorAll('.looseMode')).concat(
-        familyContainer ? Array.from(familyContainer.querySelectorAll('.looseMode')) : []
+      nestedLooseModeElements = findAll(compactNodeEl, '.looseMode').concat(
+        familyContainer ? findAll(familyContainer, '.looseMode') : []
       );
       nestedLooseModeElements.forEach(function (nestedLooseModeEl) {
-        const nestedBackToCompactSymbolElement = Array.from(nestedLooseModeEl.children || []).find(function (childEl) {
+        const nestedBackToCompactSymbolElement = childrenOf(nestedLooseModeEl).find(function (childEl) {
           return childEl.classList && childEl.classList.contains('backToCompactSymbol');
         }) || null;
-        const nestedBackToLooseSymbolElement = Array.from(nestedLooseModeEl.children || []).find(function (childEl) {
+        const nestedBackToLooseSymbolElement = childrenOf(nestedLooseModeEl).find(function (childEl) {
           return childEl.classList && childEl.classList.contains('backToLooseSymbol');
         }) || null;
 
@@ -3370,10 +3455,10 @@
         }
       });
 
-      backToCompactSymbolElement = Array.from(compactNodeEl.children || []).find(function (childEl) {
+      backToCompactSymbolElement = childrenOf(compactNodeEl).find(function (childEl) {
         return childEl.classList && childEl.classList.contains('backToCompactSymbol');
       }) || null;
-      backToLooseSymbolElement = Array.from(compactNodeEl.children || []).find(function (childEl) {
+      backToLooseSymbolElement = childrenOf(compactNodeEl).find(function (childEl) {
         return childEl.classList && childEl.classList.contains('backToLooseSymbol');
       }) || null;
       if (backToCompactSymbolElement) {
@@ -3383,10 +3468,10 @@
         backToLooseSymbolElement.classList.remove('hidden');
       }
     },
-    // show the compact node's children in the loose mode 
-    backToLooseHandler: function (event) {
+    // show the compact node's children in the loose mode
+    backToLooseHandler: function (event: NodeAction) {
       const nativeEvent = event.originalEvent || event;
-      const compactNodeEl = event.compactNode || nativeEvent.currentTarget;
+      const compactNodeEl = event.compactNode || getElement(nativeEvent.currentTarget);
       let backToLooseSymbolElement;
       let backToCompactSymbolElement;
 
@@ -3399,13 +3484,13 @@
       if (familyContainer && familyContainer.classList.contains('compact-family')) {
         familyContainer.classList.remove('hidden');
       }
-      this.getChildren(compactNodeEl).forEach(function (childElement) {
+      this.getChildren(compactNodeEl).forEach(function (childElement: HTMLElement) {
         childElement.classList.remove('slide-up');
       });
-      backToLooseSymbolElement = Array.from(compactNodeEl.children || []).find(function (childEl) {
+      backToLooseSymbolElement = childrenOf(compactNodeEl).find(function (childEl) {
         return childEl.classList && childEl.classList.contains('backToLooseSymbol');
       }) || null;
-      backToCompactSymbolElement = Array.from(compactNodeEl.children || []).find(function (childEl) {
+      backToCompactSymbolElement = childrenOf(compactNodeEl).find(function (childEl) {
         return childEl.classList && childEl.classList.contains('backToCompactSymbol');
       }) || null;
       if (backToLooseSymbolElement) {
@@ -3416,7 +3501,7 @@
       }
     },
     //
-    expandVNodesEnd: function (event) {
+    expandVNodesEnd: function (event: NodeAction) {
       const nativeEvent = event.originalEvent || event;
       const verticalNodeElements = event.vNodes || nativeEvent.vNodes;
 
@@ -3428,7 +3513,7 @@
       this.refreshNodeControls(event.node || nativeEvent.node);
     },
     //
-    collapseVNodesEnd: function (event) {
+    collapseVNodesEnd: function (event: NodeAction) {
       const nativeEvent = event.originalEvent || event;
       const verticalNodeElements = event.vNodes || nativeEvent.vNodes;
 
@@ -3447,10 +3532,10 @@
       this.refreshNodeControls(event.node || nativeEvent.node);
     },
     // event handler for toggle buttons in Hybrid(horizontal + vertical) OrgChart
-    toggleVNodes: function (event) {
+    toggleVNodes: function (event: NodeAction) {
       const orgChart = this;
       const nativeEvent = event.originalEvent || event;
-      const toggleBtnEl = event.toggleButton || nativeEvent.target;
+      const toggleBtnEl = event.toggleButton || getElement(nativeEvent.target);
       const descendantWrapperElement = toggleBtnEl && toggleBtnEl.parentElement ? toggleBtnEl.parentElement.nextElementSibling : null;
       let descendantNodeElements;
       let childNodeElements;
@@ -3459,10 +3544,10 @@
         return;
       }
 
-      descendantNodeElements = Array.from(descendantWrapperElement.querySelectorAll('.node'));
-      childNodeElements = Array.from(descendantWrapperElement.children || []).map(function (childEl) {
-        return childEl.querySelector('.node');
-      }).filter(Boolean);
+      descendantNodeElements = findAll(descendantWrapperElement, '.node');
+      childNodeElements = childrenOf(descendantWrapperElement).map(function (childEl) {
+        return childEl.querySelector<HTMLElement>('.node');
+      }).filter(node => node !== null);
       if (childNodeElements.some(function (childNodeEl) { return childNodeEl.classList.contains('sliding'); })) { return; }
       toggleBtnEl.classList.toggle(this.options.icons.collapsed);
       toggleBtnEl.classList.toggle(this.options.icons.expanded);
@@ -3474,7 +3559,7 @@
           childNodeEl.classList.remove('slide-up');
         });
         if (childNodeElements[0]) {
-          waitForTransition(childNodeElements[0], function (transitionEvent) {
+          waitForTransition(childNodeElements[0], function (transitionEvent: NodeAction) {
             transitionEvent.node = toggleBtnEl.parentElement;
             transitionEvent.vNodes = childNodeElements;
             orgChart.expandVNodesEnd(transitionEvent);
@@ -3485,28 +3570,28 @@
           descendantNodeEl.classList.add('sliding', 'slide-up');
         });
         if (descendantNodeElements[0]) {
-          waitForTransition(descendantNodeElements[0], function (transitionEvent) {
+          waitForTransition(descendantNodeElements[0], function (transitionEvent: NodeAction) {
             transitionEvent.node = toggleBtnEl.parentElement;
             transitionEvent.vNodes = descendantNodeElements;
             orgChart.collapseVNodesEnd(transitionEvent);
           });
         }
-        descendantNodeElements.forEach(function (descendantNodeEl) {
-          Array.from(descendantNodeEl.querySelectorAll('.toggleBtn')).forEach(function (nestedToggleBtnEl) {
+        descendantNodeElements.forEach(function (this: ActiveChart, descendantNodeEl) {
+          findAll(descendantNodeEl, '.toggleBtn').forEach(function (this: ActiveChart, nestedToggleBtnEl) {
             nestedToggleBtnEl.classList.remove(this.options.icons.collapsed, this.options.icons.expanded);
           }, this);
         }, this);
       }
     },
     //
-  };
+  } satisfies ThisType<ActiveChart>;
 
   const dragDropMethods = {
-    createGhostNode: function (event) {
-      const nativeEvent = event.originalEvent || event;
-      const sourceNodeEl = event.sourceNode || nativeEvent.target;
+    createGhostNode: function (event: DragAction) {
+      const nativeEvent = nativeOf(event);
+      const sourceNodeEl = event.sourceNode || getElement(nativeEvent.target);
       const chartElement = sourceNodeEl && typeof sourceNodeEl.closest === 'function'
-        ? sourceNodeEl.closest('.orgchart')
+        ? sourceNodeEl.closest<HTMLElement>('.orgchart')
         : null;
       const opts = this.options;
       const origEvent = nativeEvent;
@@ -3516,7 +3601,7 @@
       let scaleFactor;
       let ghostNodeEl, nodeCoverEl;
 
-      if (!sourceNodeEl || !chartElement) {
+      if (!sourceNodeEl || !chartElement || !origEvent.dataTransfer) {
         return;
       }
 
@@ -3539,15 +3624,15 @@
       sourceRect = sourceNodeEl.getBoundingClientRect();
       isVerticalChartDirection = opts.direction === 't2b' || opts.direction === 'b2t';
       scaleFactor = getChartTransform(chartElement).scale;
-      ghostNodeEl.setAttribute('width', isVerticalChartDirection ? sourceRect.width : sourceRect.height);
-      ghostNodeEl.setAttribute('height', isVerticalChartDirection ? sourceRect.height : sourceRect.width);
-      nodeCoverEl.setAttribute('x',5 * scaleFactor);
-      nodeCoverEl.setAttribute('y',5 * scaleFactor);
-      nodeCoverEl.setAttribute('width', 120 * scaleFactor);
-      nodeCoverEl.setAttribute('height', 40 * scaleFactor);
-      nodeCoverEl.setAttribute('rx', 4 * scaleFactor);
-      nodeCoverEl.setAttribute('ry', 4 * scaleFactor);
-      nodeCoverEl.setAttribute('stroke-width', 1 * scaleFactor);
+      ghostNodeEl.setAttribute('width', String(isVerticalChartDirection ? sourceRect.width : sourceRect.height));
+      ghostNodeEl.setAttribute('height', String(isVerticalChartDirection ? sourceRect.height : sourceRect.width));
+      nodeCoverEl.setAttribute('x',String(5 * scaleFactor));
+      nodeCoverEl.setAttribute('y',String(5 * scaleFactor));
+      nodeCoverEl.setAttribute('width', String(120 * scaleFactor));
+      nodeCoverEl.setAttribute('height', String(40 * scaleFactor));
+      nodeCoverEl.setAttribute('rx', String(4 * scaleFactor));
+      nodeCoverEl.setAttribute('ry', String(4 * scaleFactor));
+      nodeCoverEl.setAttribute('stroke-width', String(1 * scaleFactor));
       let xOffset = origEvent.offsetX * scaleFactor;
       let yOffset = origEvent.offsetY * scaleFactor;
       if (opts.direction === 'l2r') {
@@ -3573,7 +3658,7 @@
       }
     },
     // get the level amount of a hierachy
-    getUpperLevel: function (nodeEl) {
+    getUpperLevel: function (nodeEl: HTMLElement) {
       const nodeElement = getElement(nodeEl);
       let currentElement;
       let levelCount = 0;
@@ -3591,7 +3676,7 @@
       return levelCount;
     },
     // get the level amount of a hierachy
-    getLowerLevel: function (nodeEl) {
+    getLowerLevel: function (nodeEl: HTMLElement) {
       const nodeElement = getElement(nodeEl);
       let levelCount = 1;
       let currentLevelNodes;
@@ -3602,9 +3687,9 @@
 
       currentLevelNodes = this.getChildren(nodeElement);
       while (currentLevelNodes.length) {
-        const nextLevelNodes = [];
+        const nextLevelNodes: HTMLElement[] = [];
         levelCount += 1;
-        currentLevelNodes.forEach(function (childNodeEl) {
+        currentLevelNodes.forEach(function (this: ActiveChart, childNodeEl: HTMLElement) {
           Array.prototype.push.apply(nextLevelNodes, this.getChildren(childNodeEl));
         }, this);
         currentLevelNodes = nextLevelNodes;
@@ -3613,10 +3698,10 @@
       return levelCount;
     },
     // get nodes in level order traversal
-    getLevelOrderNodes: function (rootEl) {
+    getLevelOrderNodes: function (rootEl: HTMLElement) {
       const rootElement = getElement(rootEl);
-      let pendingNodeElements = [];
-      const nodesByLevel = [];
+      let pendingNodeElements: HTMLElement[] = [];
+      const nodesByLevel: HTMLElement[][] = [];
       if (!rootElement) {
         return [];
       }
@@ -3625,7 +3710,7 @@
       while(pendingNodeElements.length) {
         const levelNodeElements = pendingNodeElements;
         pendingNodeElements = [];
-        levelNodeElements.forEach(function (node) {
+        levelNodeElements.forEach(function (this: ActiveChart, node) {
           Array.prototype.push.apply(pendingNodeElements, this.getChildren(node));
         }, this);
         nodesByLevel.push(levelNodeElements);
@@ -3633,40 +3718,31 @@
       return nodesByLevel;
     },
     //
-    filterAllowedDropNodes: function (draggedEl) {
+    filterAllowedDropNodes: function (draggedEl: HTMLElement | null) {
       const draggedNodeEl = getElement(draggedEl);
       const opts = this.options;
       const chartElement = this.chart;
-      let draggableHostEl;
-      let draggedParentNodeEl;
-      let draggedSubtreeNodeEls;
-      let excludedNodeEls;
-      let draggingNode;
-
       if (!chartElement) {
         return;
       }
 
       // what is being dragged?  a node, or something within a node?
-      draggableHostEl = draggedNodeEl && typeof draggedNodeEl.closest === 'function'
-        ? draggedNodeEl.closest('[draggable]')
-        : null;
-      draggingNode = !!(draggableHostEl && draggableHostEl.classList && draggableHostEl.classList.contains('node'));
-      draggedParentNodeEl = this.getParent(draggedNodeEl);
-      draggedSubtreeNodeEls = [];
-      const pendingNodes = draggingNode ? [draggedNodeEl.closest('.node')] : [];
-      while (pendingNodes.length) {
-        const currentNode = pendingNodes.pop();
-        draggedSubtreeNodeEls.push(currentNode);
+      const draggableHostEl = draggedNodeEl?.closest?.('[draggable]');
+      const draggedRoot = draggableHostEl?.classList.contains('node') ? draggedNodeEl?.closest<HTMLElement>('.node') : null;
+      const draggedParentNodeEl = draggedNodeEl ? this.getParent(draggedNodeEl) : null;
+      const pendingNodes = draggedRoot ? [draggedRoot] : [];
+      const excludedNodeEls = new Set<HTMLElement>();
+      let currentNode: HTMLElement | undefined;
+      while ((currentNode = pendingNodes.pop()) !== undefined) {
+        excludedNodeEls.add(currentNode);
         Array.prototype.push.apply(pendingNodes, this.getChildren(currentNode));
       }
-      excludedNodeEls = new Set(draggedSubtreeNodeEls);
       setState(chartElement, 'dragged', draggedNodeEl);
-      Array.from(chartElement.querySelectorAll('.node')).forEach(function (node) {
+      findAll(chartElement, '.node').forEach(function (node) {
         node.classList.remove('allowedDrop');
-        if (!draggingNode || !excludedNodeEls.has(node)) {
+        if (!excludedNodeEls.has(node)) {
           if (opts.dropCriteria) {
-            if (opts.dropCriteria(draggedNodeEl, draggedParentNodeEl, node)) {
+            if (draggedNodeEl && opts.dropCriteria(draggedNodeEl, draggedParentNodeEl, node)) {
               node.classList.add('allowedDrop');
             }
           } else {
@@ -3676,14 +3752,15 @@
       });
     },
     //
-    dragstartHandler: function (event) {
-      const nativeEvent = event.originalEvent || event;
-      const draggedNodeEl = event.draggedNode || nativeEvent.target;
+    dragstartHandler: function (event: DragAction) {
+      const nativeEvent = nativeOf(event);
+      const draggedNodeEl = event.draggedNode || getElement(nativeEvent.target);
       const chartElement = this.chart;
       const transformValue = chartElement
         ? (chartElement.style.transform || getWindow().getComputedStyle(chartElement).transform || 'none')
         : 'none';
 
+      if (!nativeEvent.dataTransfer || !draggedNodeEl) return;
       nativeEvent.dataTransfer.setData('text/html', 'hack for firefox');
       // if users enable zoom or direction options
       if (transformValue !== 'none') {
@@ -3695,12 +3772,12 @@
       this.filterAllowedDropNodes(draggedNodeEl);
     },
     //
-    dragoverHandler: function (event) {
-      const nativeEvent = event.originalEvent || event;
-      const dropZoneEl = event.dropZone || nativeEvent.currentTarget;
+    dragoverHandler: function (event: DragAction) {
+      const nativeEvent = nativeOf(event);
+      const dropZoneEl = event.dropZone || getElement(nativeEvent.currentTarget);
 
       if (!dropZoneEl || !dropZoneEl.classList || !dropZoneEl.classList.contains('allowedDrop')) {
-        nativeEvent.dataTransfer.dropEffect = 'none';
+        if (nativeEvent.dataTransfer) nativeEvent.dataTransfer.dropEffect = 'none';
       } else {
         // default action for drag-and-drop of div is not to drop, so preventing default action for nodes which have allowedDrop class
         //to fix drag and drop on IE and Edge
@@ -3710,22 +3787,22 @@
       }
     },
     //
-    dragendHandler: function (event) {
+    dragendHandler: function () {
       const chartElement = this.chart;
 
       if (!chartElement) {
         return;
       }
 
-      Array.from(chartElement.querySelectorAll('.allowedDrop')).forEach(function (node) {
+      findAll(chartElement, '.allowedDrop').forEach(function (node) {
         node.classList.remove('allowedDrop');
       });
     },
     // when user drops the node, it will be removed from original parent node and be added to new parent node
-    dropHandler: async function (event) {
+    dropHandler: async function (event: NodeAction) {
       const nativeEvent = event.originalEvent || event;
       const chartElement = this.chart;
-      const dropZoneEl = event.dropZone || nativeEvent.currentTarget;
+      const dropZoneEl = event.dropZone || getElement(nativeEvent.currentTarget);
       const draggedEl = chartElement ? getElement(getState(chartElement, 'dragged')) : null;
       const chartOptions = chartElement ? getState(chartElement, 'options') : null;
       let draggedParentNodeEl;
@@ -3810,23 +3887,23 @@
       }
       // The folowing code snippets are used to process horizontal chart
       draggedHierarchyEl = draggedEl.closest('.hierarchy');
-      dropChildrenContainerEl = Array.from(dropZoneEl.parentElement ? dropZoneEl.parentElement.children : []).find(function (childEl) {
+      if (!draggedHierarchyEl) return;
+      dropChildrenContainerEl = (dropZoneEl?.parentElement ? childrenOf(dropZoneEl.parentElement) : []).find(function (childEl) {
         return childEl !== dropZoneEl && childEl.classList && childEl.classList.contains('nodes');
       }) || null;
       // firstly, deal with the hierarchy of drop zone
       if (!dropChildrenContainerEl) { // if the drop zone is a leaf node
-        dropZoneEl.insertAdjacentHTML('afterend', '<ul class="nodes"></ul>');
-        dropChildrenContainerEl = dropZoneEl.nextElementSibling;
-        dropChildrenContainerEl.appendChild(draggedHierarchyEl);
-      } else {
-        dropChildrenContainerEl.appendChild(draggedHierarchyEl);
+        dropChildrenContainerEl = getDocument().createElement('ul');
+        dropChildrenContainerEl.className = 'nodes';
+        dropZoneEl.after(dropChildrenContainerEl);
       }
+      dropChildrenContainerEl.appendChild(draggedHierarchyEl);
       // secondly, deal with the hierarchy of dragged node
-      draggedParentChildrenContainerEl = Array.from(draggedParentNodeEl && draggedParentNodeEl.parentElement ? draggedParentNodeEl.parentElement.children : []).find(function (childEl) {
+      draggedParentChildrenContainerEl = (draggedParentNodeEl?.parentElement ? childrenOf(draggedParentNodeEl.parentElement) : []).find(function (childEl) {
         return childEl !== draggedParentNodeEl && childEl.classList && childEl.classList.contains('nodes');
       }) || null;
       remainingHierarchyEls = draggedParentChildrenContainerEl
-        ? Array.from(draggedParentChildrenContainerEl.children || []).filter(function (childEl) {
+        ? childrenOf(draggedParentChildrenContainerEl).filter(function (childEl) {
             return childEl.classList && childEl.classList.contains('hierarchy');
           })
         : [];
@@ -3836,10 +3913,10 @@
         }
       }
       dropChildrenContainerEl.classList.remove('hidden');
-      dropZoneEl.closest('.hierarchy').classList.remove('isChildrenCollapsed');
-      this.getChildren(dropZoneEl).forEach(function (childNode) {
+      dropZoneEl.closest('.hierarchy')?.classList.remove('isChildrenCollapsed');
+      this.getChildren(dropZoneEl).forEach(function (childNode: HTMLElement) {
         childNode.classList.remove('slide-up', 'sliding');
-        childNode.closest('.hierarchy').classList.remove('isCollapsedDescendant');
+        childNode.closest('.hierarchy')?.classList.remove('isCollapsedDescendant');
       });
       this.refreshNodeControls(draggedParentNodeEl);
       this.refreshNodeControls(dropZoneEl);
@@ -3847,13 +3924,13 @@
       this.scheduleMinimapUpdate(true);
     },
     //
-    touchstartHandler: function (event) {
-      const nativeEvent = event.originalEvent || event;
+    touchstartHandler: function (event: TouchAction) {
+      const nativeEvent = nativeOf(event);
 
       if (this.touchHandled)
         return;
 
-      if (nativeEvent.touches && nativeEvent.touches.length > 1)
+      if ('touches' in nativeEvent && nativeEvent.touches.length > 1)
         return;
 
       this.touchHandled = true;
@@ -3863,9 +3940,9 @@
       }
     },
     //
-    touchmoveHandler: function (event) {
-      const nativeEvent = event.originalEvent || event;
-      const draggedNodeEl = event.draggedNode || nativeEvent.currentTarget || nativeEvent.target;
+    touchmoveHandler: function (event: TouchAction) {
+      const nativeEvent = nativeOf(event);
+      const draggedNodeEl = event.draggedNode || getElement(nativeEvent.currentTarget || nativeEvent.target);
       const chartElement = this.chart;
       let cachedDraggedNodeEl;
       let touchedElement;
@@ -3874,7 +3951,7 @@
       if (!this.touchHandled)
         return;
 
-      if (nativeEvent.touches && nativeEvent.touches.length > 1)
+      if ('touches' in nativeEvent && nativeEvent.touches.length > 1)
         return;
 
       if (typeof nativeEvent.preventDefault === 'function') {
@@ -3894,11 +3971,11 @@
       this.touchMoved = true;
 
       // move our dragimage so it follows our finger
-      this.moveDragImage(nativeEvent, this.touchDragImage);
+      this.moveDragImage(nativeEvent, this.touchDragImage ?? null);
 
       touchedElement = getDocument().elementFromPoint(nativeEvent.touches[0].clientX, nativeEvent.touches[0].clientY);
       candidateDropNodeEl = touchedElement && typeof touchedElement.closest === 'function'
-        ? touchedElement.closest('div.node')
+        ? touchedElement.closest<HTMLDivElement>('div.node')
         : null;
       if (candidateDropNodeEl && candidateDropNodeEl.classList && candidateDropNodeEl.classList.contains('allowedDrop')) {
         this.touchTargetNode = candidateDropNodeEl;
@@ -3907,8 +3984,8 @@
       }
     },
     //
-    touchendHandler: function (event) {
-      const nativeEvent = event.originalEvent || event;
+    touchendHandler: function (event: TouchAction) {
+      const nativeEvent = nativeOf(event);
       let firstTouch;
       let targetEl;
       let fakeMouseClickEvent;
@@ -3925,7 +4002,7 @@
             this.dropHandler(syntheticDropEvent);
             this.touchTargetNode = null;
           }
-          this.dragendHandler(event);
+          this.dragendHandler();
       } else {
           // we did not move, so this was a 'press' touch (fake a click)
           firstTouch = nativeEvent.changedTouches[0];
@@ -3944,20 +4021,20 @@
             metaKey: nativeEvent.metaKey,
             button: 0
           });
-          targetEl.dispatchEvent(fakeMouseClickEvent);
+          targetEl?.dispatchEvent(fakeMouseClickEvent);
       }
 
       this.touchHandled = false;
     },
     //
-    createDragImage: function (event, sourceEl) {
-      const clonePreview = function (element) {
-        const clone = element.cloneNode(false);
+    createDragImage: function (event: Wrapped<TouchEvent>, sourceEl: HTMLElement) {
+      const clonePreview = function (element: Element): HTMLElement {
+        const clone = element.cloneNode(false) as HTMLElement;
         Array.from(element.childNodes).forEach(function (child) {
-          if (child.nodeType === 1 && child.matches('.node, .nodes')) {
+          if (isElementNode(child) && child.matches('.node, .nodes')) {
             return;
           }
-          clone.appendChild(child.nodeType === 1 ? clonePreview(child) : child.cloneNode(true));
+          clone.appendChild(isElementNode(child) ? clonePreview(child) : child.cloneNode(true));
         });
         return clone;
       };
@@ -3965,8 +4042,8 @@
       this.copyStyle(sourceEl, dragImageEl);
       if (sourceEl.querySelector(':scope > .node, :scope > .nodes')) {
         const style = getWindow().getComputedStyle(sourceEl);
-        const title = sourceEl.querySelector(':scope > .title');
-        const content = sourceEl.querySelector(':scope > .content');
+        const title = sourceEl.querySelector<HTMLElement>(':scope > .title');
+        const content = sourceEl.querySelector<HTMLElement>(':scope > .content');
         const horizontalInset = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
           + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
         const verticalInset = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
@@ -4002,19 +4079,19 @@
       this.touchDragPoint = null;
     },
     //
-    copyStyle: function (sourceEl, targetEl) {
+    copyStyle: function (sourceEl: Element, targetEl: HTMLElement | SVGElement | MathMLElement) {
       // remove potentially troublesome attributes
       const badAttributes = ['id', 'class', 'style', 'draggable'];
       badAttributes.forEach(function (attributeName) {
           targetEl.removeAttribute(attributeName);
       });
       // copy canvas content
-      if (sourceEl instanceof HTMLCanvasElement) {
+      if (sourceEl instanceof HTMLCanvasElement && targetEl instanceof HTMLCanvasElement) {
         const sourceCanvas = sourceEl;
         const targetCanvas = targetEl;
         targetCanvas.width = sourceCanvas.width;
         targetCanvas.height = sourceCanvas.height;
-        targetCanvas.getContext('2d').drawImage(sourceCanvas, 0, 0);
+        targetCanvas.getContext('2d')?.drawImage(sourceCanvas, 0, 0);
       }
       // copy style (without transitions)
       const computedStyle = getWindow().getComputedStyle(sourceEl);
@@ -4025,23 +4102,23 @@
         .forEach(function (property) { targetEl.style.setProperty(property, computedStyle.getPropertyValue(property)); });
       targetEl.style.pointerEvents = 'none';
       // and repeat for all children
-      Array.from(sourceEl.children).filter(function (child) { return !child.matches('.node, .nodes'); })
-        .forEach(function (child, index) { this.copyStyle(child, targetEl.children[index]); }, this);
+      childrenOf(sourceEl).filter(child => !child.matches('.node, .nodes'))
+        .forEach((child, index) => {
+          const target = targetEl.children[index];
+          if (target && isStyledElement(target)) this.copyStyle(child, target);
+        });
     },
     //
-    getTouchPoint: function (event) {
-      let nativeEvent = event ? (event.originalEvent || event) : null;
-
-      if (nativeEvent && nativeEvent.touches) {
-        nativeEvent = nativeEvent.touches[0];
-      }
+    getTouchPoint: function (event: Wrapped<TouchEvent | MouseEvent>) {
+      const nativeEvent = nativeOf(event);
+      const point = 'touches' in nativeEvent ? nativeEvent.touches[0] : nativeEvent;
       return {
-        x: nativeEvent.clientX,
-        y: nativeEvent.clientY
+        x: point.clientX,
+        y: point.clientY
       };
     },
     //
-    moveDragImage: function (event, dragImageEl) {
+    moveDragImage: function (event: Wrapped<TouchEvent | MouseEvent>, dragImageEl: HTMLElement | null) {
       if (!event || !dragImageEl)
         return;
       const orgChartMaster = this;
@@ -4051,7 +4128,7 @@
       }
       const schedule = getWindow().requestAnimationFrame
         ? getWindow().requestAnimationFrame.bind(getWindow())
-        : function (callback) { return getWindow().setTimeout(callback, 0); };
+        : function (callback: FrameRequestCallback) { return getWindow().setTimeout(callback, 0); };
       this.touchDragFrame = schedule(function () {
         orgChartMaster.touchDragFrame = null;
         const touchPoint = orgChartMaster.touchDragPoint;
@@ -4059,7 +4136,7 @@
         dragImageStyle.position = 'fixed';
         dragImageStyle.pointerEvents = 'none';
         dragImageStyle.zIndex = '999999';
-        if (orgChartMaster.touchDragImageOffset) {
+        if (touchPoint && orgChartMaster.touchDragImageOffset) {
           dragImageStyle.left = '0';
           dragImageStyle.top = '0';
           dragImageStyle.transform = 'translate(' + Math.round(touchPoint.x - orgChartMaster.touchDragImageOffset.x)
@@ -4068,7 +4145,7 @@
       });
     },
     //
-    bindDragDrop: function (nodeEl) {
+    bindDragDrop: function (nodeEl: HTMLElement) {
       const nodeElement = getElement(nodeEl);
 
       if (!nodeElement) {
@@ -4079,38 +4156,37 @@
       }
       setState(nodeElement, 'dragDropBound', true);
 
-      const orgChart = this;
-      const handlers = {
-        dragstart: this.dragstartHandler,
-        dragover: this.dragoverHandler,
-        dragend: this.dragendHandler,
-        drop: this.dropHandler,
-        touchstart: this.touchstartHandler,
-        touchmove: this.touchmoveHandler,
-        touchend: this.touchendHandler,
-        touchcancel: function () {
-          this.destroyDragImage();
-          this.touchHandled = false;
-          this.touchTargetNode = null;
-          this.dragendHandler();
-        }
-      };
-      Object.keys(handlers).forEach(function (eventType) {
-        nodeElement.addEventListener(eventType, function (event) {
-          const node = event.target.closest ? event.target.closest('.node') : null;
-          if (node && (nodeElement === orgChart.chart || node === nodeElement)) {
-            handlers[eventType].call(orgChart, { draggedNode: node, dropZone: node, originalEvent: event });
+      const bind = <K extends keyof HTMLElementEventMap>(eventType: K, handler: (event: {
+        draggedNode: HTMLElement; dropZone: HTMLElement; originalEvent: HTMLElementEventMap[K]
+      }) => void) => {
+        nodeElement.addEventListener(eventType, event => {
+          const node = isElementNode(event.target) ? event.target.closest<HTMLElement>('.node') : null;
+          if (node && (nodeElement === this.chart || node === nodeElement)) {
+            handler.call(this, { draggedNode: node, dropZone: node, originalEvent: event });
           }
         }, { passive: false });
+      };
+      bind('dragstart', this.dragstartHandler);
+      bind('dragover', this.dragoverHandler);
+      bind('dragend', this.dragendHandler);
+      bind('drop', this.dropHandler);
+      bind('touchstart', this.touchstartHandler);
+      bind('touchmove', this.touchmoveHandler);
+      bind('touchend', this.touchendHandler);
+      bind('touchcancel', () => {
+        this.destroyDragImage();
+        this.touchHandled = false;
+        this.touchTargetNode = null;
+        this.dragendHandler();
       });
     },
     // create node
-  };
+  } satisfies ThisType<ActiveChart>;
 
   const renderingMethods = {
-    createNode: function (data) {
+    createNode: function (data: OrgChart.NodeData) {
       const opts = this.options;
-      const level = data.level;
+      const level = typeof data.level === 'number' ? data.level : 0;
       if ((opts.compact === true && data.children && data.children.length)
         || (typeof opts.compact === 'function' && opts.compact(data))) {
         data.compact = true;
@@ -4122,15 +4198,15 @@
         data?.outsider ? 'outsider' : '',
         level > opts.visibleLevel ? 'slide-up' : ''
       ].filter(Boolean).join(' ');
-      const titleMarkupParts = [];
-      const contentMarkupParts = [];
-      const nodeMarkupParts = [];
+      const titleMarkupParts: string[] = [];
+      const contentMarkupParts: string[] = [];
+      const nodeMarkupParts: string[] = [];
       const shouldAddParentSymbol = !!(data.children && data.children.length);
       const hasNodeId = !!data[opts.nodeId] || data[opts.nodeId] === 0;
 
       if (data.children && hasNodeId) {
-        forEachValue(data.children, function (index, child) {
-          child.parentId = data[opts.nodeId]
+        data.children.forEach(function (child) {
+          Object.assign(child, { parentId: data[opts.nodeId] });
         });
       }
 
@@ -4155,18 +4231,22 @@
         nodeElement.setAttribute('draggable', 'true');
       }
       if (hasNodeId) {
-        nodeElement.id = data[opts.nodeId];
+        nodeElement.id = String(data[opts.nodeId]);
       }
       if (data.parentId || data.parentId === 0) {
-        nodeElement.setAttribute('data-parent', data.parentId);
+        nodeElement.setAttribute('data-parent', String(data.parentId));
       }
       nodeElement.className = nodeClassName;
       nodeElement.tabIndex = 0;
       nodeElement.insertAdjacentHTML('beforeend', nodeMarkupParts.join(''));
       if (!opts.nodeTemplate) {
-        nodeElement.querySelector(':scope > .title').appendChild(getDocument().createTextNode(data[opts.nodeTitle] ?? ''));
+        const title = nodeElement.querySelector(':scope > .title');
+        if (!title) throw new Error('Default node template is missing its title');
+        title.appendChild(getDocument().createTextNode(String(data[opts.nodeTitle] ?? '')));
         if (typeof opts.nodeContent !== 'undefined') {
-          nodeElement.querySelector(':scope > .content').textContent = data[opts.nodeContent] ?? '';
+          const content = nodeElement.querySelector(':scope > .content');
+          if (!content) throw new Error('Default node template is missing its content');
+          content.textContent = String(data[opts.nodeContent] ?? '');
         }
       }
       //
@@ -4175,7 +4255,7 @@
       setState(nodeElement, 'nodeData', storedNodeData);
       setState(nodeElement, 'sourceData', data);
       this.nodeIndex.set(data, nodeElement);
-      nodeElement.__ocNodeData = storedNodeData;
+      Object.assign(nodeElement, { __ocNodeData: storedNodeData });
       if (isCompactLayout && nodeElement && nodeElement.style) {
         nodeElement.style.gridTemplateColumns = `repeat(${Math.floor(Math.sqrt((data.children || []).length + 1))}, auto)`;
       }
@@ -4188,16 +4268,16 @@
       return nodeElement;
     },
     // Construct the inferior nodes within a hierarchy
-    buildInferiorNodes: function (hierarchyEl, nodeEl, data, level) {
+    buildInferiorNodes: function (hierarchyEl: Element | null, nodeEl: HTMLElement | null, data: OrgChart.NodeData, level: number) {
       const orgChart = this;
       const opts = this.options;
       const hierarchyElement = getElement(hierarchyEl);
       const nodeElement = getElement(nodeEl);
       const isHidden = level + 1 > opts.visibleLevel || (data.collapsed !== undefined && data.collapsed);
       const isCompactLayout = usesCompactLayout(data, opts, level);
-      let nodesLayerElement;
+      let nodesLayerElement: HTMLUListElement | undefined;
 
-      if (!hierarchyElement) {
+      if (!hierarchyElement || !data.children) {
         return;
       }
 
@@ -4229,7 +4309,7 @@
         if (Array.isArray(data.children[0])) {
           nodesLayerElement = getDocument().createElement('ul');
           nodesLayerElement.className = 'nodes compact-family hidden';
-          nodesLayerElement.style.setProperty('--compact-columns', Math.ceil(Math.sqrt(data.children.length)));
+          nodesLayerElement.style.setProperty('--compact-columns', String(Math.ceil(Math.sqrt(data.children.length))));
           hierarchyElement.appendChild(nodesLayerElement);
         }
       } else {
@@ -4245,7 +4325,7 @@
         setState(nodesLayerElement, 'parentData', parentNode ? getState(parentNode, 'sourceData') || data : data);
       }
       // recurse through children nodes
-      if (Array.isArray(data.children[0])) {
+      if (isFamilySource(data.children)) {
         forEachValue(data.children, function() {
           forEachValue(this, function () { this.level = level + 1; });
         });
@@ -4259,6 +4339,7 @@
             const nodeCellElement = getDocument().createElement('li');
 
             nodeCellElement.className = 'hierarchy';
+            if (!nodesLayerElement) throw new Error('Missing child hierarchy container');
             nodesLayerElement.appendChild(nodeCellElement);
             orgChart.buildHierarchy(nodeCellElement, this);
           }
@@ -4266,19 +4347,20 @@
       }
     },
     // recursively build the tree
-    buildHierarchy: function (hierarchyEl, data) {
+    buildHierarchy: function (hierarchyEl: Element | null | undefined, data: OrgChart.NodeData | Branches) {
       const orgChart = this;
       const hierarchyElement = getElement(hierarchyEl);
       let level = 0;
       let nodeCollection;
-      let nodeElement;
+      let nodeElement: HTMLElement | null = null;
 
-      if (!hierarchyElement) {
+      if (!hierarchyElement || (Array.isArray(data) && !isFamilySource(data))) {
         return;
       }
 
-      if (data.level || data[0]?.level || data[0]?.[0]?.level) {
-        level = data.level || data[0]?.level || data[0]?.[0]?.level;
+      const dataLevel = Array.isArray(data) ? data[0]?.[0]?.level : data.level;
+      if (typeof dataLevel === 'number' && dataLevel) {
+        level = dataLevel;
       } else {
         let currentAncestorElement = hierarchyElement.parentElement;
 
@@ -4288,7 +4370,7 @@
           }
           currentAncestorElement = currentAncestorElement.parentElement;
         }
-        if (Array.isArray(data) && Array.isArray(data[0])) {
+        if (Array.isArray(data)) {
           level = Math.max(level, 1);
           forEachValue(data, function () {
             forEachValue(this, function () {
@@ -4300,14 +4382,15 @@
         }
       }
       // Construct the single node in OrgChart or the multiple nodes in family tree
-      if (Array.isArray(data) && Array.isArray(data[0])) { // 处理family tree的情况
+      if (Array.isArray(data)) { // 处理family tree的情况
         forEachValue(data, function () { // 构造一个家庭的hierarchy
           const familyNodes = this;
-          forEachValue(this, function (i) { // 构造一个夫/妻节点
+          forEachValue(this, function (i: number) { // 构造一个夫/妻节点
             let spouseNodeElement;
             let wrapperElement;
 
-            nodeElement = orgChart.createNode(this);
+            const memberNode: HTMLElement = orgChart.createNode(this);
+            nodeElement = memberNode;
             // if there are only two persons in a marriage, two single nodes will appear in a hierarchy
             if (familyNodes.length === 2 && i === 1) {
               spouseNodeElement = orgChart.nodeIndex.get(familyNodes[0]) || null;
@@ -4334,7 +4417,7 @@
                 wrapperElement.style.setProperty('--ft-left-offset', '0px');
               }
 
-              wrapperElement.appendChild(nodeElement);
+              wrapperElement.appendChild(memberNode);
               hierarchyElement.appendChild(wrapperElement);
               if (this.children && this.children.length && this.children[0].length) {
                 orgChart.buildInferiorNodes(wrapperElement, nodeElement, this, level);
@@ -4347,8 +4430,9 @@
         });
       } else {
         if (Object.keys(data).some(function (key) { return key !== 'children' && key !== 'level'; })) {
-          nodeElement = this.createNode(data);
-          hierarchyElement.appendChild(nodeElement);
+          const createdNode: HTMLElement = this.createNode(data);
+          nodeElement = createdNode;
+          hierarchyElement.appendChild(createdNode);
         }
         if (data.children && data.children.length) {
           this.buildInferiorNodes(hierarchyElement, nodeElement || null, data, level);
@@ -4356,10 +4440,10 @@
       }
     },
     // build the child nodes of specific node
-    buildChildNode: function (appendToEl, data) {
+    buildChildNode: function (appendToEl: Element | null, data: Branches) {
       const parentHierarchyEl = appendToEl;
       const existingChildNodesElement = parentHierarchyEl
-        ? Array.from(parentHierarchyEl.children || []).find(function (childEl) {
+        ? childrenOf(parentHierarchyEl).find(function (childEl) {
             return childEl.classList && childEl.classList.contains('nodes');
           }) || null
         : null;
@@ -4374,7 +4458,7 @@
         return;
       }
 
-      forEachValue(data, function () {
+      forEachValue<OrgChart.NodeData | OrgChart.NodeData[]>(data, function () {
         const childHierarchyElement = getDocument().createElement('li');
 
         childHierarchyElement.className = 'hierarchy';
@@ -4383,7 +4467,7 @@
       });
     },
     // exposed method
-    addChildren: function (nodeEl, data) {
+    addChildren: function (nodeEl: HTMLElement, data: Branches) {
       const nodeElement = getElement(nodeEl);
 
       if (!nodeElement) {
@@ -4408,7 +4492,7 @@
       this.refreshNodeControls(nodeElement);
     },
     // build the parent node of specific node
-    buildParentNode: function (currentRootEl, data) {
+    buildParentNode: function (currentRootEl: HTMLElement, data: OrgChart.NodeData) {
       const currentRootElement = getElement(currentRootEl);
       let currentRootListElement;
       let currentRootHierarchyElement;
@@ -4430,7 +4514,7 @@
       newRootHierarchyElement.className = 'hierarchy';
       newRootHierarchyElement.appendChild(this.createNode(data));
 
-      if (parentHierarchyElement && currentRootHierarchyElement) {
+      if (currentRootListElement && parentHierarchyElement && currentRootHierarchyElement) {
         newChildNodesElement = getDocument().createElement('ul');
         newChildNodesElement.className = 'nodes';
         newRootHierarchyElement.appendChild(newChildNodesElement);
@@ -4449,7 +4533,7 @@
       }
     },
     // exposed method
-    addParent: function (currentRootEl, data) {
+    addParent: function (currentRootEl: HTMLElement, data: OrgChart.NodeData) {
       const currentRootElement = getElement(currentRootEl);
 
       if (!currentRootElement) {
@@ -4500,7 +4584,7 @@
       this.refreshNodeControls(this.getParent(currentRootElement));
     },
     // build the sibling nodes of specific node
-    buildSiblingNode: function (nodeChartEl, data) {
+    buildSiblingNode: function (nodeChartEl: Element | null, data: OrgChart.NodeData | Branches) {
       const nodeChartElement = getElement(nodeChartEl);
       let nodeChartParentElement;
       let newSiblingCount;
@@ -4510,24 +4594,24 @@
       let ancestorNodesElement;
       let parentHierarchyElement;
       let newSiblingContainerElement;
-      let newSiblingHierarchyElements;
+      let newSiblingHierarchyElements: Element[];
       let existingHierarchyElements;
       let newParentHierarchyElement;
       let newParentChildrenContainerElement;
       let insertAnchorElement;
-      const removeIfEmpty = function (containerElement) {
+      const removeIfEmpty = function (containerElement: Element | null) {
         if (containerElement && !containerElement.children.length) {
           containerElement.remove();
         }
       };
-      const getHierarchyChildren = function (containerElement) {
+      const getHierarchyChildren = function (containerElement: Element | null) {
         return containerElement
-          ? Array.from(containerElement.children).filter(function (childEl) {
+          ? childrenOf(containerElement).filter(function (childEl) {
               return childEl.classList && childEl.classList.contains('hierarchy');
             })
           : [];
       };
-      const getLastNodesChild = function (containerElement) {
+      const getLastNodesChild = function (containerElement: Element | null) {
         let childElement;
 
         if (!containerElement) {
@@ -4550,7 +4634,7 @@
       }
 
       nodeChartParentElement = nodeChartElement.parentElement;
-      newSiblingCount = Array.isArray(data) ? data.length : data.children.length;
+      newSiblingCount = Array.isArray(data) ? data.length : (data.children?.length ?? 0);
       existingSiblingCount = nodeChartParentElement && nodeChartParentElement.classList && nodeChartParentElement.classList.contains('nodes')
         ? getHierarchyChildren(nodeChartParentElement).length
         : 1;
@@ -4560,7 +4644,7 @@
       ancestorNodesElement = nodeChartElement.closest('.nodes');
       if (ancestorNodesElement && ancestorNodesElement.parentElement && ancestorNodesElement.parentElement.classList && ancestorNodesElement.parentElement.classList.contains('hierarchy')) {
         parentHierarchyElement = nodeChartParentElement ? nodeChartParentElement.closest('.hierarchy') : null;
-        this.buildChildNode(parentHierarchyElement, data);
+        if (Array.isArray(data)) this.buildChildNode(parentHierarchyElement, data);
         newSiblingContainerElement = getLastNodesChild(parentHierarchyElement);
         newSiblingHierarchyElements = getHierarchyChildren(newSiblingContainerElement);
         if (existingSiblingCount > 1 && newSiblingContainerElement !== nodeChartParentElement) {
@@ -4595,7 +4679,7 @@
       }
     },
     //
-    addSiblings: function (nodeEl, data) {
+    addSiblings: function (nodeEl: HTMLElement, data: OrgChart.NodeData | Branches) {
       const nodeElement = getElement(nodeEl);
       let nodesContainerElement;
 
@@ -4610,7 +4694,7 @@
         const parentData = parentElement ? getState(parentElement, 'sourceData') : null;
         const newSiblings = Array.isArray(data) ? data : data.children;
         if (parentData && parentData.children) {
-          const siblings = Array.isArray(datasource) ? (newSiblings || []).map(function (item) { return Array.isArray(item) ? item : [item]; }) : newSiblings || [];
+          const siblings = Array.isArray(datasource) ? (newSiblings || []).map(function (item: OrgChart.NodeData | OrgChart.NodeData[]) { return Array.isArray(item) ? item : [item]; }) : newSiblings || [];
           Array.prototype.push.apply(parentData.children, siblings);
           rebuildFromData(this, parentData);
         } else if (Array.isArray(datasource) && Array.isArray(data)) {
@@ -4646,7 +4730,7 @@
       this.refreshNodeControls(this.getParent(nodeElement));
     },
     // remove node and its descendent nodes
-    removeNodes: function (nodeEl) {
+    removeNodes: function (nodeEl: HTMLElement) {
       const nodeElement = getElement(nodeEl);
       let hierarchyElement;
       let wrapperElement;
@@ -4692,7 +4776,7 @@
 
       if (wrapperElement.parentElement && wrapperElement.parentElement.classList && wrapperElement.parentElement.classList.contains('hierarchy')) {
         if (this.getNodeState(nodeElement, 'siblings').exist) {
-          hierarchyElement.remove();
+          hierarchyElement?.remove();
         } else {
           wrapperElement.remove();
         }
@@ -4705,9 +4789,9 @@
       }
     },
     //
-  };
+  } satisfies ThisType<ActiveChart>;
 
-  Object.assign(dragDropMethods, {
+  const externalDropMethods = {
     hideDropZones: function () {
       const chartElement = this.chart;
 
@@ -4716,12 +4800,12 @@
       }
 
       // Remove all the 'this is a drop zone' indicators
-      Array.from(chartElement.querySelectorAll('.allowedDrop')).forEach(function (node) {
+      findAll(chartElement, '.allowedDrop').forEach(function (node) {
         node.classList.remove('allowedDrop');
       });
     },
     //
-    showDropZones: function (draggedEl) {
+    showDropZones: function (draggedEl: HTMLElement) {
       // Highlight all the 'drop zones', and set dragged, so that the drop/enter can work out what happens later
       // TODO: This assumes all nodes are droppable: it doesn't run the custom isDroppable function - it should!
       const draggedNodeEl = getElement(draggedEl);
@@ -4731,13 +4815,13 @@
         return;
       }
 
-      Array.from(chartElement.querySelectorAll('.node')).forEach(function (node) {
+      findAll(chartElement, '.node').forEach(function (node) {
         node.classList.add('allowedDrop');
       });
       setState(chartElement, 'dragged', draggedNodeEl);
     },
     //
-    processExternalDrop: function (dropTargetEl, draggedEl) {
+    processExternalDrop: function (dropTargetEl: HTMLElement, draggedEl: HTMLElement) {
       const dropZoneEl = getElement(dropTargetEl);
       const droppedOnNodeEl = dropZoneEl && typeof dropZoneEl.closest === 'function'
         ? dropZoneEl.closest('.node')
@@ -4758,15 +4842,16 @@
       droppedOnNodeEl.dispatchEvent(createTriggeredEvent('drop'));
     },
     //
-  });
+  } satisfies ThisType<RuntimeChart>;
 
   const exportMethods = {
-    exportPDF: function(canvas, exportFilename, exportScale){
-      let doc = {};
+    exportPDF: function(canvas: HTMLCanvasElement, exportFilename: string, exportScale = 1){
+      let doc: PdfDocument;
       const scale = exportScale > 0 ? exportScale : 1;
       const docWidth = Math.floor(canvas.width / scale);
       const docHeight = Math.floor(canvas.height / scale);
-      const PDF = getWindow().jsPDF || (getWindow().jspdf && getWindow().jspdf.jsPDF);
+      const host = getWindow();
+      const PDF = host.jsPDF || host.jspdf?.jsPDF;
       if (typeof PDF !== 'function') {
         throw new Error('PDF export requires jsPDF');
       }
@@ -4788,8 +4873,8 @@
       doc.save(exportFilename + '.pdf');
     },
     //
-    exportPNG: function(canvas, exportFilename){
-      const navigatorObject = getWindow().navigator;
+    exportPNG: function(canvas: HTMLCanvasElement & { msToBlob?: () => Blob }, exportFilename: string){
+      const navigatorObject: Navigator & { msSaveBlob?: (blob: Blob, name: string) => void } = getWindow().navigator;
       const chartContainerElement = this.chartContainer;
       let downloadButtonClassName;
       let downloadAnchorElement;
@@ -4803,8 +4888,8 @@
       } else {
         downloadButtonClassName = 'download-btn' + (this.options.chartClass !== '' ? ' ' + this.options.chartClass : '');
         const chartClassNames = this.options.chartClass.split(/\s+/).filter(Boolean);
-        downloadAnchorElement = Array.from(chartContainerElement.querySelectorAll('a.download-btn')).find(function (anchorElement) {
-          return chartClassNames.every(function (className) {
+        downloadAnchorElement = findAll<HTMLAnchorElement>(chartContainerElement, 'a.download-btn').find(function (anchorElement) {
+          return chartClassNames.every(function (className: string) {
             return anchorElement.classList.contains(className);
           });
         });
@@ -4822,7 +4907,7 @@
       }
     },
     //
-    export: function (exportFilename, exportFileextension) {
+    export: function (exportFilename?: string, exportFileextension?: OrgChart.Extension): Promise<HTMLCanvasElement> | false {
       const orgChart = this;
       const chartContainerElement = this.chartContainer;
       let maskElement;
@@ -4831,9 +4916,9 @@
       let exportScale;
 
       exportFilename = (typeof exportFilename !== 'undefined') ?  exportFilename : this.options.exportFilename;
-      exportFileextension = (typeof exportFileextension !== 'undefined') ?  exportFileextension : this.options.exportFileextension;
+      const extension: OrgChart.Extension = exportFileextension ?? this.options.exportFileextension;
       if ((this.exportState && this.exportState.active) || (chartContainerElement
-        && Array.from(chartContainerElement.querySelectorAll('.spinner')).some(function (spinner) {
+        && findAll(chartContainerElement, '.spinner').some(function (spinner) {
           return !spinner.closest('.mask.hidden');
         }))) {
         return false;
@@ -4844,7 +4929,7 @@
         return false;
       }
 
-      maskElement = chartContainerElement.querySelector('.mask');
+      maskElement = chartContainerElement.querySelector<HTMLElement>('.mask');
       if (!maskElement) {
         maskElement = getDocument().createElement('div');
         maskElement.className = 'mask';
@@ -4854,7 +4939,7 @@
         maskElement.classList.remove('hidden');
       }
       this.exportMaskElement = maskElement;
-      const exportState = { active: true, mask: maskElement };
+      const exportState: { active: boolean; mask: HTMLElement; promise?: Promise<HTMLCanvasElement> } = { active: true, mask: maskElement };
       this.exportState = exportState;
       const exportToken = String(++exportSequence);
       const originalExportToken = sourceChartElement.getAttribute('data-orgchart-export');
@@ -4876,15 +4961,15 @@
         'scale': exportScale,
         'useCORS': true,
         'onclone': function (cloneDoc) {
-          let clonedChartElement = cloneDoc.querySelector('[data-orgchart-export="' + exportToken + '"]');
-          const clonedContainerElement = clonedChartElement ? clonedChartElement.parentElement : cloneDoc.querySelector('.canvasContainer');
+          let clonedChartElement = cloneDoc.querySelector<HTMLElement>('[data-orgchart-export="' + exportToken + '"]');
+          const clonedContainerElement = clonedChartElement ? clonedChartElement.parentElement : cloneDoc.querySelector<HTMLElement>('.canvasContainer');
 
           if (!clonedContainerElement) {
             return;
           }
 
           clonedContainerElement.style.overflow = 'visible';
-          clonedChartElement = clonedChartElement || Array.from(clonedContainerElement.querySelectorAll('.orgchart')).find(function (chartEl) {
+          clonedChartElement = clonedChartElement || findAll(clonedContainerElement, '.orgchart').find(function (chartEl) {
             return !chartEl.classList.contains('hidden');
           }) || null;
           if (clonedChartElement) {
@@ -4898,7 +4983,7 @@
           throw new Error('Chart was destroyed during export');
         }
 
-        if (exportFileextension.toLowerCase() === 'pdf') {
+        if (extension.toLowerCase() === 'pdf') {
           orgChart.exportPDF(canvas, exportFilename, exportScale);
         } else {
           orgChart.exportPNG(canvas, exportFilename);
@@ -4924,10 +5009,100 @@
       exportState.promise = result;
       return result;
     }
-  };
+  } satisfies ThisType<RuntimeChart>;
 
-  OrgChart.prototype = Object.assign({ constructor: OrgChart }, lifecycleMethods, minimapMethods, viewportMethods,
-    datasourceMethods, visibilityMethods, dragDropMethods, renderingMethods, exportMethods);
+  const methods = { ...lifecycleMethods, ...minimapMethods, ...viewportMethods, ...datasourceMethods,
+    ...visibilityMethods, ...dragDropMethods, ...externalDropMethods, ...renderingMethods, ...exportMethods };
+  OrgChart.prototype = { constructor: OrgChart, ...methods satisfies Omit<OrgChart, 'chart' | 'chartContainer'> };
 
   return OrgChart;
-}));
+}
+
+interface OrgChart<T extends object = Record<string, unknown>> {
+  readonly chart: HTMLDivElement | null;
+  readonly chartContainer: HTMLElement | null;
+  init(options?: Partial<OrgChart.Options<T>>): this;
+  destroy(): this;
+  setOptions(options: Partial<OrgChart.Options<T>>): this;
+  setOptions<K extends keyof OrgChart.Options<T>>(name: K, value: OrgChart.Options<T>[K]): this;
+  attachMinimap(): void;
+  detachMinimap(): void;
+  updateMinimap(forceRefresh?: boolean): void;
+  addAncestors(data: OrgChart.NodeData<T>, parentId: OrgChart.Id): void;
+  addDescendants(data: OrgChart.Branches<T>, parent: HTMLElement): void;
+  addParent(root: HTMLElement, data: OrgChart.NodeData<T>): void;
+  addChildren(node: HTMLElement, data: OrgChart.Branches<T>): void;
+  addSiblings(node: HTMLElement, data: OrgChart.Branches<T> | OrgChart.NodeData<T>): void;
+  removeNodes(node: HTMLElement): void;
+  getHierarchy(includeNodeData?: false): OrgChart.Hierarchy | string;
+  getHierarchy(includeNodeData: true): OrgChart.Hierarchy<T> | string;
+  getHierarchy(includeNodeData: boolean): OrgChart.Hierarchy | OrgChart.Hierarchy<T> | string;
+  getFlatDatasource(): (T & { id: OrgChart.Id; parent_id: OrgChart.Id | null; family_id?: string })[] | string;
+  getNodeState(node: HTMLElement, relation?: OrgChart.Relation | 'self'): { exist: boolean; visible: boolean };
+  getParent(node: HTMLElement): HTMLElement | null;
+  getChildren(node: HTMLElement): HTMLElement[];
+  getSiblings(node: HTMLElement): HTMLElement[];
+  getRelatedNodes(node: HTMLElement, relation: 'parent'): HTMLElement | null;
+  getRelatedNodes(node: HTMLElement, relation: 'siblings' | 'children'): HTMLElement[];
+  getRelatedNodes(node: HTMLElement, relation: OrgChart.Relation): HTMLElement | HTMLElement[] | null;
+  hideParent(node: HTMLElement): void;
+  showParent(node: HTMLElement): void;
+  hideChildren(node: HTMLElement): void;
+  showChildren(node: HTMLElement): void;
+  hideSiblings(node: HTMLElement, direction?: 'left' | 'right'): void;
+  showSiblings(node: HTMLElement, direction?: 'left' | 'right'): void;
+  setChartScale(chart: HTMLElement | null, multiplier: number, anchor?: { x: number; y: number }): void;
+  export(filename?: string, extension?: OrgChart.Extension): Promise<HTMLCanvasElement> | false;
+  exportPNG(canvas: HTMLCanvasElement, filename: string): void;
+  exportPDF(canvas: HTMLCanvasElement, filename: string, scale?: number): void;
+}
+
+declare namespace OrgChart {
+  type Id = string | number;
+  type Extension = 'png' | 'pdf';
+  type Relation = 'parent' | 'children' | 'siblings';
+  type Container = string | HTMLElement;
+  type NodeData<T extends object = Record<string, unknown>> = T & {
+    id?: Id; name?: string; title?: string; parent_id?: Id | null;
+    children?: Branches<T>; className?: string; collapsed?: boolean; hybrid?: boolean; compact?: boolean;
+  };
+  type Branches<T extends object> = NodeData<T>[] | NodeData<T>[][];
+  type DataSource<T extends object = Record<string, unknown>> = HTMLUListElement | NodeData<T> | Branches<T>;
+  type HierarchyNode<T extends object> = T & { id: Id; children?: HierarchyNode<T>[] | HierarchyNode<T>[][] };
+  type Hierarchy<T extends object = object> = HierarchyNode<T> | HierarchyNode<T>[][];
+  type Icon = 'theme' | 'parentNode' | 'expandToUp' | 'collapseToDown' | 'collapseToLeft' | 'expandToRight'
+    | 'backToCompact' | 'backToLoose' | 'collapsed' | 'expanded' | 'spinner';
+  interface ChartOptions<T extends object = Record<string, unknown>> {
+    data: DataSource<T>;
+    chartContainer?: Container;
+    container?: Container;
+    direction?: 't2b' | 'b2t' | 'l2r' | 'r2l';
+    pan?: boolean; zoom?: boolean; minimap?: boolean;
+    zoominLimit?: number; zoomoutLimit?: number;
+    draggable?: boolean; drag?: boolean; toggleSiblingsResp?: boolean;
+    visibleLevel?: number | boolean; verticalLevel?: number;
+    nodeId?: string; nodeTitle?: string; nodeContent?: string; chartClass?: string;
+    icons?: Partial<Record<Icon, string>>;
+    exportButton?: boolean; exportButtonName?: string; exportFilename?: string;
+    exportFileextension?: Extension; exportScale?: number;
+    compact?: boolean | ((data: NodeData<T>) => boolean);
+    createNode?: (node: HTMLElement, data: NodeData<T>) => void;
+    nodeTemplate?: (data: NodeData<T>) => string;
+    dropCriteria?: (dragged: HTMLElement, parent: HTMLElement | null, target: HTMLElement) => boolean;
+    initCompleted?: (chart: HTMLDivElement) => void;
+  }
+  type Options<T extends object = Record<string, unknown>> =
+    ChartOptions<T> & ({ chartContainer: Container } | { container: Container });
+  type Arguments<T extends object> = [options: Options<T>] | [container: Container, options: ChartOptions<T>];
+  interface Constructor {
+    new(...args: ListArguments): OrgChart;
+    new<T extends object = Record<string, unknown>>(...args: Arguments<T>): OrgChart<T>;
+    (...args: ListArguments): OrgChart;
+    <T extends object = Record<string, unknown>>(...args: Arguments<T>): OrgChart<T>;
+  }
+  type ListArguments = [options: Options & { data: HTMLUListElement }] |
+    [container: Container, options: ChartOptions & { data: HTMLUListElement }];
+}
+
+const OrgChart: OrgChart.Constructor = createOrgChart(window, document) as OrgChart.Constructor;
+export = OrgChart;
