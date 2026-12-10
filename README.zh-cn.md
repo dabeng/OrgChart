@@ -1,12 +1,12 @@
 ![OrgChart](./cover.jpg)
 
-# Read this in other languages: [繁體中文](https://github.com/dabeng/OrgChart/blob/master/README.zh-tw.md), [English](https://github.com/dabeng/OrgChart/blob/master/README.md)
+# OrgChart [![MIT 许可证](https://img.shields.io/badge/license-MIT-blue)](./LICENSE) [![npm 版本](https://img.shields.io/npm/v/orgchart)](https://www.npmjs.com/package/orgchart)
 
-# [ES6版](https://dabeng.github.io/orgchartjs/)
-# [Web Components版](https://dabeng.github.io/webcomponents-orgchart/)
-# [Vue.js版](https://dabeng.github.io/vue-orgchart/)
-# [Angular版 -- 最节省空间的解决方案](https://dabeng.github.io/angular-orgchart/)
-# [React版](https://dabeng.github.io/react-orgchart/)
+[English](./README.md) | [繁體中文](./README.zh-tw.md)
+
+OrgChart 使用原生 DOM 将层级数据渲染为可交互的组织结构图，无需 jQuery。
+
+**其他版本：** [原生 JavaScript (ES6)](https://dabeng.github.io/orgchartjs/) · [Web Components](https://dabeng.github.io/webcomponents-orgchart/) · [Vue.js](https://dabeng.github.io/vue-orgchart/) · [Angular](https://dabeng.github.io/angular-orgchart/) · [React](https://dabeng.github.io/react-orgchart/)
 
 ## 写在前面的话
 感谢[wesnolte](https://github.com/wesnolte)的非常棒的作品-- [jOrgChart](https://github.com/wesnolte/jOrgChart)。用嵌套的table来构造树状结构，用td的border来构造节点间的连线，非常有创意。天然地降低了前端程序员在构造树状结构时的工作量和难度，要知道，利用D3.js中的脑图去达到同样效果，开发周期就会长好多。哪怕你对svg，canvas等高级的制图API了然于胸，当你的树状结构图激发出HR大姐的各种天马行空的需求时，你会坦诚的承认svg或canvas这种重型武器拖累了你的快速解决一小戳敌人的能力。相比较而言，用单纯的**HTML5 + CSS3**的解决方案就像是 **“小米 + 步枪”的轻步兵**，天然地降低了你在实现树状结构图的难度，同时给予你更大的定制空间去面对基于这个结构图衍生出的种种琐碎需求。只要你的需求足够多，基于这个树状结构图，打造出一个完备的HR系统，也是可以期待的。实际上，网络上很多OrgChart商业软件就是围绕着一个树状结构核心模型展开的业务逻辑实现。
@@ -49,11 +49,8 @@ $ npm install orgchart
 
 可参考这个例子, [在React中使用jQuery Orchart](https://stackblitz.com/edit/vitejs-vite-hqv4nbdt)
 
-## [gihtub pages实例集合](https://dabeng.github.io/OrgChart/)
-## [基于嵌套ul的实例集合](https://codepen.io/collection/nWqvzY)
-## [基于嵌套table的实例集合](https://codepen.io/collection/AWxGVb/) (过时)
+## [Demos](https://dabeng.github.io/OrgChart/)
 
-### 天马行空的需求
 - [我想在500毫秒内渲染10,000个节点](https://dabeng.github.io/OrgChart/10000-nodes.html)
 
 ![10000-nodes](http://dabeng.github.io/OrgChart/img/10000-nodes.png)
