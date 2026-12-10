@@ -54,7 +54,7 @@
   "devDependencies": {
     "browser-sync": "^3.0.4",
     "chai": "^6.3.0",
-    "cypress": "^16.2.0",
+    "cypress": "^16.5.1",
     "del": "^9.0.1",
     "gh-pages": "^6.3.0",
     "gulp": "^5.0.1",

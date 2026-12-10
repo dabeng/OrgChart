@@ -23,7 +23,7 @@ beforeEach(() => {
 	cy.intercept('https://dabeng.github.io/OrgChart/img/avatar/*.jpg', (request) => {
 		const imageName = new URL(request.url).pathname.split('/').pop();
 		request.reply({
-			fixture: '../../demo/img/avatar/' + imageName,
+			fixture: imageName,
 			headers: { 'access-control-allow-origin': '*' }
 		});
 	});

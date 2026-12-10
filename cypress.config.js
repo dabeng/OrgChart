@@ -3,6 +3,7 @@ const { readdirSync } = require('node:fs');
 const path = require('node:path');
 
 module.exports = defineConfig({
+  fixturesFolder: "demo/img/avatar",
   screenshotsFolder: "test/cypress/screenshots",
   videosFolder: "test/cypress/videos",
   numTestsKeptInMemory: 0,

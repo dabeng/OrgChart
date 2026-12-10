@@ -143,13 +143,6 @@ function sampleConnectorAnimation(identifier, edge, targets) {
   describe('Family tree at ' + width + 'px', () => {
     beforeEach(() => {
       cy.viewport(width, height);
-      cy.intercept('https://dabeng.github.io/OrgChart/img/avatar/*.jpg', (request) => {
-        const imageName = new URL(request.url).pathname.split('/').pop();
-        request.reply({
-          fixture: '../../demo/img/avatar/' + imageName,
-          headers: { 'access-control-allow-origin': '*' }
-        });
-      });
       cy.visit('demo/family-tree.html');
     });
 
