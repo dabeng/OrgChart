@@ -9,7 +9,7 @@
  * http://www.opensource.org/licenses/MIT
  */
 
- /* chart styles */
+/* chart styles */
 .orgchart {
   --oc-node-width: 130px;
   --oc-row-height: 20px;
@@ -41,28 +41,28 @@
   background-size: 10px 10px; /* background square size */
   padding: 20px 20px 0 20px;
   /* border: 0.5px solid rgba(200, 0, 0, 0.15); */
-}
 
-.orgchart .hidden, .orgchart~.hidden {
-  display: none!important;
-}
+  .hidden, & ~ .hidden {
+    display: none !important;
+  }
 
-.orgchart.b2t {
-  transform: rotate(180deg);
-}
+  &.b2t {
+    transform: rotate(180deg);
+  }
 
-.orgchart.l2r {
-  position: absolute;
-  transform: rotate(-90deg) rotateY(180deg);
-  transform-origin: left top;
-  text-align: center;
-}
+  &.l2r {
+    position: absolute;
+    transform: rotate(-90deg) rotateY(180deg);
+    transform-origin: left top;
+    text-align: center;
+  }
 
-.orgchart.r2l {
-  position: absolute;
-  transform: rotate(90deg);
-  transform-origin: left top;
-  text-align: center;
+  &.r2l {
+    position: absolute;
+    transform: rotate(90deg);
+    transform-origin: left top;
+    text-align: center;
+  }
 }
 
 .orgchart ~ .mask {

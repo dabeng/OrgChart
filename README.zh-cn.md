@@ -229,6 +229,7 @@ var datascource = [
 - 必须安装node.js v6+，因为我们的单元测试是基于jsdom v11。
 - 必须安装现代浏览器（忽略IE浏览器）。因为orgchart插件几乎所有的行为和特性都是基于HTML5和CSS3环境下开发与测试的。
 - 运行命令 `npm install`来安装必要的依赖。
+- 图表样式在 `src/scss/orgchart.scss`，演示页样式在 `src/scss/style.scss`。运行 `npm run build:css` 即可编译、检查并压缩样式。使用者仍可直接加载 `dist/css/orgchart.min.css`，无需安装 Sass。
 - 运行命令`npm test`来跑所有的测试（单元测试，集成测试，端到端测试，以及视觉回归测试）
 - 运行命令`npm run build`来生成生产版本的js,css文件。
 - 运行命令`npm start`来启动本地web server，在这个地址http://localhost:3000 上查看满足不同场景需求的Demo。

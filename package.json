@@ -18,6 +18,7 @@
     "e2e-tests:collapse": "gulp collapse-e2e-tests",
     "e2e-tests:family-tree": "gulp family-tree-e2e-tests",
     "addAssets": "gulp addAssets",
+    "build:css": "gulp css",
     "build": "gulp build",
     "start": "gulp serve",
     "cypress:open": "cypress open"
@@ -69,8 +70,8 @@
     "jsdom": "^30.1.2",
     "jsdom-global": "^3.0.2",
     "mocha": "^12.0.3",
-    "ordered-read-streams": "^2.0.0",
     "puppeteer": "^25.14.0",
+    "sass": "^1.109.0",
     "sinon": "^22.1.0",
     "sinon-chai": "^4.0.1",
     "stylelint": "^17.16.0",

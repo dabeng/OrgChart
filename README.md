@@ -256,6 +256,7 @@ Enable the `minimap` option to display an overview navigator. Drag its viewport 
 - you have to install node.js v6+ because our unit tests are based on jsdom v11
 - you have to install modern browsers because many behaviors of orgchart plugin are based on HTML5 and CSS3
 - run ```npm install``` to install necessary dependencies
+- Edit `src/scss/orgchart.scss` for the chart or `src/scss/style.scss` for the demos. Run `npm run build:css` to compile, lint and minify the styles. Applications can keep loading `dist/css/orgchart.min.css` without installing Sass.
 - run ```npm test``` to run all tests including unit tests, integration tests and e2e tests
 - run ```npm run build``` to generate production js&css files of plugin
 - run ```npm start``` to start up local web server to host all the demos

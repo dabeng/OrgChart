@@ -5,7 +5,7 @@ const browserSync = require('browser-sync').create();
 const uglify = require('gulp-uglify');
 const rename = require("gulp-rename");
 const eslint = require('gulp-eslint');
-const merge = require('ordered-read-streams');
+const sass = require('sass');
 const cleanCSS = require('gulp-clean-css');
 const sourcemaps = require('gulp-sourcemaps');
 const cypress = require('cypress');
@@ -30,7 +30,8 @@ const paths = {
   src: 'src',
   srcFiles: 'src/**/*',
   srcHTML: 'src/**/*.html',
-  srcCSS: 'src/css/*.css',
+  srcSCSS: 'src/scss/**/*.scss',
+  compiledCSS: 'dist/css/orgchart.css',
   compiledJS: 'dist/js/orgchart.js',
   demo: 'demo',
   demoFiles: 'demo/**/*',
@@ -48,6 +49,17 @@ const paths = {
 };
 
 const tsc = (project) => execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), '-p', project], { stdio: 'inherit' });
+
+function compileStyles(done) {
+  const chart = sass.compile('src/scss/orgchart.scss', { charset: false }).css + '\n';
+  const demo = sass.compile('src/scss/style.scss', { charset: false }).css + '\n';
+  fs.mkdirSync(paths.distCSSFolder, { recursive: true });
+  fs.mkdirSync(paths.demoCSSFolder, { recursive: true });
+  fs.writeFileSync(paths.compiledCSS, chart);
+  fs.writeFileSync(paths.demoCSSFolder + '/orgchart.css', chart);
+  fs.writeFileSync(paths.demoCSSFolder + '/style.css', demo);
+  done();
+}
 
 gulp.task('compile', function (done) {
   tsc('tsconfig.json');
@@ -78,22 +90,17 @@ gulp.task('integration-tests', gulp.series('unit-tests', function () {
   return runMocha(['test/integration/*.js']);
 }));
 
-gulp.task('compatibility-tests', gulp.series('type-tests', function () {
+gulp.task('compatibility-tests', gulp.series('type-tests', compileStyles, function () {
   return runMocha(['test/compatibility/*.tests.js']);
 }));
 
-gulp.task('addAssets', gulp.series('integration-tests', function () {
-  const jsFiles = gulp.src([
+gulp.task('addAssets', gulp.series('integration-tests', compileStyles, function () {
+  return gulp.src([
       paths.compiledJS,
       'node_modules/html2canvas/dist/html2canvas.min.js',
       'node_modules/jspdf/dist/jspdf.umd.min.js'
     ])
     .pipe(gulp.dest(paths.demoJSFolder));
-
-  const cssFiles = gulp.src(paths.srcCSS)
-    .pipe(gulp.dest(paths.demoCSSFolder));
-
-  return merge(jsFiles, cssFiles);
 }));
 
 gulp.task('visual-regression', function () {
@@ -159,13 +166,13 @@ gulp.task('minifyJS', function () {
 gulp.task('js', gulp.series('test', 'eslint', 'minifyJS'));
 
 gulp.task('cleanupCSS', function() {
-  return deletePaths([paths.distCSSFolder + '/**']);
+  return deletePaths([paths.compiledCSS, paths.distCSSFolder + '/orgchart.min.css']);
 });
 
-gulp.task('csslint', async function() {
+gulp.task('csslint', gulp.series(compileStyles, async function lintStyles() {
   const { default: stylelint } = await import('stylelint');
   const result = await stylelint.lint({
-    files: paths.srcCSS,
+    files: [paths.compiledCSS, paths.demoCSSFolder + '/style.css'],
     formatter: 'string',
     config: {
       rules: {
@@ -185,11 +192,10 @@ gulp.task('csslint', async function() {
   if (result.errored) {
     throw new Error('CSS lint failed');
   }
-});
+}));
 
-gulp.task('css', gulp.series('cleanupCSS', 'csslint', function () {
-  return gulp.src(paths.srcCSS)
-    .pipe(gulp.dest(paths.distCSSFolder))
+gulp.task('css', gulp.series('csslint', function () {
+  return gulp.src(paths.compiledCSS)
     .pipe(cleanCSS())
     .pipe(rename('orgchart.min.css'))
     .pipe(gulp.dest(paths.distCSSFolder));
@@ -208,6 +214,7 @@ gulp.task('serve', gulp.series('build', function () {
       baseDir: paths.demo
     }
   });
-  gulp.watch(paths.srcFiles, gulp.series('build'));
+  gulp.watch([paths.srcFiles, '!' + paths.srcSCSS], gulp.series('build'));
+  gulp.watch(paths.srcSCSS, gulp.series('css'));
   gulp.watch(paths.demoFiles, gulp.series('reload'));
 }));
