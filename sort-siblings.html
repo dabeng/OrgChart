@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart: Sort siblings</title>
+  <link rel="icon" href="img/logo.png">
+  <link rel="stylesheet" href="css/orgchart.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <section class="demo-notes">
+    <h1>Sort siblings without changing their manager</h1>
+    <p>Drag a team toward either edge of a sibling. The blue line shows its new position.
+      Enable manager changes to also drop a team in the center of another node.</p>
+    <label><input id="reparent" type="checkbox"> Allow manager changes</label>
+    <button id="order" type="button">Show current export order</button>
+    <output id="result" aria-live="polite"></output>
+  </section>
+  <div id="chart-container"></div>
+  <script src="js/orgchart.js"></script>
+  <script>
+    const chart = new OrgChart('#chart-container', { sortableSiblings: true, data: {
+      id: 'director', name: 'Director', children: [
+        { id: 'platform', name: 'Platform', children: [{ id: 'api', name: 'API' }] },
+        { id: 'design', name: 'Design' }, { id: 'ops', name: 'Operations' }
+      ]
+    } });
+    document.getElementById('reparent').onchange = e => chart.setOptions('draggable', e.target.checked);
+    document.getElementById('order').onclick = () => {
+      document.getElementById('result').textContent = chart.getFlatDatasource().map(row => row.name).join(' → ');
+    };
+  </script>
+</body>
+</html>

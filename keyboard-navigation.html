@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart Keyboard Navigation Demo</title>
+  <link rel="icon" href="img/logo.png">
+  <link rel="stylesheet" href="css/orgchart.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <section class="demo-notes">
+    <h1>Explore a chart without a mouse</h1>
+    <p>Press <kbd>Tab</kbd> to focus Engineering, then <kbd>Tab</kbd> again to reach its child toggle.
+      Press <kbd>Enter</kbd> to reveal the teams and <kbd>Space</kbd> to collapse them again.
+      Use <kbd>Shift</kbd> + <kbd>Tab</kbd> to move back.</p>
+  </section>
+  <div id="chart-container"></div>
+  <p><a href="index.html">Back to the demo index</a></p>
+  <script src="js/orgchart.js"></script>
+  <script>
+    new OrgChart('#chart-container', {
+      visibleLevel: 1,
+      data: { id: 'engineering', name: 'Engineering', children: [
+        { id: 'platform', name: 'Platform' }, { id: 'product', name: 'Product' }
+      ] }
+    });
+  </script>
+</body>
+</html>

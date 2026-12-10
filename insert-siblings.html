@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart: Insert siblings before or after a node</title>
+  <link rel="icon" href="img/logo.png">
+  <link rel="stylesheet" href="css/orgchart.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <section class="demo-notes">
+    <h1>Insert teams before or after Design</h1>
+    <p>Each click inserts two teams next to Design. Compare the chart with the exported order:
+      the teams stay in the order they were passed to <code>addSiblings</code>. No dragging is needed.</p>
+    <button type="button" id="before">Insert before Design</button>
+    <button type="button" id="after">Insert after Design</button>
+    <p>Exported team order: <output id="result" aria-live="polite"></output></p>
+  </section>
+  <div id="chart-container"></div>
+  <script src="js/orgchart.js"></script>
+  <script>
+    const chart = new OrgChart('#chart-container', { data: {
+      id: 'director', name: 'Director', children: [
+        { id: 'platform', name: 'Platform' }, { id: 'design', name: 'Design' }, { id: 'ops', name: 'Operations' }
+      ]
+    } });
+    const anchor = document.getElementById('design');
+    let next = 1;
+    function showOrder() {
+      document.getElementById('result').textContent =
+        chart.getHierarchy(true).children.map(team => team.name).join(' → ');
+    }
+    for (const position of ['before', 'after']) {
+      document.getElementById(position).onclick = () => {
+        const teams = [next, next + 1].map(n => ({ id: 'team-' + n, name: 'Team ' + n }));
+        chart.addSiblings(anchor, teams, position);
+        next += teams.length;
+        showOrder();
+      };
+    }
+    showOrder();
+  </script>
+</body>
+</html>
