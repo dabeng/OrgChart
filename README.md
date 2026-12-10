@@ -1,12 +1,12 @@
 ![OrgChart](./cover.jpg)
 
-# [简体文档](https://github.com/dabeng/OrgChart/blob/master/README.zh-cn.md), [繁體文档](https://github.com/dabeng/OrgChart/blob/master/README.zh-tw.md)
+# OrgChart [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](./LICENSE) [![npm version](https://img.shields.io/npm/v/orgchart)](https://www.npmjs.com/package/orgchart)
 
-# [ES6 Version](http://github.com/dabeng/OrgChart.js)
-# [Web Components Version](http://github.com/dabeng/OrgChart-Webcomponents)
-# [Vue.js Version](https://github.com/dabeng/vue-orgchart)
-# [Angular Version](https://github.com/dabeng/ng-orgchart)
-# [React Version](https://github.com/dabeng/react-orgchart)
+[简体中文](./README.zh-cn.md) | [繁體中文](./README.zh-tw.md)
+
+OrgChart renders interactive organization charts from hierarchical data using the native DOM. No jQuery is required.
+
+**Other versions:** [Vanilla JavaScript (ES6)](https://dabeng.github.io/orgchartjs/) · [Web Components](https://dabeng.github.io/webcomponents-orgchart/) · [Vue.js](https://dabeng.github.io/vue-orgchart/) · [Angular](https://dabeng.github.io/angular-orgchart/) · [React](https://dabeng.github.io/react-orgchart/)
 
 ## Foreword
 First of all, thanks a lot for [wesnolte](https://github.com/wesnolte)'s great work:blush: -- [jOrgChart](https://github.com/wesnolte/jOrgChart). The thought that using nested tables to build out the tree-like organization chart is amazing. This idea is more simple and direct than its counterparts based on svg
@@ -52,11 +52,8 @@ In CommonJS environments, `require('orgchart')` exports the `OrgChart` construct
 
 FYI, [How to use jQuery Orchart in React](https://stackblitz.com/edit/vitejs-vite-hqv4nbdt)
 
-## [Demos on github pages](https://dabeng.github.io/OrgChart/)
-## [Demos based on nested ul](https://codepen.io/collection/xKmPeK)
-## [Demos based on nested table](https://codepen.io/collection/AWxGVb/) (obsolete)
+## [Demos](https://dabeng.github.io/OrgChart/)
 
-### online demos
 - [I want to render 10,000 nodes within 500 milliseconds](https://dabeng.github.io/OrgChart/10000-nodes.html)
 
 ![10000-nodes](http://dabeng.github.io/OrgChart/img/10000-nodes.png)
