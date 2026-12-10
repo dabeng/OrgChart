@@ -17,6 +17,12 @@ The configuration matrix is accompanied by actual browser, lifecycle and data-mu
 
 ## Reproduction
 
+When updating test dependencies, check `npm audit --include=dev` after `npm ci`.
+The npm overrides in [package.json](../../package.json) select patched `glob` and
+`minimatch` releases for the Mocha/Jest toolchain and a patched `ws` for BrowserSync's
+Engine.IO client. Remove each override once its parent packages accept a fixed version;
+verify Mocha/Jest file discovery and the BrowserSync live-reload connection after changing these ranges.
+
 Run the full regression suite:
 
 ```sh

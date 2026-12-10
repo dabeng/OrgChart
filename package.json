@@ -56,15 +56,13 @@
     "chai": "^6.3.0",
     "cypress": "^16.5.1",
     "del": "^9.0.1",
+    "eslint": "^10.16.0",
     "gh-pages": "^6.3.0",
     "gulp": "^5.0.1",
     "gulp-clean-css": "^4.3.0",
-    "gulp-eslint": "^6.0.0",
     "gulp-inject": "^5.0.5",
     "gulp-jest": "^4.0.4",
-    "gulp-mocha": "^10.0.1",
     "gulp-rename": "^2.1.0",
-    "gulp-sourcemaps": "^3.0.0",
     "gulp-uglify": "^3.0.2",
     "jest": "^30.5.2",
     "jest-cli": "^30.5.2",
@@ -79,5 +77,12 @@
     "sinon-chai": "^4.0.1",
     "stylelint": "^17.16.0",
     "typescript": "~5.9.3"
+  },
+  "overrides": {
+    "glob@>=10 <14": "^14.0.9",
+    "minimatch@>=7 <11": "^11.0.12",
+    "engine.io-client": {
+      "ws": "^8.23.2"
+    }
   }
 }

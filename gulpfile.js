@@ -4,10 +4,9 @@ const fs = require('node:fs');
 const browserSync = require('browser-sync').create();
 const uglify = require('gulp-uglify');
 const rename = require("gulp-rename");
-const eslint = require('gulp-eslint');
+const { ESLint } = require('eslint');
 const sass = require('sass');
 const cleanCSS = require('gulp-clean-css');
-const sourcemaps = require('gulp-sourcemaps');
 const cypress = require('cypress');
 const jest = require('gulp-jest').default;
 const deletePaths = (patterns) => import('del').then(({ deleteAsync }) => deleteAsync(patterns));
@@ -148,19 +147,19 @@ gulp.task('family-tree-e2e-tests', gulp.series('addAssets', function () {
 
 gulp.task('test', gulp.series('compatibility-tests', 'e2e-tests'));
 
-gulp.task('eslint', function () {
-  return gulp.src(paths.compiledJS)
-    .pipe(eslint.format())
-    .pipe(eslint.failOnError());
+gulp.task('eslint', async function () {
+  const eslint = new ESLint({ overrideConfigFile: true, overrideConfig: { languageOptions: { sourceType: 'script' } } });
+  const results = await eslint.lintFiles(paths.compiledJS);
+  const report = (await eslint.loadFormatter('stylish')).format(results);
+  if (report) process.stdout.write(report);
+  if (results.some(result => result.errorCount)) throw new Error('JavaScript lint failed');
 });
 
 gulp.task('minifyJS', function () {
-  return gulp.src(paths.compiledJS)
-    .pipe(sourcemaps.init())
+  return gulp.src(paths.compiledJS, { sourcemaps: true })
     .pipe(uglify())
     .pipe(rename('orgchart.min.js'))
-    .pipe(sourcemaps.write('./'))
-    .pipe(gulp.dest(paths.distJSFolder));
+    .pipe(gulp.dest(paths.distJSFolder, { sourcemaps: '.' }));
 });
 
 gulp.task('js', gulp.series('test', 'eslint', 'minifyJS'));
