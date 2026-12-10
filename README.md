@@ -257,6 +257,7 @@ Enable the `minimap` option to display an overview navigator. Drag its viewport 
 - you have to install modern browsers because many behaviors of orgchart plugin are based on HTML5 and CSS3
 - run ```npm install``` to install necessary dependencies
 - Edit `src/scss/orgchart.scss` for the chart or `src/scss/style.scss` for the demos. Run `npm run build:css` to compile, lint and minify the styles. Applications can keep loading `dist/css/orgchart.min.css` without installing Sass.
+- To update the [live demos](https://dabeng.github.io/OrgChart/), run `npm run deploy:demo` from your development branch. It runs the unit and integration tests, builds the demo assets, then publishes the contents of `demo/` to the root of `origin/gh-pages`. Existing Pages-only files are preserved. You need push access to `origin`, and GitHub Pages must serve the `gh-pages` branch from `/ (root)`. This does not publish an npm release.
 - run ```npm test``` to run all tests including unit tests, integration tests and e2e tests
 - run ```npm run build``` to generate production js&css files of plugin
 - run ```npm start``` to start up local web server to host all the demos
