@@ -1,4 +1,4 @@
-html,body {
+html, body {
   height: 100%;
   margin: 0;
   padding: 0;
@@ -20,16 +20,13 @@ body {
   color: #1f2933;
   box-sizing: border-box;
 }
-
 .demo-notes h1 {
   margin: 0 0 0.35rem;
   font-size: 1.05rem;
 }
-
 .demo-notes p {
   margin: 0.35rem 0 0;
 }
-
 .demo-notes--overlay {
   position: absolute;
   top: 0.5rem;
