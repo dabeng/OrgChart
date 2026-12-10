@@ -371,6 +371,12 @@
   background-color: var(--oc-hover-color);
 }
 
+.orgchart .node:focus-visible,
+.orgchart .node > [role="button"]:focus-visible {
+  outline: 2px solid #005fcc;
+  outline-offset: 2px;
+}
+
 .orgchart .ghost-node {
   position: fixed;
   left: -10000px;
@@ -385,6 +391,12 @@
 .orgchart .node.allowedDrop {
   border-color: rgba(68, 157, 68, 0.9);
 }
+
+.orgchart .node[data-oc-drop="inside"] { background-color: var(--oc-control-color); }
+.orgchart .node[data-oc-drop="left"] { box-shadow: -4px 0 #005fcc; }
+.orgchart .node[data-oc-drop="right"] { box-shadow: 4px 0 #005fcc; }
+.orgchart .node[data-oc-drop="top"] { box-shadow: 0 -4px #005fcc; }
+.orgchart .node[data-oc-drop="bottom"] { box-shadow: 0 4px #005fcc; }
 
 .orgchart .node > .spinner {
   position: absolute;

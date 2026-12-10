@@ -101,7 +101,7 @@ describe('Local Datasource', () => {
 
 });
 
-describe('Hover-only controls across demo layouts', () => {
+describe('Pointer and keyboard controls across demo layouts', () => {
   const controls = '.edge, .toggleBtn, .backToCompactSymbol, .backToLooseSymbol';
   const layouts = [
     { page: 'vertical-level.html', node: '.node:contains("Hei Hei")', actions: ['.toggleBtn', '.toggleBtn'] },
@@ -117,7 +117,8 @@ describe('Hover-only controls across demo layouts', () => {
       it('hides controls but preserves selection for ' + page + ' ' + node + ' at ' + width + 'px', () => {
         cy.viewport(width, 844);
         cy.visit('demo/' + page);
-        cy.get(node).focus().children(controls).should('not.exist');
+        cy.get(node).focus().children(controls).should('exist');
+        cy.get(node).blur().children(controls).should('not.exist');
 
         actions.forEach((action) => {
           cy.get(node).children('.title').trigger('mouseenter');
@@ -126,9 +127,6 @@ describe('Hover-only controls across demo layouts', () => {
           cy.get(node).should('not.have.class', 'controls-active')
             .and('have.class', 'focused').children(controls).should('not.exist');
           cy.get('.orgchart .sliding').should('not.exist');
-          cy.get(node).focus().children('.title').trigger('click');
-          cy.get(node).should('have.class', 'focused')
-            .children(controls).should('not.exist');
         });
 
         cy.get(node).children('.title').trigger('mouseenter');
@@ -207,8 +205,7 @@ describe('Parent ID Datasource', () => {
 
   it('supports keyboard expand and collapse on a narrow viewport', () => {
     cy.viewport(390, 844);
-    cy.get('[id="1"]').focus().find('.edge').should('not.exist');
-    cy.get('[id="1"]').trigger('mouseenter');
+    cy.get('[id="1"]').focus().children('.bottomEdge').should('be.visible');
     cy.get('[id="1"] > .bottomEdge').focus().trigger('keydown', { key: 'Enter' });
     cy.get('[id="6"]').should('not.be.visible');
     cy.get('[id="1"] > .bottomEdge').focus().trigger('keydown', { key: 'Enter' });

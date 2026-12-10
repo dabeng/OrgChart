@@ -9,7 +9,16 @@ const chart = new OrgChart<Employee>('#chart', {
   compact: employee => employee.key === 0
 });
 const root = document.createElement('div');
+chart.setOptions({ sortableSiblings: true, draggable: false });
+chart.addSiblings(root, [{ key: 3, department: 'Design' }], 'after');
+// @ts-expect-error Positions refer to data order, not a screen direction.
+chart.addSiblings(root, [], 'left');
 const parent: HTMLElement | null = chart.getRelatedNodes(root, 'parent');
+const edited: HTMLElement | null = chart.updateNode(0, { name: 'Taylor', department: 'Engineering' });
+// @ts-expect-error Keep the application's field types when patching a node.
+chart.updateNode(0, { department: 42 });
+// @ts-expect-error Content updates cannot replace a branch.
+chart.updateNode(0, { children: [] });
 chart.getRelatedNodes(root, 'children').forEach(child => child.focus());
 chart.setOptions('direction', 'l2r').setOptions({ zoom: true });
 const result = chart.export('chart', 'pdf');

@@ -292,17 +292,14 @@ function sampleConnectorAnimation(identifier, edge, targets) {
 
     [['8', '{enter}'], ['9', ' '], ['5', '{enter}']].forEach(([identifier, key]) => {
       const couple = couples.find(({ members }) => members.includes(identifier));
-      it('supports keyboard activation while hovered and hides controls on leave for ' + identifier, () => {
+      it('supports keyboard activation without hovering for ' + identifier, () => {
         node(identifier).scrollIntoView().focus();
-        node(identifier).children('.edge').should('not.exist');
-        node(identifier).trigger('mouseenter');
         node(identifier).children('.bottomEdge').should('have.attr', 'aria-label', 'Toggle child nodes')
           .focus().type(key);
         expectHidden(couple.descendants);
         expectVisible(couple.members);
-        node(identifier).trigger('mouseleave').should('have.class', 'focused').children('.edge').should('not.exist');
-        node(identifier).focus().children('.edge').should('not.exist');
-        node(identifier).trigger('mouseenter').children('.bottomEdge').should('have.class', 'oci-chevron-down')
+        node(identifier).trigger('mouseleave').should('have.class', 'focused');
+        node(identifier).children('.bottomEdge').should('be.focused').and('have.class', 'oci-chevron-down')
           .focus().type(key);
         expectVisible(couple.children);
         expectHidden(couple.descendants.filter((member) => !couple.children.includes(member)));

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart: Edit a node and save its data</title>
+  <link rel="icon" href="img/logo.png">
+  <link rel="stylesheet" href="css/orgchart.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <section class="demo-notes">
+    <h1>Edit a node and save its data</h1>
+    <p>Collapse the Engineering lead's team, then edit the lead below. The branch stays collapsed.
+      The note is saved in JSON even though it is not shown on the chart.</p>
+    <form id="edit-lead">
+      <label>Name <input name="name" required></label>
+      <label>Job title <input name="title"></label>
+      <label>Note <input name="note"></label>
+      <button type="submit">Apply changes</button>
+    </form>
+  </section>
+  <div id="chart-container"></div>
+  <section class="demo-notes">
+    <h2>Current hierarchy</h2>
+    <button id="download" type="button">Download JSON</button>
+    <pre id="saved-data"></pre>
+  </section>
+  <script src="js/orgchart.js"></script>
+  <script>
+    const lead = { id: 'lead', name: 'Taylor', title: 'Engineering lead', note: '',
+      children: [{ id: 'engineer', name: 'Sam', title: 'Engineer' }] };
+    const chart = new OrgChart('#chart-container', {
+      nodeContent: 'title',
+      data: { id: 'director', name: 'Jordan', title: 'Director', children: [
+        lead, { id: 'operations', name: 'Morgan', title: 'Operations lead' }
+      ] }
+    });
+    const form = document.getElementById('edit-lead');
+    for (const field of ['name', 'title', 'note']) form.elements.namedItem(field).value = lead[field];
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      chart.updateNode('lead', Object.fromEntries(new FormData(form)));
+    });
+    const output = document.getElementById('saved-data');
+    function showExport() {
+      output.textContent = JSON.stringify(chart.getHierarchy(true), null, 2);
+    }
+    chart.chart.addEventListener('update.orgchart', showExport);
+    showExport();
+    document.getElementById('download').addEventListener('click', () => {
+      const link = document.createElement('a');
+      const url = URL.createObjectURL(new Blob([output.textContent], { type: 'application/json' }));
+      link.href = url;
+      link.download = 'orgchart.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    });
+  </script>
+</body>
+</html>

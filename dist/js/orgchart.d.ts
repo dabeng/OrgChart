@@ -1,3 +1,4 @@
+declare const reservedNodeFields: readonly ["id", "children", "parent_id", "parentId", "family_id", "level", "relationship", "className", "collapsed", "compact", "hybrid", "vertical", "associatedCompact", "outsider"];
 interface OrgChart<T extends object = Record<string, unknown>> {
     readonly chart: HTMLDivElement | null;
     readonly chartContainer: HTMLElement | null;
@@ -13,7 +14,9 @@ interface OrgChart<T extends object = Record<string, unknown>> {
     addParent(root: HTMLElement, data: OrgChart.NodeData<T>): void;
     addChildren(node: HTMLElement, data: OrgChart.Branches<T>): void;
     addSiblings(node: HTMLElement, data: OrgChart.Branches<T> | OrgChart.NodeData<T>): void;
+    addSiblings(node: HTMLElement, data: OrgChart.Branches<T>, position?: OrgChart.SiblingPosition): void;
     removeNodes(node: HTMLElement): void;
+    updateNode(id: OrgChart.Id, patch: OrgChart.NodePatch<T>): HTMLElement | null;
     getHierarchy(includeNodeData?: false): OrgChart.Hierarchy | string;
     getHierarchy(includeNodeData: true): OrgChart.Hierarchy<T> | string;
     getHierarchy(includeNodeData: boolean): OrgChart.Hierarchy | OrgChart.Hierarchy<T> | string;
@@ -48,8 +51,15 @@ interface OrgChart<T extends object = Record<string, unknown>> {
 }
 declare namespace OrgChart {
     type Id = string | number;
+    type NodePatch<T extends object = Record<string, unknown>> = Partial<T & {
+        name: string;
+        title: string;
+    }> & {
+        [K in typeof reservedNodeFields[number]]?: never;
+    };
     type Extension = 'png' | 'pdf';
     type Relation = 'parent' | 'children' | 'siblings';
+    type SiblingPosition = 'before' | 'after';
     type Container = string | HTMLElement;
     type NodeData<T extends object = Record<string, unknown>> = T & {
         id?: Id;
@@ -82,6 +92,7 @@ declare namespace OrgChart {
         zoomoutLimit?: number;
         draggable?: boolean;
         drag?: boolean;
+        sortableSiblings?: boolean;
         toggleSiblingsResp?: boolean;
         visibleLevel?: number | boolean;
         verticalLevel?: number;

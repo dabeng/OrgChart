@@ -40,6 +40,156 @@ describe('orgchart browser option compatibility', function () {
     }
   });
 
+  for (const shape of ['five nodes spread over 72000px', '721 nodes in a narrow column']) {
+    it('large export includes every node: ' + shape, async function () {
+      await page.addScriptTag({ path: require.resolve('html2canvas/dist/html2canvas.min.js') });
+      await page.addScriptTag({ path: require.resolve('jspdf/dist/jspdf.umd.min.js') });
+      const result = await page.evaluate(async wide => {
+        const chart = new OrgChart('#chart-container', {
+          verticalLevel: wide ? undefined : 2,
+          data: { name: 'Root', children: Array.from({ length: wide ? 4 : 720 }, (_, i) => ({ name: 'Node ' + i })) },
+          createNode(node) { node.querySelector('.title').style.backgroundColor = 'rgb(19,177,73)'; }
+        });
+        if (wide) chart.chart.querySelector('.hierarchy > .nodes').style.columnGap = '24000px';
+        const bounds = chart.chart.getBoundingClientRect();
+        let url;
+        HTMLAnchorElement.prototype.click = function () { url = this.href; };
+        await chart.export('large', 'png');
+        // Decode the bytes offered for download, not the canvas returned by the renderer.
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+        const copy = document.createElement('canvas');
+        copy.width = image.naturalWidth;
+        copy.height = image.naturalHeight;
+        const ctx = copy.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(image, 0, 0);
+        const scale = wide ? copy.width / bounds.width : copy.height / bounds.height;
+        const missing = Array.from(chart.chart.querySelectorAll('.title')).flatMap((title, index) => {
+          const r = title.getBoundingClientRect();
+          const pixel = ctx.getImageData((r.left - bounds.left + 20) * scale, (r.top - bounds.top + 10) * scale, 1, 1).data;
+          return pixel[0] === 19 && pixel[1] === 177 && pixel[2] === 73 ? [] : [index];
+        });
+        // jsPDF used to truncate oversized pages even when the PNG itself was valid.
+        let pdf;
+        window.jsPDF = function (options) {
+          const doc = new window.jspdf.jsPDF(options);
+          const add = doc.addImage.bind(doc);
+          doc.addImage = function (png, format, x, y, w, h) {
+            pdf = { fits: w <= doc.internal.pageSize.getWidth() + 0.01 && h <= doc.internal.pageSize.getHeight() + 0.01,
+              sameImage: png === url };
+            return add(png, format, x, y, w, h);
+          };
+          doc.save = function () { pdf.bytes = doc.output('arraybuffer').byteLength; };
+          return doc;
+        };
+        await chart.export('large', 'pdf');
+        return { nodes: chart.chart.querySelectorAll('.node').length, width: bounds.width, height: bounds.height, missing, pdf };
+      }, shape.startsWith('five'));
+      const wide = shape.startsWith('five');
+      chai.expect(result.nodes).to.equal(wide ? 5 : 721);
+      chai.expect(wide ? result.width : result.height).to.be.greaterThan(wide ? 72000 : 20000);
+      if (!wide) chai.expect(result.width).to.be.lessThan(300);
+      chai.expect(result.missing).to.deep.equal([]);
+      chai.expect(result.pdf).to.include({ fits: true, sameImage: true });
+      chai.expect(result.pdf.bytes).to.be.greaterThan(500);
+    });
+  }
+
+  it('sorts a collapsed subtree by mouse without changing its parent or losing export order', async function () {
+    await page.evaluate(() => {
+      window.oc = new OrgChart('#chart-container', { sortableSiblings: true, visibleLevel: 2, data: {
+        id: 'root', name: 'Root', children: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' },
+          { id: 'c', name: 'C', children: [{ id: 'leaf', name: 'Leaf' }] }]
+      } });
+      document.querySelector('.hierarchy > .nodes').style.columnGap = '24px';
+    });
+    const a = await (await page.$('#a')).boundingBox();
+    const c = await (await page.$('#c')).boundingBox();
+    await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(a.x + 5, a.y + a.height / 2, { steps: 15 });
+    await page.waitForSelector('#a[data-oc-drop="left"]');
+    await page.mouse.up();
+    const result = await page.evaluate(() => ({
+      hierarchy: oc.getHierarchy(true).children.map(n => n.id),
+      flat: oc.getFlatDatasource().map(n => [n.id, n.parent_id]),
+      collapsed: !!document.querySelector('#leaf').closest('.hidden'),
+      clean: !oc.chart.querySelector('.allowedDrop, [data-oc-drop]')
+    }));
+    chai.expect(result).to.deep.equal({ hierarchy: ['c', 'a', 'b'], flat: [
+      ['root', null], ['c', 'root'], ['leaf', 'c'], ['a', 'root'], ['b', 'root']
+    ], collapsed: true, clean: true });
+  });
+  it('can enter, expand, collapse and leave a branch using only the keyboard', async function () {
+    await page.evaluate(() => {
+      new OrgChart('#chart-container', { visibleLevel: 1, data: {
+        id: 'root', name: 'Root', children: [{ id: 'child', name: 'Child' }]
+      } });
+      document.body.insertAdjacentHTML('beforeend', '<button id="after">After the chart</button>');
+    });
+    await page.keyboard.press('Tab');
+    chai.expect(await page.evaluate(() => document.activeElement.id)).to.equal('root');
+    await page.keyboard.press('Tab');
+    const control = '#root > .bottomEdge';
+    chai.expect(await page.$eval(control, el => el === document.activeElement && el.getAttribute('aria-expanded'))).to.equal('false');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(sel => document.querySelector(sel).getAttribute('aria-expanded') === 'true'
+      && !document.getElementById('child').closest('.hidden'), {}, control);
+    await page.keyboard.press('Space');
+    await page.waitForFunction(sel => document.querySelector(sel).getAttribute('aria-expanded') === 'false'
+      && document.getElementById('child').closest('.hidden'), {}, control);
+    chai.expect(await page.$eval(control, el => el === document.activeElement)).to.equal(true);
+    await page.keyboard.press('Tab');
+    chai.expect(await page.evaluate(() => document.activeElement.id)).to.equal('after');
+    chai.expect(await page.$(control)).to.equal(null);
+    await page.keyboard.down('Shift');
+    await page.keyboard.press('Tab');
+    await page.keyboard.up('Shift');
+    chai.expect(await page.evaluate(() => document.activeElement.id)).to.equal('root');
+  });
+
+  it('distinguishes a gap, a vetoed sibling edge and a reparenting drop at the center', async function () {
+    const results = await page.evaluate(() => {
+      const oc = new OrgChart('#chart-container', { draggable: true, sortableSiblings: true,
+        dropCriteria: (_source, _parent, target) => target.id !== 'blocked',
+        data: { id: 'root', name: 'Root', children: ['a', 'b', 'c', 'blocked'].map(id => ({ id, name: id })) }
+      });
+      const node = id => oc.chart.querySelector('#' + id);
+      const siblings = node('a').parentElement.parentElement;
+      siblings.style.columnGap = '12px';
+      function dispatch(target, type, clientX, clientY) {
+        target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, clientX, clientY }));
+      }
+      const events = [];
+      oc.chart.addEventListener('nodedrop.orgchart', e => events.push(e.detail.position || 'inside'));
+      const source = node('c'), a = node('a'), b = node('b');
+      oc.filterAllowedDropNodes(source);
+      const ar = a.getBoundingClientRect(), br = b.getBoundingClientRect();
+      const gap = (ar.right + br.left) / 2, y = ar.top + ar.height / 2;
+      dispatch(siblings, 'dragover', gap, y);
+      const gapMarker = !!siblings.querySelector('[data-oc-drop="left"], [data-oc-drop="right"]');
+      dispatch(siblings, 'drop', gap, y);
+      const afterGap = oc.getChildren(node('root')).map(n => n.id);
+      oc.filterAllowedDropNodes(source);
+      const blocked = node('blocked').getBoundingClientRect();
+      dispatch(node('blocked'), 'drop', blocked.x + 3, y);
+      oc.chart.addEventListener('nodedrop.orgchart', e => e.preventDefault(), { once: true });
+      dispatch(a, 'drop', ar.left + 2, y);
+      const afterVeto = oc.getChildren(node('root')).map(n => n.id);
+      dispatch(a, 'dragover', ar.left + ar.width / 2, y);
+      const center = a.dataset.ocDrop;
+      dispatch(a, 'drop', ar.left + ar.width / 2, y);
+      return { afterGap, afterVeto, center, events, parent: oc.getParent(source).id, gapMarker };
+    });
+    chai.expect(results.gapMarker).to.equal(true);
+    chai.expect(results.afterGap).to.deep.equal(['a', 'c', 'b', 'blocked']);
+    chai.expect(results.afterVeto).to.deep.equal(results.afterGap);
+    chai.expect(results.events).to.have.length(3);
+    chai.expect(results.center).to.equal('inside');
+    chai.expect(results.parent).to.equal('a');
+  });
+
   describe('family datasource compatibility', function () {
     [1280, 390].forEach(function (width) {
       it('source review regressions preserve custom geometry, clipping and reduced-motion controls at width ' + width, async function () {

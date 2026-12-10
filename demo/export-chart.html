@@ -10,7 +10,16 @@
 <body>
   <section class="demo-notes">
     <h1>Export Image Demo</h1>
-    <p>This demo enables the built-in export button so the current chart can be saved as an image file.</p>
+    <p>Choose a chart, then use its export button. Even when the chart is wider or taller than
+      the visible area, the PNG should include the first and last nodes.</p>
+    <label>Chart
+      <select id="example">
+        <option value="regular">Regular chart</option>
+        <option value="wide">5 nodes spread across 72,000 pixels</option>
+        <option value="many">721 nodes in one narrow column</option>
+      </select>
+    </label>
+    <p id="export-error" role="alert"></p>
   </section>
   <div id="chart-container"></div>
   <!-- the following reference is specific for IE -->
@@ -53,6 +62,21 @@
       'nodeContent': 'title',
       'exportButton': true,
       'exportFilename': 'MyOrgChart'
+    });
+
+    const error = document.getElementById('export-error');
+    oc.chartContainer.addEventListener('export-error.orgchart', event => {
+      error.textContent = event.detail.error.message;
+    });
+    document.getElementById('example').addEventListener('change', event => {
+      error.textContent = '';
+      const example = event.target.value;
+      const count = example === 'wide' ? 4 : 720;
+      const data = example === 'regular' ? datasource : {
+        name: 'Root', children: Array.from({ length: count }, (_, i) => ({ name: `Node ${i + 1} of ${count}` }))
+      };
+      oc.init({ data, verticalLevel: example === 'many' ? 2 : undefined });
+      if (example === 'wide') oc.chart.querySelector('.hierarchy > .nodes').style.columnGap = '24000px';
     });
 
   });

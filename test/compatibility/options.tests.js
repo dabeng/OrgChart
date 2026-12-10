@@ -22,6 +22,7 @@ const optionValues = {
   exportFileextension: ['png', 'pdf', 'PDF'],
   exportScale: [1, 2, 3],
   draggable: [false, true],
+  sortableSiblings: [false, true],
   direction: ['t2b', 'b2t', 'l2r', 'r2l'],
   pan: [false, true],
   minimap: [false, true],
@@ -113,7 +114,7 @@ function assertSourceHierarchy(chart, fixture) {
     const expectedChildren = fixture.records.filter(function (child) { return child.parent === record.data; })
       .map(function (child) { return child.data[nodeId]; }).sort();
     chai.expect(chart.getChildren(node).map(function (child) { return child.id; }).sort(), 'children of ' + node.id).to.deep.equal(expectedChildren);
-    chai.expect(node.draggable).to.equal(chart.options.draggable);
+    chai.expect(node.draggable).to.equal(chart.options.draggable || chart.options.sortableSiblings);
   });
   const exportedIds = [];
   const visitHierarchy = function (hierarchy) {
@@ -206,9 +207,9 @@ describe('orgchart option compatibility', function () {
   describe('pairwise configuration and supported workflows', function () {
     const optionNames = Object.keys(defaultOptions);
 
-    it('covers every defaultOptions key and all 153 unordered pairs', function () {
+    it('covers every defaultOptions key and all 171 unordered pairs', function () {
       chai.expect(Object.keys(optionValues)).to.have.members(optionNames);
-      chai.expect(optionNames.length * (optionNames.length - 1) / 2).to.equal(153);
+      chai.expect(optionNames.length * (optionNames.length - 1) / 2).to.equal(171);
     });
 
     optionNames.forEach(function (firstOption, firstIndex) {
@@ -240,7 +241,7 @@ describe('orgchart option compatibility', function () {
                 });
                 chai.expect(currentChart.chart.classList.contains(expectedOptions.direction)).to.equal(expectedOptions.direction !== 't2b');
                 nodeElements.forEach(function (nodeElement) {
-                  chai.expect(nodeElement.getAttribute('draggable')).to.equal(expectedOptions.draggable ? 'true' : null);
+                  chai.expect(nodeElement.getAttribute('draggable')).to.equal(expectedOptions.draggable || expectedOptions.sortableSiblings ? 'true' : null);
                   Array.from(nodeElement.querySelectorAll('.edge, .parentNodeSymbol')).forEach(function (iconElement) {
                     chai.expect(iconElement.classList.contains(expectedOptions.icons.theme)).to.equal(true);
                   });
@@ -343,8 +344,8 @@ describe('orgchart option compatibility', function () {
       }
       return count % 2 === 1;
     };
-    it('covers all eight assignments for every triple of 26 public options', function () {
-      chai.expect(publicOptions).to.have.length(26);
+    it('covers all eight assignments for every triple of 27 public options', function () {
+      chai.expect(publicOptions).to.have.length(27);
       for (let first = 0; first < publicOptions.length; first += 1) {
         for (let second = first + 1; second < publicOptions.length; second += 1) {
           for (let third = second + 1; third < publicOptions.length; third += 1) {
@@ -378,6 +379,7 @@ describe('orgchart option compatibility', function () {
             exportFileextension: active.exportFileextension ? 'pdf' : 'png',
             exportScale: active.exportScale ? 3 : 1,
             draggable: active.draggable,
+            sortableSiblings: active.sortableSiblings,
             direction: active.direction ? 'l2r' : 't2b',
             pan: active.pan, minimap: active.minimap, zoom: active.zoom,
             zoominLimit: active.zoominLimit ? 2.5 : 7,

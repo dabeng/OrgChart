@@ -63,6 +63,7 @@ $ npm install orgchart
 - [ul數據源](https://dabeng.github.io/OrgChart/ul-datasource.html)(感謝 [Tobyee的好點子:blush:](https://github.com/dabeng/OrgChart/issues/1))
 
 - [本地數據源](https://dabeng.github.io/OrgChart/local-datasource.html)
+- [僅用鍵盤展開與收合分支](https://dabeng.github.io/OrgChart/keyboard-navigation.html)
 
 - [帶 parent_id 的平面陣列資料來源](https://dabeng.github.io/OrgChart/flat-datasource.html)
 
@@ -107,6 +108,8 @@ $ npm install orgchart
 - [我想編輯組織結構圖的節點或者某個分支](https://dabeng.github.io/OrgChart/edit-chart.html)
 
 本插件中暴露來若幹方法--addParent(), addSiblings(), addChildren(), removeNodes()，可以幫助開發者很方便的實現上述需求。
+
+- [就地修改姓名和職稱，下載更新後的 JSON](https://dabeng.github.io/OrgChart/update-node.html)
 
 - [我想通過拖放的方式來改變組織結構圖的結構](https://dabeng.github.io/OrgChart/drag-drop.html)
 
@@ -237,9 +240,9 @@ var datascource = [
 
 ### 展開摺疊回歸測試
 
-執行 `npm run e2e-tests:collapse`，依序執行單元與整合測試、同步範例資源，再驗證全部 46 個組織圖範例在 1200px 和 390px 下的行為。需要安裝 Chrome；可透過 `CYPRESS_BROWSER` 選擇其他已安裝且受 Cypress 支援的瀏覽器。不需要另外啟動伺服器。共 95 項測試，也包含在 `npm test` 和 `npm run e2e-tests` 中。瀏覽器啟動失敗或斷言失敗都會使命令失敗。
+執行 `npm run e2e-tests:collapse`，依序執行單元與整合測試、同步範例資源，再驗證所有組織圖範例在 1200px 和 390px 下的行為。需要安裝 Chrome；可透過 `CYPRESS_BROWSER` 選擇其他已安裝且受 Cypress 支援的瀏覽器。不需要另外啟動伺服器。這些測試也包含在 `npm test` 和 `npm run e2e-tests` 中。瀏覽器啟動失敗或斷言失敗都會使命令失敗。
 
-矩陣從範例目錄自動探索 HTML 頁面，並與首頁連結核對，避免新增範例遺漏測試。按每種版面配置與初始展開狀態選擇實際存在的父、子、左右兄弟、垂直及緊湊版面控制項。兩輪切換涵蓋滑鼠、Enter 與空白鍵操作、快速重複點擊、動畫中移出再移入、最終可見性、後代隱藏、箭頭類別與僅懸停顯示控制項。真實 CSS 動畫在 25% 和 75% 處取樣，檢查中間透明度、位移和方向，再完成動畫並檢查清理。既有家譜與深度限制專項測試另行檢查連接線幾何關係與巢狀分支恢復。
+矩陣從範例目錄自動探索 HTML 頁面，並與首頁連結核對，避免新增範例遺漏測試。按每種版面配置與初始展開狀態選擇實際存在的父、子、左右兄弟、垂直及緊湊版面控制項。兩輪切換涵蓋滑鼠、Enter 與空白鍵操作、快速重複點擊、動畫中移出再移入、最終可見性、後代隱藏、箭頭類別與控制項顯隱。真實 CSS 動畫在 25% 和 75% 處取樣，檢查中間透明度、位移和方向，再完成動畫並檢查清理。既有家譜與深度限制專項測試另行檢查連接線幾何關係與巢狀分支恢復。
 
 外部頭像使用儲存庫圖片，現代測試瀏覽器不載入過時的 Promise 補丁，地圖提供方 API 使用測試替身。OrgChart 繪製與互動邏輯不設替身；這些檢查不驗證第三方地圖圖磚或地圖動畫。失敗截圖儲存在 `test/cypress/screenshots/demo-collapse.cy.js`。
 
@@ -303,7 +306,7 @@ const oc = new OrgChart({
 
 元件會複製每筆記錄，根據 `parent_id` 產生 `children`，其他欄位仍可用於 `nodeTitle`、`nodeContent` 和 `createNode`，不會修改原始記錄。內部資料來源會正規化為巢狀樹；節點編輯、選項更新和 `getHierarchy()` 都使用這棵樹，不會同步回寫為平面表格。原有二維家譜陣列保持相容。參見[完整範例](demo/flat-datasource.html)。
 
-節點關係直接依據目前已載入的結構判斷。展開摺疊和緊湊佈局切換按鈕僅在滑鼠懸浮時顯示，滑鼠移出後立即回收，即使節點或按鈕仍有焦點也不例外。節點選取高亮保持不變，僅聚焦或點擊不會顯示按鈕。觸控選取仍受支援；參與載入的按鈕保持隱藏直至載入完成。懸浮時顯示的按鈕可聚焦並用 Enter 或空白鍵啟動。
+**鍵盤導覽：** 按 **Tab** 聚焦節點即可顯示可用的控制項，再按 **Tab** 移到控制項，用 **Enter** 或**空白鍵**展開、收合對應分支。**Shift+Tab** 可反向移動。焦點外框標示目前位置，移開滑鼠不會移除正以鍵盤操作的控制項。原有的滑鼠懸停與觸控選取仍可使用。[試用純鍵盤範例](https://dabeng.github.io/OrgChart/keyboard-navigation.html)。
 
 `createNode` 回呼執行時沒有預先建立的互動按鈕，請透過 `icons` 自訂圖示，不要查詢初始化時的箭頭元素。按需載入由 demo 或業務層透過 `createNode` 建立獨立請求按鈕，並使用事件委派處理請求；請求按鈕應使用與內建控制項不同的行為選擇器。載入後呼叫 `addAncestors()`、`addChildren()` 或 `addDescendants()` 加入實際節點，不需要關係中繼資料或新的載入回呼選項。`getNodeState()` 只描述已載入的關係，不推斷伺服器尚未載入的資料。舊的關係屬性和關係預處理方法不再支援。
 
@@ -475,7 +478,7 @@ const oc = new OrgChart({
       <td>number</td>
       <td>否</td>
       <td>2</td>
-      <td>匯出畫布的解析度倍數，PNG 和 PDF 均適用；PDF 頁面保留圖表的邏輯尺寸。非正數會回退為 1。</td>
+      <td>PNG 和 PDF 的目標解析度倍數。非正數或非有限值視為 1；超大圖表可能使用較低倍率。</td>
     </tr>
     <tr>
       <td>chartClass</td>
@@ -483,6 +486,10 @@ const oc = new OrgChart({
       <td>否</td>
       <td>""</td>
       <td>通過指定該選項，來給組織結構圖追加自定義的CSSl類名，尤其是在你的組織結構圖容器中要承載奪冠chart的時候，這個選項就顯得很重要了。</td>
+    </tr>
+    <tr>
+      <td>sortableSiblings</td><td>boolean</td><td>否</td><td>false</td>
+      <td>拖曳調整同一父節點下的順序，不變更上級，也不拆散配偶。<code>dropCriteria</code> 仍然有效，樹狀和平面匯出都會採用新順序。請見<a href="demo/sort-siblings.html">同層排序範例</a>。</td>
     </tr>
     <tr>
       <td>draggable</td>
@@ -544,7 +551,7 @@ const oc = new OrgChart({
 const oc = new OrgChart({ chartContainer: '#chartContainerId', data: datasource });
 ```
 
-公開 API 包括：`init`、`destroy`、`setOptions`、`attachMinimap`、`detachMinimap`、`updateMinimap`、`addAncestors`、`addDescendants`、`addParent`、`addSiblings`、`addChildren`、`removeNodes`、`getHierarchy`、`getFlatDatasource`、`getNodeState`、`getParent`、`getChildren`、`getSiblings`、`getRelatedNodes`、`hideParent`、`showParent`、`hideChildren`、`showChildren`、`hideSiblings`、`showSiblings`、`setChartScale`、`export`、`exportPNG` 和 `exportPDF`。其中節點和圖表參數均為原生 `HTMLElement`。
+公開 API 包括：`init`、`destroy`、`setOptions`、`attachMinimap`、`detachMinimap`、`updateMinimap`、`addAncestors`、`addDescendants`、`addParent`、`addSiblings`、`addChildren`、`removeNodes`、`updateNode`、`getHierarchy`、`getFlatDatasource`、`getNodeState`、`getParent`、`getChildren`、`getSiblings`、`getRelatedNodes`、`hideParent`、`showParent`、`hideChildren`、`showChildren`、`hideSiblings`、`showSiblings`、`setChartScale`、`export`、`exportPNG` 和 `exportPDF`。除 `updateNode` 以 ID 查找節點外，節點和圖表參數均為原生 `HTMLElement`。
 
 #### 資料與生命週期契約
 初始化和編輯先複製節點記錄及子節點陣列，再加入內部版面資訊，不修改原始資料。`createNode` 接收實例擁有的資料記錄。請透過 `getHierarchy(true)` 或 `getFlatDatasource()` 取得目前編輯結果，不要依賴原始輸入物件變化。預設標題和內容按文字渲染；HTML 應放在明確可信或經過淨化的 `nodeTemplate` 中。
@@ -584,8 +591,11 @@ new OrgChart({
 | `oc.addAncestors(data, parentId)` | 祖先資料，以及接收原根節點的祖先節點 id。 | 插入祖先層級；無回傳值。 |
 | `oc.addDescendants(data, parent)` | 後代資料陣列和已渲染的父 `.node`。 | 附加後代層級；無回傳值。 |
 | `oc.addParent(currentRoot, data)` | 已渲染的根 `.node` 和新父節點資料。 | 用新父節點包裹目前根；無回傳值。 |
-| `oc.addSiblings(node, data)`<br>`oc.addChildren(node, data)` | 已渲染的 `.node` 和兄弟節點或子節點資料陣列。 | 增加渲染節點；無回傳值。 |
+| `oc.setOptions('sortableSiblings', enabled)` | 布林值，預設為 `false`，獨立於 `draggable`。 | 拖到插入線即可調整同一上級下的順序，子樹隨節點移動。若同時開啟 `draggable`，拖到反白的節點中央則會變更上級。[同層拖曳排序範例](https://dabeng.github.io/OrgChart/sort-siblings.html) |
+| `oc.addSiblings(node, data, position?)` | 已渲染的參照節點、同層節點資料，以及可省略的 `'before'` 或 `'after'`。 | 依傳入順序整批插入，不需啟用拖曳。省略 `position` 即維持原有行為，無回傳值。[指定位置插入範例](https://dabeng.github.io/OrgChart/insert-siblings.html) |
+| `oc.addChildren(node, data)` | 已渲染的父節點及子節點資料陣列。 | 新增子節點，無回傳值。 |
 | `oc.removeNodes(node)` | 要刪除的已渲染 `.node`。 | 刪除該節點及其後代；無回傳值。 |
+| `oc.updateNode(id, patch)` | 節點 ID（字串或數字）及要修改的欄位。 | 就地更新內容，回傳原節點元素；找不到時回傳 `null`。 |
 | `oc.getHierarchy(includeNodeData)` | 可選布林值，預設 `false`。 | 樹狀資料回傳層級物件，家譜資料回傳分組陣列；圖表或必要節點 id 不可用時回傳錯誤字串。 |
 | `oc.getFlatDatasource()` | 無。 | 回傳包含節點資料和目前 parent_id 的平面記錄陣列，根節點為 null；家譜分組額外產生 family_id。錯誤回傳與 getHierarchy() 一致。 |
 | `oc.getNodeState(node, relation)` | 已渲染 `.node`；`relation` 為 `parent`、`children` 或 `siblings`。 | 回傳 `{ exist, visible }`。 |
@@ -700,8 +710,11 @@ new OrgChart({
   </tbody>
 </table>
 
-#### addSiblings(node, data)
-爲指定的節點增加兄弟節點。
+#### addSiblings(node, data, position?)
+
+`oc.addSiblings(anchor, [x, y], 'after')` 的結果是 `anchor, x, y`；傳入 `'before'` 則是 `x, y, anchor`。前後是指資料順序，不是畫面上的左右。不傳第三個參數即維持原有行為。指定位置時，參照節點須屬於同層節點清單，不得為單根樹的根節點；家譜則插在整個家庭群組之前或之後。
+
+`getHierarchy(true)` 與 `getFlatDatasource()` 都會反映插入後的順序。[試試在同一個節點前後整批插入](demo/insert-siblings.html)。
 <table>
   <thead>
     <tr>
@@ -726,6 +739,10 @@ new OrgChart({
       <td>是</td>
       <td></td>
       <td>用于構造兄弟節點的數據源</td>
+    </tr>
+    <tr>
+      <td>position</td><td><code>'before'</code> 或 <code>'after'</code></td><td>否</td><td>省略</td>
+      <td>緊鄰參照節點之前或之後插入，依資料順序判斷，不受圖表方向影響。</td>
     </tr>
   </tbody>
 </table>
@@ -782,6 +799,21 @@ new OrgChart({
     </tr>
   </tbody>
 </table>
+
+#### updateNode(id, patch)
+
+只傳入要變更的欄位。更新以欄位為單位淺層合併，未傳入的欄位維持不變。修改後仍是同一個節點，其他分支不會重建，已展開或收合的分支也保持原狀。
+
+```js
+// 設定 nodeContent: 'title' 後，圖中會顯示姓名和職稱，備註只儲存在資料中。
+oc.updateNode('lead', { name: '小林', title: '資深工程師', note: '團隊導師' });
+const json = JSON.stringify(oc.getHierarchy(true)); // 儲存更新後的樹
+const rows = oc.getFlatDatasource();                // 或儲存平面資料
+```
+
+ID 是畫面上的節點 ID，通常為 `nodeId` 設定指定的欄位值。成功時回傳原節點元素，找不到時回傳 `null`。ID 或更新物件無效，或嘗試修改識別、結構或版面欄位（如 `children`、`parent_id`、`collapsed`）時，會拋出 `TypeError`，不會套用其他欄位。
+
+預設標題和內容以純文字顯示。使用 `nodeTemplate` 時，只會重新渲染該節點的範本。`createNode` 不會再次執行；若要同步自訂控制項，可監聽向上傳遞的 `update.orgchart` 事件，從 `event.detail.node` 和 `event.detail.data` 取得節點及新資料。使用 `contenteditable` 時，請在儲存時明確呼叫 `updateNode`，圖表不會從自訂 HTML 推測要寫回的欄位。[查看範例](demo/update-node.html)。
 
 #### getHierarchy()
 這個方法被設計用來提供組織結構圖的層次結構關系。舉個例子，當你采取某種手段對當前的組織結構圖的結構進行了改動後，可以調用本方法獲得最新的結構，並將其保存到後台。
@@ -1071,6 +1103,10 @@ const records = oc.getFlatDatasource();
   </tr>
 </table>
 
+匯出的結果仍是一張 PNG 或單頁 PDF。若依目標倍率渲染後任一邊超過 16,384 像素，或總面積超過 16,777,216 像素，圖表會在建立畫布前等比例縮小。這能保留完整配置，但超大圖中的小字清晰度會降低。是否縮小取決於尺寸，而非節點數。PDF 通常保留圖表的邏輯尺寸；超過 jsPDF 的頁面上限時，頁面與圖片會一起等比例縮小，避免裁掉末端節點。
+
+如果瀏覽器無法編碼畫布，不會啟動下載；匯出 Promise 會被拒絕，圖表會觸發 `export-error.orgchart`，可從 `event.detail.error` 取得原因。[匯出範例](demo/export-chart.html)可切換超寬圖與含 721 個節點的窄圖。
+
 #### exportPNG(canvas, exportFilename)
 將準備好的 canvas 匯出為 PNG 下載。當應用程式自行提供 canvas 時可直接呼叫；大多數情境應使用 `export()`。
 
@@ -1098,7 +1134,7 @@ oc.chart.addEventListener('nodedrop.orgchart', function (event) {
   <tbody>
     <tr>
       <td>nodedrop.orgchart</td>
-      <td><code>event.detail</code>: draggedNode, dragZone, dropZone</td>
+      <td><code>event.detail</code>：draggedNode、dragZone、dropZone；僅同層排序時含有 <code>position</code>，值為 <code>'before'</code> 或 <code>'after'</code>。</td>
       <td>在節點移動前於圖表元素上觸發。呼叫 <code>event.preventDefault()</code> 可取消本次拖放。</td>
     </tr>
     <tr>

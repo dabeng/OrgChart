@@ -741,23 +741,22 @@ describe('orgchart -- init and builder unit tests', function () {
       queryAll('.edge', oc.chart).length.should.equal(0);
     });
 
-    it('only shows controls while hovered even when the node or control is focused', function () {
+    it('retains the focused control across mouseleave and removes it when focus leaves', function () {
       const node = query('#n3', oc.chart);
       node.focus();
-      should.equal(query('.edge', node), null);
+      should.exist(query('.edge', node));
       node.dispatchEvent(new window.MouseEvent('mouseenter'));
       query('.bottomEdge', node).focus();
       node.dispatchEvent(new window.MouseEvent('mouseleave'));
-      should.equal(query('.edge', node), null);
+      document.activeElement.should.equal(query('.bottomEdge', node));
       node.focus();
-      should.equal(query('.edge', node), null);
+      should.exist(query('.edge', node));
       node.blur();
       should.equal(query('.edge', node), null);
     });
 
     it('supports keyboard activation of a lazily created control', function () {
       const node = query('#n3', oc.chart);
-      node.dispatchEvent(new window.MouseEvent('mouseenter'));
       node.focus();
       const control = query('.bottomEdge', node);
       control.getAttribute('role').should.equal('button');
@@ -1148,6 +1147,53 @@ describe('orgchart -- init and builder unit tests', function () {
   });
 
   describe('export helpers', function () {
+    it('rejects empty PNG encodings before starting a PNG or PDF download and allows retry', async function () {
+      const original = window.html2canvas;
+      const originalPdf = window.jsPDF;
+      window.jsPDF = function () { throw new Error('Unexpected PDF creation'); };
+      const click = sinon.stub(window.HTMLAnchorElement.prototype, 'click');
+      const errors = sinon.spy();
+      oc.chart.addEventListener('export-error.orgchart', errors);
+      const canvas = { width: 100, height: 100, toDataURL: sinon.stub() };
+      window.html2canvas = sinon.stub().resolves(canvas);
+      try {
+        for (const [extension, empty] of [['png', 'data:,'], ['pdf', 'data:image/png;base64,']]) {
+          canvas.toDataURL.returns(empty);
+          const error = await oc.export('large', extension).then(() => null, reason => reason);
+          error.message.should.include('could not encode');
+          errors.lastCall.args[0].detail.error.should.equal(error);
+          query('.mask', $container).classList.contains('hidden').should.be.true;
+        }
+        click.should.not.have.been.called;
+        errors.should.have.been.calledTwice;
+        canvas.toDataURL.returns('data:image/png;base64,fake');
+        await oc.export();
+        click.should.have.been.calledOnce;
+      } finally {
+        click.restore();
+        window.jsPDF = originalPdf;
+        window.html2canvas = original;
+      }
+    });
+
+    it('fits a large area before calling the renderer, preserving both chart dimensions', async function () {
+      Object.defineProperty(oc.chart, 'clientWidth', { configurable: true, value: 5000 });
+      Object.defineProperty(oc.chart, 'clientHeight', { configurable: true, value: 4000 });
+      const original = window.html2canvas;
+      const png = sinon.stub(oc, 'exportPNG');
+      window.html2canvas = sinon.stub().resolves({});
+      try {
+        await oc.export();
+        const { width, height, scale } = window.html2canvas.firstCall.args[1];
+        [width, height].should.deep.equal([5000, 4000]);
+        Math.floor(width * scale).should.be.greaterThan(0);
+        (Math.floor(width * scale) * Math.floor(height * scale)).should.be.at.most(16777216);
+      } finally {
+        png.restore();
+        window.html2canvas = original;
+      }
+    });
+
     it('export() rejects on render failure, cleans its mask and permits retry', async function () {
       const original = window.html2canvas;
       const error = new Error('Render failed');

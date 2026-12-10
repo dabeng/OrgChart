@@ -13,9 +13,13 @@
 function nativeOf(event) {
     return 'originalEvent' in event ? event.originalEvent : event;
 }
+const reservedNodeFields = ['id', 'children', 'parent_id', 'parentId', 'family_id', 'level', 'relationship',
+    'className', 'collapsed', 'compact', 'hybrid', 'vertical', 'associatedCompact', 'outsider'];
 function createOrgChart(window, document) {
     const elementDataStore = new WeakMap();
     const nodeLayoutStore = new WeakMap();
+    const templateParts = new WeakMap();
+    const fieldTexts = new WeakMap();
     let exportSequence = 0;
     const getWindow = () => (typeof globalThis !== 'undefined' && globalThis.window ? globalThis.window : window);
     const getDocument = () => {
@@ -259,6 +263,156 @@ function createOrgChart(window, document) {
         }
         return !!data && (data.hybrid === true || (Array.isArray(data.children) && data.children.some(hasHybridNodes)));
     }
+    // Move a whole subtree, not just its visible card. Compact children have no hierarchy wrapper.
+    function siblingUnit(node) {
+        const parent = node.parentElement;
+        return parent?.matches('.node') ? node : parent?.matches('.hierarchy:not(.spouse)') ? parent : null;
+    }
+    function sortablePair(source, target) {
+        const unit = siblingUnit(source);
+        return source !== target && !!unit && unit.parentElement === siblingUnit(target)?.parentElement;
+    }
+    function sortAxis(chart, target) {
+        const verticalList = !!target.closest('.nodes.vertical');
+        const dir = chart.options.direction;
+        const rotated = dir === 'l2r' || dir === 'r2l';
+        return { verticalList, screenY: verticalList !== rotated, reverse: dir === 'b2t' || (dir === 'r2l' && verticalList) };
+    }
+    function dropIntent(chart, target, point) {
+        const source = getState(chart.chart, 'dragged');
+        if (!target.classList.contains('allowedDrop') || target.closest('.orgchart') !== chart.chart)
+            return null;
+        const inside = chart.options.draggable ? { marker: 'inside' } : null;
+        if (!source)
+            return null;
+        const { verticalList, screenY, reverse } = sortAxis(chart, target);
+        const r = target.getBoundingClientRect();
+        const coord = screenY ? point.clientY : point.clientX;
+        const size = screenY ? r.height : r.width;
+        if (coord === undefined || !size)
+            return inside;
+        const fraction = (coord - (screenY ? r.top : r.left)) / size;
+        if (inside && fraction > 0.25 && fraction < 0.75)
+            return inside;
+        if (!sortablePair(source, target))
+            return null;
+        const before = (fraction < 0.5) !== reverse;
+        return { position: before ? 'before' : 'after',
+            marker: verticalList ? (before ? 'top' : 'bottom') : (before ? 'left' : 'right') };
+    }
+    function markDrop(chart, target, marker) {
+        const previous = getState(chart.chart, 'dropMarker');
+        if (previous !== target || !marker)
+            previous?.removeAttribute('data-oc-drop');
+        if (target && marker)
+            target.setAttribute('data-oc-drop', marker);
+        setState(chart.chart, 'dropMarker', marker ? target : null);
+    }
+    // A gap belongs to adjacent siblings only, not to an arbitrary node at the same depth.
+    function gapTarget(chart, element, point) {
+        const source = getState(chart.chart, 'dragged');
+        const layer = source && siblingUnit(source)?.parentElement;
+        if (!source || !layer || (element !== layer && element.parentElement !== layer))
+            return null;
+        const { screenY } = sortAxis(chart, source);
+        const along = screenY ? point.clientY : point.clientX;
+        const across = screenY ? point.clientX : point.clientY;
+        let prev = null, next = null;
+        let left = Infinity, right = Infinity;
+        for (const peer of [source, ...chart.getSiblings(source)]) {
+            const r = peer.getBoundingClientRect();
+            if (!r.width || !r.height || across < (screenY ? r.left : r.top) || across > (screenY ? r.right : r.bottom))
+                continue;
+            const a = along - (screenY ? r.bottom : r.right);
+            const b = (screenY ? r.top : r.left) - along;
+            if (a < 0 && b < 0)
+                return null;
+            if (a >= 0 && a < left) {
+                prev = peer;
+                left = a;
+            }
+            if (b >= 0 && b < right) {
+                next = peer;
+                right = b;
+            }
+        }
+        if (!prev || !next)
+            return null;
+        return prev === source || (next !== source && right < left) ? next : prev;
+    }
+    function moveSibling(chart, source, target, position) {
+        if (!sortablePair(source, target))
+            return;
+        const from = findDataLocation(chart.datasource, getState(source, 'sourceData'));
+        const to = findDataLocation(chart.datasource, getState(target, 'sourceData'));
+        const list = from?.outerList || from?.list;
+        if (!list || !from || !to || list !== (to.outerList || to.list))
+            return;
+        const i = from.outerList ? from.outerIndex : from.index;
+        const j = (to.outerList ? to.outerIndex : to.index) + Number(position === 'after');
+        const at = j - Number(i < j);
+        if (i === at)
+            return;
+        const unit = siblingUnit(source);
+        const anchor = siblingUnit(target);
+        anchor.parentNode.insertBefore(unit, position === 'before' ? anchor : anchor.nextSibling);
+        list.splice(at, 0, list.splice(i, 1)[0]);
+        chart.refreshNodeControls(chart.getParent(target));
+        chart.scheduleMinimapUpdate(true);
+    }
+    function insertSiblings(chart, node, data, position) {
+        const record = getState(node, 'sourceData');
+        const location = findDataLocation(chart.datasource, record);
+        if (!location?.list || chart.nodeIndex.get(record) !== node || !chart.chart.contains(node)) {
+            throw new RangeError('Positioned insertion requires a sibling list in this chart');
+        }
+        if (!data.length)
+            return;
+        const grouped = !!location.outerList;
+        if (!grouped && data.some(Array.isArray))
+            throw new TypeError('Expected an array of sibling nodes');
+        const entries = grouped ? data.map(item => Array.isArray(item) ? item : [item]) : data;
+        const list = location.outerList || location.list;
+        const groupAnchor = grouped ? location.list[position === 'before' ? 0 : location.list.length - 1] : record;
+        const anchorNode = chart.nodeIndex.get(groupAnchor);
+        const anchor = anchorNode?.parentElement?.matches('.node') ? anchorNode : anchorNode?.parentElement;
+        if (!anchor?.parentElement)
+            throw new RangeError('Sibling anchor is no longer rendered');
+        // Render only the new branches, using the existing builder for vertical, compact and family layouts.
+        const staging = node.ownerDocument.createElement('li');
+        const stageNode = staging.appendChild(node.ownerDocument.createElement('div'));
+        const parent = location.parent;
+        const parentNode = parent ? chart.nodeIndex.get(parent) : null;
+        prepareNodeData(entries);
+        if (parent) {
+            const parentId = parent[chart.options.nodeId];
+            if (parentId !== undefined)
+                entries.flat().forEach(child => { child.parentId = parentId; });
+            chart.buildInferiorNodes(staging, stageNode, { ...parent, children: entries }, record.level - 1);
+        }
+        else {
+            chart.buildHierarchy(staging, entries);
+        }
+        const container = parent ? staging.querySelector(':scope > .nodes') || stageNode : staging;
+        if (!parent)
+            stageNode.remove();
+        const fragment = node.ownerDocument.createDocumentFragment();
+        fragment.append(...Array.from(container.children));
+        anchor.parentElement.insertBefore(fragment, position === 'before' ? anchor : anchor.nextSibling);
+        list.splice((grouped ? location.outerIndex : location.index) + Number(position === 'after'), 0, ...entries);
+        for (const child of entries.flat()) {
+            chart.nodeIndex.get(child)?.classList.toggle('slide-up', node.classList.contains('slide-up'));
+        }
+        if (parentNode?.classList.contains('compact')) {
+            parentNode.style.gridTemplateColumns = `repeat(${Math.floor(Math.sqrt(list.length + 1))}, auto)`;
+            const layer = getChildNodesContainer(parentNode);
+            if (layer && isStyledElement(layer))
+                layer.style.setProperty('--compact-columns', String(Math.ceil(Math.sqrt(list.length))));
+        }
+        chart.handleCompactNodes();
+        chart.refreshNodeControls(parentNode);
+        chart.scheduleMinimapUpdate(true);
+    }
     function forEachValue(collection, callback) {
         for (let index = 0; index < collection.length; index += 1) {
             if (callback.call(collection[index], index, collection[index]) === false) {
@@ -385,6 +539,16 @@ function createOrgChart(window, document) {
         const template = getDocument().createElement('template');
         template.innerHTML = html.trim();
         return Array.from(template.content.childNodes);
+    }
+    function renderFieldText(field, value) {
+        let text = fieldTexts.get(field);
+        if (!text || !field.contains(text)) {
+            // An inline editor may have replaced the original text node. Leave icons and other elements alone.
+            text = Array.from(field.childNodes).find((part) => part.nodeType === 3)
+                || field.appendChild(field.ownerDocument.createTextNode(''));
+            fieldTexts.set(field, text);
+        }
+        text.data = String(value ?? '');
     }
     function toDataKey(key) {
         return String(key).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
@@ -908,6 +1072,7 @@ function createOrgChart(window, document) {
             'exportFileextension': 'png',
             'exportScale': 2,
             'draggable': false,
+            'sortableSiblings': false,
             'direction': 't2b',
             'pan': false,
             'minimap': false,
@@ -953,7 +1118,7 @@ function createOrgChart(window, document) {
             this.touchMoved = false;
             this.touchTargetNode = null;
             this.bindNodeEvents(chartElement);
-            if (this.options.draggable) {
+            if (this.options.draggable || this.options.sortableSiblings) {
                 this.bindDragDrop(chartElement);
             }
             chartElement.addEventListener('click', function (event) {
@@ -1877,6 +2042,64 @@ function createOrgChart(window, document) {
         return result;
     }
     const datasourceMethods = {
+        updateNode: function (id, patch) {
+            if (!isPlainObject(patch))
+                throw new TypeError('updateNode requires a patch object');
+            if ((typeof id !== 'string' || !id.length) && (typeof id !== 'number' || !Number.isFinite(id))) {
+                throw new TypeError('updateNode requires a nonempty string or finite numeric node ID');
+            }
+            const chart = this.chart;
+            if (!chart)
+                return null;
+            const opts = this.options;
+            const keys = Object.keys(patch);
+            for (const key of keys) {
+                if (key === opts.nodeId || reservedNodeFields.some(field => field === key)
+                    || ['__proto__', 'constructor', 'prototype'].includes(key)) {
+                    throw new TypeError(`updateNode cannot change "${key}"`);
+                }
+            }
+            const domId = String(id);
+            const ownsNode = (el) => !!el && el.id === domId
+                && chart.contains(el) && this.nodeIndex.get(getState(el, 'sourceData')) === el;
+            const candidate = chart.ownerDocument.getElementById(domId);
+            // The document lookup can hit another chart with the same ID, or miss a detached chart.
+            const node = ownsNode(candidate) ? candidate : findAll(chart, '.node[id]').find(ownsNode);
+            if (!node)
+                return null;
+            if (!keys.length)
+                return node;
+            const data = getState(node, 'sourceData');
+            const updates = { ...patch };
+            if (opts.nodeTemplate) {
+                // Only replace the roots supplied by the template, never controls or nested compact nodes.
+                const parts = templateParts.get(node) || [];
+                const fragment = node.ownerDocument.createElement('template');
+                fragment.innerHTML = opts.nodeTemplate({ ...data, ...updates });
+                const nextParts = Array.from(fragment.content.childNodes);
+                node.insertBefore(fragment.content, parts.find(part => part.parentNode === node) || node.firstChild);
+                parts.forEach(part => { if (part.parentNode === node)
+                    part.remove(); });
+                templateParts.set(node, nextParts);
+            }
+            else {
+                if (keys.includes(opts.nodeTitle)) {
+                    const title = node.querySelector(':scope > .title');
+                    if (title)
+                        renderFieldText(title, updates[opts.nodeTitle]);
+                }
+                if (opts.nodeContent !== undefined && keys.includes(opts.nodeContent)) {
+                    const content = node.querySelector(':scope > .content');
+                    if (content)
+                        renderFieldText(content, updates[opts.nodeContent]);
+                }
+            }
+            Object.assign(data, updates);
+            Object.assign(getState(node, 'nodeData'), updates);
+            node.dispatchEvent(createTriggeredEvent('update.orgchart', { node, data }));
+            this.scheduleMinimapUpdate(true);
+            return node;
+        },
         buildJsonDS: function (liEl) {
             const orgChart = this;
             const liElement = getElement(liEl);
@@ -2779,7 +3002,7 @@ function createOrgChart(window, document) {
                         control.setAttribute('role', 'button');
                         control.setAttribute('aria-label', label);
                         control.title = label;
-                        nodeElement.appendChild(control);
+                        nodeElement.insertBefore(control, nodeElement.querySelector(':scope > .node'));
                     }
                 });
             }
@@ -2859,11 +3082,13 @@ function createOrgChart(window, document) {
             if (opts.toggleSiblingsResp && (typeof opts.ajaxURL === 'undefined' || (siblingsContainerElement && getState(siblingsContainerElement, 'siblingsLoaded')))) {
                 previousSiblingElement = hierarchyElement ? hierarchyElement.previousElementSibling : null;
                 if (previousSiblingElement && leftEdgeElement) {
+                    leftEdgeElement.setAttribute('aria-expanded', String(!previousSiblingElement.classList.contains('hidden')));
                     leftEdgeElement.classList.toggle(opts.icons.collapseToLeft, previousSiblingElement.classList.contains('hidden'));
                     leftEdgeElement.classList.toggle(opts.icons.expandToRight, !previousSiblingElement.classList.contains('hidden'));
                 }
                 nextSiblingElement = hierarchyElement ? hierarchyElement.nextElementSibling : null;
                 if (nextSiblingElement && rightEdgeElement) {
+                    rightEdgeElement.setAttribute('aria-expanded', String(!nextSiblingElement.classList.contains('hidden')));
                     rightEdgeElement.classList.toggle(opts.icons.expandToRight, nextSiblingElement.classList.contains('hidden'));
                     rightEdgeElement.classList.toggle(opts.icons.collapseToLeft, !nextSiblingElement.classList.contains('hidden'));
                 }
@@ -2871,10 +3096,12 @@ function createOrgChart(window, document) {
             else {
                 const sibsVisible = this.getNodeState(nodeElement, 'siblings').visible;
                 if (leftEdgeElement) {
+                    leftEdgeElement.setAttribute('aria-expanded', String(sibsVisible));
                     leftEdgeElement.classList.toggle(opts.icons.expandToRight, sibsVisible);
                     leftEdgeElement.classList.toggle(opts.icons.collapseToLeft, !sibsVisible);
                 }
                 if (rightEdgeElement) {
+                    rightEdgeElement.setAttribute('aria-expanded', String(sibsVisible));
                     rightEdgeElement.classList.toggle(opts.icons.collapseToLeft, sibsVisible);
                     rightEdgeElement.classList.toggle(opts.icons.expandToRight, !sibsVisible);
                 }
@@ -2886,6 +3113,8 @@ function createOrgChart(window, document) {
         },
         bindNodeEvents: function (chartElement) {
             const controlSelector = '.edge, .toggleBtn, .backToCompactSymbol, .backToLooseSymbol';
+            const hoveredNodes = new WeakSet();
+            let keyboardNode = null;
             const route = function (event) {
                 const target = event.target;
                 if (!isElementNode(target))
@@ -2906,15 +3135,44 @@ function createOrgChart(window, document) {
                         && node.contains(event.relatedTarget)) {
                         return;
                     }
+                    if (event.type === 'mouseenter') {
+                        hoveredNodes.add(node);
+                    }
+                    else {
+                        hoveredNodes.delete(node);
+                        if (keyboardNode === node)
+                            return;
+                    }
                     this.nodeEnterLeaveHandler(routed);
                 }
+                else if (event.type === 'focusin') {
+                    keyboardNode = node;
+                    this.nodeEnterLeaveHandler(routed);
+                }
+                else if (event.type === 'focusout') {
+                    if (isElementNode(event.relatedTarget) && event.relatedTarget.closest('.node') === node)
+                        return;
+                    if (keyboardNode === node)
+                        keyboardNode = null;
+                    if (!hoveredNodes.has(node))
+                        this.nodeEnterLeaveHandler(routed);
+                }
                 else if (event.type === 'keydown') {
+                    if (keyboardNode !== node && ['Tab', 'Enter', ' '].includes(event.key || '')) {
+                        keyboardNode = node;
+                        this.nodeEnterLeaveHandler(routed);
+                    }
                     if (control && control.parentElement === node && (event.key === 'Enter' || event.key === ' ')) {
                         event.preventDefault();
                         control.click();
+                        if (control.matches('.backToCompactSymbol.hidden, .backToLooseSymbol.hidden')) {
+                            node.querySelector(':scope > .backToCompactSymbol:not(.hidden), :scope > .backToLooseSymbol:not(.hidden)')?.focus();
+                        }
                     }
                 }
                 else {
+                    if (event.detail && keyboardNode === node)
+                        keyboardNode = null;
                     this.nodeClickHandler(routed);
                     if (!control || control.parentElement !== node) {
                         return;
@@ -2927,7 +3185,7 @@ function createOrgChart(window, document) {
                     handler.call(this, routed);
                 }
             }.bind(this);
-            ['mouseenter', 'mouseleave', 'click', 'keydown', 'transitionend', 'transitioncancel'].forEach(function (type) {
+            ['mouseenter', 'mouseleave', 'focusin', 'focusout', 'click', 'keydown', 'transitionend', 'transitioncancel'].forEach(function (type) {
                 chartElement.addEventListener(type, route, true);
             });
         },
@@ -2941,7 +3199,7 @@ function createOrgChart(window, document) {
             if (!nodeElement || getState(nodeElement, 'updatingControls')) {
                 return;
             }
-            if (eventType === 'mouseleave') {
+            if (eventType === 'mouseleave' || eventType === 'focusout') {
                 nodeElement.classList.remove('controls-active');
                 this.removeNodeControls(nodeElement);
                 return;
@@ -2953,16 +3211,19 @@ function createOrgChart(window, document) {
             const bottomEdge = nodeElement.querySelector(':scope > .bottomEdge');
             if (toggle) {
                 const expanded = this.getNodeState(nodeElement, 'children').visible;
+                toggle.setAttribute('aria-expanded', String(expanded));
                 toggle.classList.toggle(this.options.icons.collapsed, !expanded);
                 toggle.classList.toggle(this.options.icons.expanded, expanded);
             }
             if (topEdge) {
                 const expanded = this.getNodeState(nodeElement, 'parent').visible;
+                topEdge.setAttribute('aria-expanded', String(expanded));
                 topEdge.classList.toggle(this.options.icons.expandToUp, !expanded);
                 topEdge.classList.toggle(this.options.icons.collapseToDown, expanded);
             }
             if (bottomEdge) {
                 const expanded = this.getNodeState(getChildControlNode(nodeElement), 'children').visible;
+                bottomEdge.setAttribute('aria-expanded', String(expanded));
                 bottomEdge.classList.toggle(this.options.icons.collapseToDown, !expanded);
                 bottomEdge.classList.toggle(this.options.icons.expandToUp, expanded);
             }
@@ -3485,7 +3746,8 @@ function createOrgChart(window, document) {
             setState(chartElement, 'dragged', draggedNodeEl);
             findAll(chartElement, '.node').forEach(function (node) {
                 node.classList.remove('allowedDrop');
-                if (!excludedNodeEls.has(node)) {
+                if (!excludedNodeEls.has(node) && (!opts.sortableSiblings || opts.draggable
+                    || (draggedRoot && sortablePair(draggedRoot, node)))) {
                     if (opts.dropCriteria) {
                         if (draggedNodeEl && opts.dropCriteria(draggedNodeEl, draggedParentNodeEl, node)) {
                             node.classList.add('allowedDrop');
@@ -3521,7 +3783,11 @@ function createOrgChart(window, document) {
         dragoverHandler: function (event) {
             const nativeEvent = nativeOf(event);
             const dropZoneEl = event.dropZone || getElement(nativeEvent.currentTarget);
-            if (!dropZoneEl || !dropZoneEl.classList || !dropZoneEl.classList.contains('allowedDrop')) {
+            const sorting = this.options.sortableSiblings && getState(this.chart, 'dragged')?.matches('.node');
+            const intent = sorting && dropZoneEl ? dropIntent(this, dropZoneEl, nativeEvent) : null;
+            if (sorting)
+                markDrop(this, dropZoneEl, intent?.marker);
+            if (!dropZoneEl?.classList.contains('allowedDrop') || (sorting && !intent)) {
                 if (nativeEvent.dataTransfer)
                     nativeEvent.dataTransfer.dropEffect = 'none';
             }
@@ -3538,6 +3804,10 @@ function createOrgChart(window, document) {
             const chartElement = this.chart;
             if (!chartElement) {
                 return;
+            }
+            if (this.options.sortableSiblings) {
+                markDrop(this);
+                setState(chartElement, 'dragged', null);
             }
             findAll(chartElement, '.allowedDrop').forEach(function (node) {
                 node.classList.remove('allowedDrop');
@@ -3571,18 +3841,29 @@ function createOrgChart(window, document) {
                 return;
             }
             draggedParentNodeEl = this.getParent(draggedEl);
+            const intent = this.options.sortableSiblings ? dropIntent(this, dropZoneEl, nativeEvent) : null;
+            if (this.options.sortableSiblings && !intent)
+                return;
+            const position = intent?.position;
             const dropEvent = createEventLike('nodedrop.orgchart');
             if (chartElement) {
                 const triggeredDropEvent = createTriggeredEvent(dropEvent, {
                     'draggedNode': draggedEl,
                     'dragZone': draggedParentNodeEl,
-                    'dropZone': dropZoneEl
+                    'dropZone': dropZoneEl,
+                    ...(position ? { position } : {})
                 });
                 triggeredDropEvent.delegateTarget = chartElement;
                 chartElement.dispatchEvent(triggeredDropEvent);
                 dropEvent.defaultPrevented = triggeredDropEvent.defaultPrevented;
             }
             if (dropEvent.isDefaultPrevented()) {
+                return;
+            }
+            if (this.options.sortableSiblings)
+                this.dragendHandler();
+            if (position) {
+                moveSibling(this, draggedEl, dropZoneEl, position);
                 return;
             }
             const sourceData = getState(draggedEl, 'sourceData');
@@ -3710,6 +3991,14 @@ function createOrgChart(window, document) {
             candidateDropNodeEl = touchedElement && typeof touchedElement.closest === 'function'
                 ? touchedElement.closest('div.node')
                 : null;
+            if (this.options.sortableSiblings) {
+                const point = nativeEvent.touches[0];
+                candidateDropNodeEl = touchedElement && gapTarget(this, touchedElement, point) || candidateDropNodeEl;
+                const intent = candidateDropNodeEl && dropIntent(this, candidateDropNodeEl, point);
+                markDrop(this, candidateDropNodeEl, intent?.marker);
+                if (!intent)
+                    candidateDropNodeEl = null;
+            }
             if (candidateDropNodeEl && candidateDropNodeEl.classList && candidateDropNodeEl.classList.contains('allowedDrop')) {
                 this.touchTargetNode = candidateDropNodeEl;
             }
@@ -3730,7 +4019,8 @@ function createOrgChart(window, document) {
             if (this.touchMoved) {
                 // we've had movement, so this was a 'drag' touch
                 if (this.touchTargetNode) {
-                    const syntheticDropEvent = { dropZone: this.touchTargetNode };
+                    const point = this.options.sortableSiblings && nativeEvent.changedTouches?.[0];
+                    const syntheticDropEvent = { dropZone: this.touchTargetNode, ...(point ? { clientX: point.clientX, clientY: point.clientY } : {}) };
                     this.dropHandler(syntheticDropEvent);
                     this.touchTargetNode = null;
                 }
@@ -3890,8 +4180,15 @@ function createOrgChart(window, document) {
             setState(nodeElement, 'dragDropBound', true);
             const bind = (eventType, handler) => {
                 nodeElement.addEventListener(eventType, event => {
-                    const node = isElementNode(event.target) ? event.target.closest('.node') : null;
-                    if (node && (nodeElement === this.chart || node === nodeElement)) {
+                    let node = isElementNode(event.target) ? event.target.closest('.node') : null;
+                    if (this.options.sortableSiblings && (eventType === 'dragover' || eventType === 'drop')
+                        && isElementNode(event.target) && 'clientX' in event && 'clientY' in event) {
+                        node = gapTarget(this, event.target, event) || node;
+                        if (!node)
+                            markDrop(this);
+                    }
+                    if (node && (!this.options.sortableSiblings || node.closest('.orgchart') === this.chart)
+                        && (nodeElement === this.chart || node === nodeElement)) {
                         handler.call(this, { draggedNode: node, dropZone: node, originalEvent: event });
                     }
                 }, { passive: false });
@@ -3899,6 +4196,13 @@ function createOrgChart(window, document) {
             bind('dragstart', this.dragstartHandler);
             bind('dragover', this.dragoverHandler);
             bind('dragend', this.dragendHandler);
+            if (this.options.sortableSiblings) {
+                nodeElement.addEventListener('dragleave', event => {
+                    const marked = getState(nodeElement, 'dropMarker');
+                    if (marked && (!isElementNode(event.relatedTarget) || !marked.contains(event.relatedTarget)))
+                        markDrop(this);
+                });
+            }
             bind('drop', this.dropHandler);
             bind('touchstart', this.touchstartHandler);
             bind('touchmove', this.touchmoveHandler);
@@ -3952,7 +4256,7 @@ function createOrgChart(window, document) {
             }
             // construct the content of node
             const nodeElement = getDocument().createElement('div');
-            if (opts.draggable) {
+            if (opts.draggable || opts.sortableSiblings) {
                 nodeElement.setAttribute('draggable', 'true');
             }
             if (hasNodeId) {
@@ -3964,16 +4268,18 @@ function createOrgChart(window, document) {
             nodeElement.className = nodeClassName;
             nodeElement.tabIndex = 0;
             nodeElement.insertAdjacentHTML('beforeend', nodeMarkupParts.join(''));
+            if (opts.nodeTemplate)
+                templateParts.set(nodeElement, Array.from(nodeElement.childNodes));
             if (!opts.nodeTemplate) {
                 const title = nodeElement.querySelector(':scope > .title');
                 if (!title)
                     throw new Error('Default node template is missing its title');
-                title.appendChild(getDocument().createTextNode(String(data[opts.nodeTitle] ?? '')));
+                renderFieldText(title, data[opts.nodeTitle]);
                 if (typeof opts.nodeContent !== 'undefined') {
                     const content = nodeElement.querySelector(':scope > .content');
                     if (!content)
                         throw new Error('Default node template is missing its content');
-                    content.textContent = String(data[opts.nodeContent] ?? '');
+                    renderFieldText(content, data[opts.nodeContent]);
                 }
             }
             //
@@ -4395,9 +4701,16 @@ function createOrgChart(window, document) {
             }
         },
         //
-        addSiblings: function (nodeEl, data) {
+        addSiblings: function (nodeEl, data, position) {
             const nodeElement = getElement(nodeEl);
             let nodesContainerElement;
+            if (position !== undefined) {
+                if ((position !== 'before' && position !== 'after') || !Array.isArray(data) || !nodeElement) {
+                    throw new TypeError('Expected addSiblings(anchor, nodes, "before" or "after")');
+                }
+                insertSiblings(this, nodeElement, cloneDatasource(data), position);
+                return;
+            }
             if (!nodeElement) {
                 return;
             }
@@ -4552,17 +4865,29 @@ function createOrgChart(window, document) {
         },
         //
     };
+    function getPngDataURL(canvas) {
+        const url = canvas.toDataURL('image/png');
+        const prefix = 'data:image/png;base64,';
+        if (!url.startsWith(prefix) || url.length === prefix.length) {
+            throw new Error('Chart export failed: the browser could not encode the canvas as a PNG');
+        }
+        return url;
+    }
     const exportMethods = {
         exportPDF: function (canvas, exportFilename, exportScale = 1) {
             let doc;
             const scale = exportScale > 0 ? exportScale : 1;
-            const docWidth = Math.floor(canvas.width / scale);
-            const docHeight = Math.floor(canvas.height / scale);
+            // jsPDF clamps each page edge independently at 14,400 pt (10,800 of its default px units).
+            // Fit both the page and its image uniformly so the far edge isn't silently cropped.
+            const pageScale = Math.min(1 / scale, 10800 / Math.max(canvas.width, canvas.height));
+            const docWidth = canvas.width * pageScale;
+            const docHeight = canvas.height * pageScale;
             const host = getWindow();
             const PDF = host.jsPDF || host.jspdf?.jsPDF;
             if (typeof PDF !== 'function') {
                 throw new Error('PDF export requires jsPDF');
             }
+            const png = getPngDataURL(canvas);
             if (docWidth > docHeight) {
                 doc = new PDF({
                     orientation: 'landscape',
@@ -4577,7 +4902,7 @@ function createOrgChart(window, document) {
                     format: [docHeight, docWidth]
                 });
             }
-            doc.addImage(canvas.toDataURL(), 'png', 0, 0, docWidth, docHeight);
+            doc.addImage(png, 'png', 0, 0, docWidth, docHeight);
             doc.save(exportFilename + '.pdf');
         },
         //
@@ -4590,9 +4915,13 @@ function createOrgChart(window, document) {
                 return;
             }
             if (typeof navigatorObject.msSaveBlob === 'function' && typeof canvas.msToBlob === 'function') {
-                navigatorObject.msSaveBlob(canvas.msToBlob(), exportFilename + '.png');
+                const blob = canvas.msToBlob();
+                if (!blob || blob.size === 0)
+                    throw new Error('Chart export failed: the browser returned an empty PNG');
+                navigatorObject.msSaveBlob(blob, exportFilename + '.png');
             }
             else {
+                const url = getPngDataURL(canvas);
                 downloadButtonClassName = 'download-btn' + (this.options.chartClass !== '' ? ' ' + this.options.chartClass : '');
                 const chartClassNames = this.options.chartClass.split(/\s+/).filter(Boolean);
                 downloadAnchorElement = findAll(chartContainerElement, 'a.download-btn').find(function (anchorElement) {
@@ -4607,7 +4936,7 @@ function createOrgChart(window, document) {
                 }
                 this.downloadAnchorElement = downloadAnchorElement;
                 downloadAnchorElement.setAttribute('download', exportFilename + '.png');
-                downloadAnchorElement.setAttribute('href', canvas.toDataURL());
+                downloadAnchorElement.setAttribute('href', url);
                 downloadAnchorElement.click();
             }
         },
@@ -4617,8 +4946,6 @@ function createOrgChart(window, document) {
             const chartContainerElement = this.chartContainer;
             let maskElement;
             let sourceChartElement;
-            let isHorizontalDirection;
-            let exportScale;
             exportFilename = (typeof exportFilename !== 'undefined') ? exportFilename : this.options.exportFilename;
             const extension = exportFileextension ?? this.options.exportFileextension;
             if ((this.exportState && this.exportState.active) || (chartContainerElement
@@ -4648,8 +4975,12 @@ function createOrgChart(window, document) {
             const originalExportToken = sourceChartElement.getAttribute('data-orgchart-export');
             sourceChartElement.setAttribute('data-orgchart-export', exportToken);
             chartContainerElement.classList.add('canvasContainer');
-            isHorizontalDirection = orgChart.options.direction === 'l2r' || orgChart.options.direction === 'r2l';
-            exportScale = orgChart.options.exportScale > 0 ? orgChart.options.exportScale : 1;
+            const horizontal = orgChart.options.direction === 'l2r' || orgChart.options.direction === 'r2l';
+            const width = horizontal ? sourceChartElement.clientHeight : sourceChartElement.clientWidth;
+            const height = horizontal ? sourceChartElement.clientWidth : sourceChartElement.clientHeight;
+            const requestedScale = orgChart.options.exportScale;
+            // Limit each edge and the total backing store *before* html2canvas allocates it.
+            const exportScale = Math.min(Number.isFinite(requestedScale) && requestedScale > 0 ? requestedScale : 1, 16384 / Math.max(width, height), Math.sqrt(16777216 / (width * height)));
             const renderer = getWindow().html2canvas || (typeof html2canvas === 'function' ? html2canvas : null);
             const result = Promise.resolve().then(function () {
                 if (!exportState.active) {
@@ -4659,8 +4990,8 @@ function createOrgChart(window, document) {
                     throw new Error('Chart export requires html2canvas');
                 }
                 return renderer(sourceChartElement, {
-                    'width': isHorizontalDirection ? sourceChartElement.clientHeight : sourceChartElement.clientWidth,
-                    'height': isHorizontalDirection ? sourceChartElement.clientWidth : sourceChartElement.clientHeight,
+                    'width': width,
+                    'height': height,
                     'scale': exportScale,
                     'useCORS': true,
                     'onclone': function (cloneDoc) {

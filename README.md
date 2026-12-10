@@ -79,6 +79,7 @@ FYI, [How to use jQuery Orchart in React](https://stackblitz.com/edit/vitejs-vit
 - [using ul datasource](https://dabeng.github.io/OrgChart/ul-datasource.html)(this feature comes from [Tobyee's good idea :blush:](https://github.com/dabeng/OrgChart/issues/1))
 
 - [using local datasource](https://dabeng.github.io/OrgChart/local-datasource.html)
+- [Expand and collapse branches using only the keyboard](https://dabeng.github.io/OrgChart/keyboard-navigation.html)
 
 - [using flat rows with parent_id](https://dabeng.github.io/OrgChart/flat-datasource.html)
 
@@ -131,6 +132,8 @@ Here, we fall back on [OpenLayers](https://github.com/openlayers/ol3). It's the 
 - [I wanna edit orgchart](https://dabeng.github.io/OrgChart/edit-chart.html)
 
 With the help of exposed core methods(addParent(), addSiblings(), addChildren(), removeNodes()) of orgchart plugin, we can finish this task easily.
+
+- [Edit a node's name and job title, then download the updated JSON](https://dabeng.github.io/OrgChart/update-node.html)
 
 - [I wanna drag & drop the nodes of orgchart](https://dabeng.github.io/OrgChart/drag-drop.html)
 
@@ -264,9 +267,9 @@ Enable the `minimap` option to display an overview navigator. Drag its viewport 
 
 ### expand/collapse regression tests
 
-Run `npm run e2e-tests:collapse` to run the unit/integration gates, synchronize demo assets, and verify all 46 chart demos at 1200px and 390px. Chrome must be installed; set `CYPRESS_BROWSER` to select another installed Cypress browser. No separate server is needed. The 95 cases also run through `npm test` and `npm run e2e-tests`. Browser startup errors and failed assertions fail the command.
+Run `npm run e2e-tests:collapse` to run the unit/integration gates, synchronize demo assets, and verify all chart demos at 1200px and 390px. Chrome must be installed; set `CYPRESS_BROWSER` to select another installed Cypress browser. No separate server is needed. These cases also run through `npm test` and `npm run e2e-tests`. Browser startup errors and failed assertions fail the command.
 
-The matrix discovers HTML pages from the demo directory and checks them against the index links, so new demos cannot silently escape coverage. It selects available parent, child, left/right sibling, vertical and compact controls for each layout and initial expansion state. Two toggle cycles cover pointer, Enter and Space activation, rapid repeat clicks, leave/re-enter during animation, final visibility, hidden descendants, arrow classes and hover-only controls. Real CSS transitions are sampled at 25% and 75% to verify intermediate opacity, movement and direction, then completed to check cleanup. Existing family-tree and depth-limit suites additionally check connector geometry and nested branch recovery.
+The matrix discovers HTML pages from the demo directory and checks them against the index links, so new demos cannot silently escape coverage. It selects available parent, child, left/right sibling, vertical and compact controls for each layout and initial expansion state. Two toggle cycles cover pointer, Enter and Space activation, rapid repeat clicks, leave/re-enter during animation, final visibility, hidden descendants, arrow classes and control visibility. Real CSS transitions are sampled at 25% and 75% to verify intermediate opacity, movement and direction, then completed to check cleanup. Existing family-tree and depth-limit suites additionally check connector geometry and nested branch recovery.
 
 External avatars use repository images, the obsolete Promise polyfill is omitted in modern test browsers, and the map provider API is replaced with a test double. OrgChart rendering and interaction code is not mocked; these checks do not verify third-party map tiles or map animations. Failure screenshots are saved under `test/cypress/screenshots/demo-collapse.cy.js`.
 
@@ -329,7 +332,7 @@ Each nonempty array must have exactly one root, identified by `parent_id: null` 
 
 OrgChart copies each row and derives `children` from `parent_id`, retaining other fields for `nodeTitle`, `nodeContent` and `createNode`. The original rows are not modified. Internally the datasource becomes a nested tree; editing, option changes and `getHierarchy()` use that tree, not a synchronized flat-table export. Existing two-dimensional family-tree arrays remain supported. See the [complete demo](demo/flat-datasource.html).
 
-Node relations are derived from the current loaded structure. Expand/collapse and compact-layout controls appear on mouse hover and are removed as soon as the mouse leaves, even if the node or a control retains focus. Selected-node highlighting is preserved; focus or clicks alone do not show controls. Touch selection remains supported. A control involved in loading stays hidden until loading finishes. Hovered controls can be focused and activated with Enter or Space.
+**Keyboard navigation:** Press **Tab** to focus a node and reveal its available controls. Tab to a control, then press **Enter** or **Space** to expand or collapse that branch. **Shift+Tab** moves back. The focus ring shows where you are, and moving the mouse away does not remove a keyboard-focused control. Mouse hover and touch selection still work. [Try the keyboard-only demo](https://dabeng.github.io/OrgChart/keyboard-navigation.html).
 
 The `createNode` callback runs without prebuilt interaction controls; customize icons through `icons` rather than querying initial arrow elements. For on-demand loading, create application-owned request buttons through `createNode` and handle requests with event delegation. Keep their behavior selectors separate from built-in controls, then insert loaded nodes with `addAncestors()`, `addChildren()`, or `addDescendants()`. `getNodeState()` describes loaded relations, not data that may exist on a server. The former relationship field and relation-preprocessing method are no longer supported.
 
@@ -511,7 +514,7 @@ The `createNode` callback runs without prebuilt interaction controls; customize 
       <td>number</td>
       <td>no</td>
       <td>2</td>
-      <td>Canvas resolution multiplier for PNG and PDF exports; PDF pages retain the chart's logical dimensions. Nonpositive values fall back to 1.</td>
+      <td>Requested canvas resolution multiplier for PNG and PDF. Nonpositive or nonfinite values fall back to 1. Large charts may use a lower multiplier.</td>
     </tr>
     <tr>
       <td>chartClass</td>
@@ -519,6 +522,10 @@ The `createNode` callback runs without prebuilt interaction controls; customize 
       <td>no</td>
       <td>""</td>
       <td>when you wanna instantiate multiple orgcharts on one page, you should add diffent classname to them in order to distinguish them.</td>
+    </tr>
+    <tr>
+      <td>sortableSiblings</td><td>boolean</td><td>no</td><td>false</td>
+      <td>Drag to reorder siblings without changing parents or separating spouses. <code>dropCriteria</code> still applies, and both hierarchy and flat exports follow the new order. <a href="demo/sort-siblings.html">Sort siblings demo</a>.</td>
     </tr>
     <tr>
       <td>draggable</td>
@@ -580,7 +587,7 @@ Create an instance with `new OrgChart(options)`. Its `chartContainer` and `chart
 const oc = new OrgChart({ chartContainer: '#chartContainerId', data: datasource });
 ```
 
-The public API is: `init`, `destroy`, `setOptions`, `attachMinimap`, `detachMinimap`, `updateMinimap`, `addAncestors`, `addDescendants`, `addParent`, `addSiblings`, `addChildren`, `removeNodes`, `getHierarchy`, `getFlatDatasource`, `getNodeState`, `getParent`, `getChildren`, `getSiblings`, `getRelatedNodes`, `hideParent`, `showParent`, `hideChildren`, `showChildren`, `hideSiblings`, `showSiblings`, `setChartScale`, `export`, `exportPNG`, and `exportPDF`. Arguments that refer to nodes or charts are native `HTMLElement` instances.
+The public API is: `init`, `destroy`, `setOptions`, `attachMinimap`, `detachMinimap`, `updateMinimap`, `addAncestors`, `addDescendants`, `addParent`, `addSiblings`, `addChildren`, `removeNodes`, `updateNode`, `getHierarchy`, `getFlatDatasource`, `getNodeState`, `getParent`, `getChildren`, `getSiblings`, `getRelatedNodes`, `hideParent`, `showParent`, `hideChildren`, `showChildren`, `hideSiblings`, `showSiblings`, `setChartScale`, `export`, `exportPNG`, and `exportPDF`. Node and chart arguments are native `HTMLElement` instances, except that `updateNode` looks up its target by ID.
 
 #### Data and lifecycle contracts
 Initialization and editing copy node records and child arrays before adding internal layout metadata. Original datasource records are not modified; `createNode` receives the instance-owned record. Obtain current edits through `getHierarchy(true)` or `getFlatDatasource()`, rather than inspecting the original input. Default title/content fields render as text; HTML belongs in an explicitly trusted or sanitized `nodeTemplate`.
@@ -620,8 +627,11 @@ The standalone script groups implementation methods by lifecycle, minimap, viewp
 | `oc.addAncestors(data, parentId)` | Ancestor data and the id of the ancestor node that receives the existing root. | Inserts ancestor hierarchy; no return value. |
 | `oc.addDescendants(data, parent)` | Array of descendant data and a rendered parent `.node`. | Appends descendant hierarchy; no return value. |
 | `oc.addParent(currentRoot, data)` | Rendered root `.node` and its new parent data. | Wraps the current root with a parent; no return value. |
-| `oc.addSiblings(node, data)`<br>`oc.addChildren(node, data)` | Rendered `.node` and an array of sibling or child data. | Adds rendered nodes; no return value. |
+| `oc.setOptions('sortableSiblings', enabled)` | Boolean, default `false`; independent of `draggable`. | Drag a subtree to an insertion line to reorder it under the same parent. With `draggable: true`, dropping on a highlighted center changes its parent instead. [Drag sorting demo](https://dabeng.github.io/OrgChart/sort-siblings.html) |
+| `oc.addSiblings(node, data, position?)` | Rendered anchor, sibling data, optional `'before'` or `'after'`. | Inserts the batch in input order without enabling drag sorting. Omit `position` for the original behavior. No return value. [Positioned insertion demo](https://dabeng.github.io/OrgChart/insert-siblings.html) |
+| `oc.addChildren(node, data)` | Rendered parent and an array of child data. | Adds child nodes; no return value. |
 | `oc.removeNodes(node)` | Rendered `.node` to remove. | Removes the node and its descendants; no return value. |
+| `oc.updateNode(id, patch)` | Node ID (string or number) and fields to change. | Updates content in place; returns the existing node, or `null` if not found. |
 | `oc.getHierarchy(includeNodeData)` | Optional boolean, default `false`. | Returns a hierarchy object for tree sources or grouped arrays for family sources; returns an error string when the chart or required node ids are unavailable. |
 | `oc.getFlatDatasource()` | None. | Returns node data as flat records with current parent_id references, null for roots, and generated family_id values for grouped family sources. Validation errors match getHierarchy(). |
 | `oc.getNodeState(node, relation)` | Rendered `.node`; `relation` is `parent`, `children`, or `siblings`. | Returns `{ exist, visible }`. |
@@ -736,8 +746,11 @@ Adds parent node(actullay it's always root node) for current orgchart.
   </tbody>
 </table>
 
-#### addSiblings(node, data)
-Adds sibling nodes for designated node.
+#### addSiblings(node, data, position?)
+
+`oc.addSiblings(anchor, [x, y], 'after')` inserts `anchor, x, y`; `'before'` inserts `x, y, anchor`. Omit the position to keep the original behavior. Explicit placement needs an existing sibling list (not a single root). In a family chart, insertion is relative to the whole family group.
+
+Both `getHierarchy(true)` and `getFlatDatasource()` reflect the new order. [Try inserting a batch before and after the same node](demo/insert-siblings.html).
 <table>
   <thead>
     <tr>
@@ -762,6 +775,10 @@ Adds sibling nodes for designated node.
       <td>yes</td>
       <td></td>
       <td>datasource for building sibling nodes</td>
+    </tr>
+    <tr>
+      <td>position</td><td><code>'before'</code> or <code>'after'</code></td><td>no</td><td>omitted</td>
+      <td>Insert immediately before or after the anchor in data order, regardless of chart orientation.</td>
     </tr>
   </tbody>
 </table>
@@ -818,6 +835,21 @@ Removes the designated node and its descedant nodes.
     </tr>
   </tbody>
 </table>
+
+#### updateNode(id, patch)
+
+Pass only the fields you want to change. The patch is shallow: omitted fields stay unchanged. Editing a node keeps it in place, leaves other branches alone, and preserves which branches are expanded.
+
+```js
+// With nodeContent: 'title', name and title are visible; note is data only.
+oc.updateNode('lead', { name: 'Taylor', title: 'Staff engineer', note: 'Mentor' });
+const json = JSON.stringify(oc.getHierarchy(true)); // Save the updated tree
+const rows = oc.getFlatDatasource();                // Or save flat records
+```
+
+Use the rendered node's ID (normally the configured `nodeId` value). The method returns the same node element, or `null` if the chart has no such node. An invalid ID or patch, or an attempt to change identity, structure or layout (such as `children`, `parent_id` or `collapsed`), throws `TypeError` without applying the patch.
+
+Default fields render as text. With `nodeTemplate`, only the edited node's template markup is regenerated. `createNode` is not called again; to refresh custom UI, listen for the bubbling `update.orgchart` event (`event.detail.node` and `event.detail.data`). For a `contenteditable` field, pass its value to `updateNode` when saving: the chart does not read arbitrary HTML back into the data. [Try the demo](demo/update-node.html).
 
 #### getHierarchy()
 This method is designed to get the hierarchy relationships of orgchart for further processing. For example, after editing the orgchart, you could send the returned value of this method to server-side and save the new state of orghcart.
@@ -1121,7 +1153,9 @@ This method helps you set the specified chart with new scale.
 </table>
 
 #### export(exportFilename, exportFileextension)
-This method allow you to export current orgchart as png or pdf file.
+Exports the current chart as one PNG or a single-page PDF. Before rendering, OrgChart reduces the scale if either canvas edge would exceed 16,384 pixels or the image would exceed 16,777,216 pixels. This keeps the whole chart in one image, at the cost of fine detail on very large charts. PDF pages keep the chart's logical size unless it exceeds jsPDF's page limit; then both the page and the image shrink proportionally.
+
+If the browser cannot encode the canvas, no download starts. The export promise rejects and the chart emits `export-error.orgchart` with `event.detail.error`. Try the wide and narrow examples in the [export demo](demo/export-chart.html).
 <table>
   <tr>
     <th>Name</th>
@@ -1172,7 +1206,7 @@ oc.chart.addEventListener('nodedrop.orgchart', function (event) {
   <tbody>
     <tr>
       <td>nodedrop.orgchart</td>
-      <td><code>event.detail</code>: draggedNode, dragZone, dropZone</td>
+      <td><code>event.detail</code>: draggedNode, dragZone, dropZone; <code>position</code> is <code>'before'</code> or <code>'after'</code> only when sorting siblings.</td>
       <td>Fires on the chart before a node is moved. Call <code>event.preventDefault()</code> to cancel the drop.</td>
     </tr>
     <tr>
