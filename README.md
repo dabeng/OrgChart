@@ -4,23 +4,37 @@
 
 [简体中文](./README.zh-cn.md) | [繁體中文](./README.zh-tw.md)
 
-OrgChart renders interactive organization charts from hierarchical data using the native DOM. No jQuery is required.
+OrgChart uses HTML cards in every chart. Traditional trees draw their connectors with CSS; multi-parent graphs add an inline SVG layer for reporting lines. Both use native browser APIs and require no jQuery. See [How charts are rendered](#how-charts-are-rendered).
 
 **Other versions:** [Vanilla JavaScript (ES6)](https://github.com/dabeng/orgchartjs) · [Web Components](https://github.com/dabeng/webcomponents-orgchart) · [Vue.js](https://github.com/dabeng/vue-orgchart) · [Angular](https://github.com/dabeng/angular-orgchart) · [React](https://github.com/dabeng/react-orgchart)
 
 ## Foreword
-First of all, thanks a lot for [wesnolte](https://github.com/wesnolte)'s great work:blush: -- [jOrgChart](https://github.com/wesnolte/jOrgChart). The thought that using nested tables to build out the tree-like organization chart is amazing. This idea is more simple and direct than its counterparts based on svg
-Unfortunately, it's long time not to see the update of jOrgChart. on the other hand, I got some interesting ideas to add, so I choose to create a new repo. 
+OrgChart was inspired by [wesnolte](https://github.com/wesnolte)'s [jOrgChart](https://github.com/wesnolte/jOrgChart), which used nested tables and cell borders to draw a tree. OrgChart kept that idea: for a tree, HTML nesting can express the hierarchy and CSS can draw the branches.
 - Since version 3.0, we use nested ul to construct tree-like chart instead of nested table.
 - Since version 4.0, users build up the ajax datasoure by themselves.
 - Since version 5.0, users are allowed to build up the family tree.
 - Since version 6.0, The orgchart component has been reverted to native implementation and no longer relies on jQuery.
 
+## How charts are rendered
+
+“Native DOM” does not mean “HTML and CSS only”: inline SVG elements are also part of the browser DOM. Multi-parent support changes **how reporting lines are drawn**, not how employee cards are rendered. The datasource selects the renderer; there is no SVG switch.
+
+| Datasource | Cards and connectors |
+| --- | --- |
+| Nested tree, flat `parent_id` rows, HTML `<ul>`, or grouped family data | The existing HTML tree renderer draws branches with CSS borders and pseudo-elements. It does not add an SVG layer for reporting lines. |
+| Graph object `{ nodes, edges }` | Each employee has one HTML card. A separate inline `<svg>` behind the cards contains one `<path>` per reporting relationship, including links between adjacent levels. |
+
+An HTML element can have only one DOM parent. Nesting a shared employee under two managers would duplicate the card; nesting it under only one would leave the other relationship unrepresented. The graph layout instead places the card below its deepest manager, computes horizontal and vertical routes, and uses SVG to draw them. SVG does not decide the layout or the reporting structure. See the [Managers at different levels demo (Data: nodes and reporting lines; SVG connectors)](demo/multi-parent.html).
+
+**Compatibility and customization.** Existing tree and family charts need no migration. In graph mode, `nodeTemplate` and `createNode` still customize HTML cards, but CSS targeting tree connector pseudo-elements does not style SVG paths. Use `--oc-line-color` on `.orgchart` to set the connector color in either renderer. Pan and zoom move the cards and lines together. Graph mode currently uses a top-down layout; tree-specific dragging and sibling sorting do not apply.
+
+**Dependencies and export.** The graph uses the browser's built-in SVG support, not an external drawing library or a canvas for live rendering. An inline SVG layer is **not** an SVG-file export: PNG/PDF capture the visible chart with `html2canvas` (PDF also needs `jsPDF`). Use `getGraph()` for the complete node and edge data, including collapsed relationships.
+
 ## Features
 - Supports both local data and remote data (JSON).
 - Smooth expand/collapse effects based on CSS3 transitions.
-- Align the chart in 4 orientations.
-- Allows user to change orgchart structure by drag/drop nodes.
+- Lay out tree charts in four orientations.
+- Change a tree's structure by dragging and dropping nodes.
 - Allows user to edit orgchart dynamically and save the final hierarchy as a JSON object.
 - Supports exporting chart as a picture or pdf document.
 - Supports pan and zoom.
@@ -76,12 +90,26 @@ FYI, [How to use jQuery Orchart in React](https://stackblitz.com/edit/vitejs-vit
 
 ![10000-nodes](http://dabeng.github.io/OrgChart/img/10000-nodes.png)
 
-- [using ul datasource](https://dabeng.github.io/OrgChart/ul-datasource.html)(this feature comes from [Tobyee's good idea :blush:](https://github.com/dabeng/OrgChart/issues/1))
+- [using ul datasource (nested HTML list)](https://dabeng.github.io/OrgChart/ul-datasource.html)(this feature comes from [Tobyee's good idea :blush:](https://github.com/dabeng/OrgChart/issues/1))
 
 - [using local datasource](https://dabeng.github.io/OrgChart/local-datasource.html)
 - [Expand and collapse branches using only the keyboard](https://dabeng.github.io/OrgChart/keyboard-navigation.html)
 
-- [using flat rows with parent_id](https://dabeng.github.io/OrgChart/flat-datasource.html)
+- [using flat rows with parent_id (flat parent_id rows)](https://dabeng.github.io/OrgChart/flat-datasource.html)
+- [Switch between regional and dual reporting (Data: flat roster; SVG connectors in dual view)](demo/global-reporting.html): switch the same roster from a regional tree to a graph with functional managers, without duplicating a lab team.
+- [Bicycle parts tree (SKU + quantity tree)](demo/bicycle-parts.html): multiply quantities down assembly branches and combine repeated part numbers into a picking list. Change the batch size without reopening collapsed branches.
+
+- [Managers at different levels (Data: nodes and reporting lines; SVG connectors)](demo/multi-parent.html)
+- [Matrix reporting: who manages which responsibility? (Data: functional and project reporting lines; SVG connectors)](demo/matrix-reporting.html)
+- [Layered layout: trace, pan and zoom shared reporting paths (Data: nodes and reporting lines; SVG connectors)](demo/layered-layout.html)
+
+**From business data to a graph.** These examples adapt their own sources to `{ nodes, edges }`; they are not new built-in input formats. Each rendered snapshot must still be acyclic.
+
+| Demo | What you can explore |
+| --- | --- |
+| [Trace direct and indirect ownership (Data: shareholdings table; SVG connectors)](demo/joint-ventures.html) | Trace an investor's economic interest in a joint venture. Multiply stakes along each ownership path, then add the contributions. |
+| [Replay a management handover (Data: assignments with start and end dates; SVG connectors)](demo/reorg-timeline.html) | Compare the day before a handover, the first day of joint management and the first day under the new manager alone. |
+| [Find service owners and backups (Data: service × team matrix; SVG connectors)](demo/service-coverage.html) | Turn each nonempty cell into an owner or backup assignment. Reverse the view or hide backups without editing the source table. |
 
 - [I wanna pan&zoom the orgchart](https://dabeng.github.io/OrgChart/pan-zoom.html)
 
@@ -141,7 +169,7 @@ Users are allowed to drag & drop the nodes of orgchart when option "draggable" i
 
 Furthermore, users can make use of option dropCriteria to inject their custom limitations on drag & drop. As shown below, we don't want an manager employee to be under a engineer under no circumstance.
 
-- [I want a method that can describe the hierarchy of orgchart](https://dabeng.github.io/OrgChart/get-hierarchy.html)
+- [I want a method that can describe the hierarchy of orgchart (nested HTML list)](https://dabeng.github.io/OrgChart/get-hierarchy.html)
 
 That's where getHierarchy() comes in.
 
@@ -199,7 +227,7 @@ Compact layouts support `draggable`, `visibleLevel`, direction, pan, zoom and mi
 
 Grouped family sources use the configured `nodeId` for every member and the same one-based depth as JSON and UL sources. Compact family children are arranged as household grids. Drag/drop and editing modify the selected member and its descendants, not its surrounding household; family mutations may rebuild rendered nodes. `getHierarchy()` preserves grouped family arrays, and related-node queries include all members with the same chart parent.
 
-- [ I want to visualize genealogy/pedigree/family tree information](https://dabeng.github.io/OrgChart/family-tree.html)
+- [ I want to visualize genealogy/pedigree/family tree information (grouped family arrays)](https://dabeng.github.io/OrgChart/family-tree.html)
 
 ![family-tree](http://dabeng.github.io/OrgChart/img/family-tree.png)
 
@@ -240,11 +268,11 @@ var datascource = [
 ];
 ```
 
-- [Build the same family tree from flat records](https://dabeng.github.io/OrgChart/family-tree-with-flat-datasource.html)
+- [Build the same family tree from flat records (parent_id + family_id)](https://dabeng.github.io/OrgChart/family-tree-with-flat-datasource.html)
 
 This demo adds `family_id` to each flat record to identify a spouse group, while `parent_id` points to the parent record that owns that group's descendants. Members of a group share the same `parent_id`; root groups use `null`. The page converts these rows into the existing grouped family-tree datasource before creating OrgChart. This conversion is demo-local: `family_id` is not a built-in data property or option, and `parent_id` alone does not encode spouse relationships.
 
-- [I want to add property tags to family tree](https://dabeng.github.io/OrgChart/familytree-custom-properties.html)
+- [I want to add property tags to family tree (grouped family arrays)](https://dabeng.github.io/OrgChart/familytree-custom-properties.html)
 
 ![familytree-custom-properties](http://dabeng.github.io/OrgChart/img/familytree-custom-properties.png)
 
@@ -313,6 +341,39 @@ var oc = new OrgChart({
 };
 ```
 
+#### Multiple managers on different levels
+
+Pass `{ nodes, edges }` when an employee can report to several managers. List each person once. Each `{ from, to }` points **from a manager to a direct report**; none of those managers is primary. Reporting lines use horizontal and vertical segments, including when they span several levels.
+
+```js
+const oc = new OrgChart('#chart-container', { data: {
+  nodes: [{ id: 'vp', name: 'VP' }, { id: 'lead', name: 'Team lead' }, { id: 'analyst', name: 'Analyst' }],
+  edges: [{ from: 'vp', to: 'lead' }, { from: 'vp', to: 'analyst' }, { from: 'lead', to: 'analyst' }]
+} });
+```
+
+The analyst appears once, below the team lead, with a second line from the VP. Collapsing the lead keeps the analyst visible through the VP. A card disappears only when no expanded path from a root reaches it. Multiple roots and isolated employees are allowed; duplicate IDs or edges, unknown endpoints and reporting cycles are rejected. IDs follow `nodeId` (default `id`); do not mix `children` or `parent_id` into graph records.
+
+Graph mode uses the top-down layout, without compact/vertical tree layouts, drag or sibling sorting. For relationship changes, edit the result of `oc.getGraph()` and reload it with `oc.init({ data: graph })`. PNG and PDF show the current view; JSON includes even the hidden nodes and edges. [Try three managers at different levels and a shared report who also manages staff (Data: nodes and reporting lines; SVG connectors)](demo/multi-parent.html).
+
+Cross-level lines pass through spaces reserved between cards. A break at a crossing is not a reporting junction. Click or tab to a card to highlight its direct managers and reports; press Escape to clear. Collapsing a branch leaves the other cards in place.
+
+#### Matrix reporting: give a relationship a meaning
+
+The multi-parent graph is the **data model**; the layered layout is how it is drawn. Matrix reporting is one **use case**: Lin reports to Engineering for professional development and to the Project lead for delivery. Store that distinction on the edge, not the employee:
+
+```js
+const oc = new OrgChart('#chart', {
+  data: { nodes: [{ id: 'eng', name: 'Engineering' }, { id: 'pm', name: 'Project lead' }, { id: 'lin', name: 'Lin' }],
+    edges: [{ from: 'eng', to: 'lin', kind: 'functional' }, { from: 'pm', to: 'lin', kind: 'project' }] },
+  edgeTypes: { functional: { label: 'Professional development', lineStyle: 'solid' },
+    project: { label: 'Project delivery', lineStyle: 'dashed' } }
+});
+oc.getEdges({ to: 'lin' }); // Both managers and their responsibilities, even when collapsed.
+```
+
+`kind` is optional and application-defined. An unknown kind keeps its name and a solid line; a graph without kinds keeps its original appearance with no legend. The legend and line styles are included in PNG/PDF; `getGraph()` preserves `kind` in the data. A dashed line is not a secondary manager: styles never affect ranking or collapse. Two edges with the same `from` and `to` are still rejected, even with different kinds.
+
 #### Flat Arrays with parent_id
 
 Pass database rows directly as a one-dimensional array; no external converter is required:
@@ -330,7 +391,7 @@ const oc = new OrgChart({
 
 Each nonempty array must have exactly one root, identified by `parent_id: null` or an omitted `parent_id`. IDs use the `nodeId` option (default `id`); numeric and string forms of the same ID match, and zero is valid. Rows may appear in any order; siblings retain their input order. Duplicate IDs, missing parents, missing/invalid IDs and cycles throw an error. An empty array renders no nodes.
 
-OrgChart copies each row and derives `children` from `parent_id`, retaining other fields for `nodeTitle`, `nodeContent` and `createNode`. The original rows are not modified. Internally the datasource becomes a nested tree; editing, option changes and `getHierarchy()` use that tree, not a synchronized flat-table export. Existing two-dimensional family-tree arrays remain supported. See the [complete demo](demo/flat-datasource.html).
+OrgChart copies each row and derives `children` from `parent_id`, retaining other fields for `nodeTitle`, `nodeContent` and `createNode`. The original rows are not modified. Internally the datasource becomes a nested tree; editing, option changes and `getHierarchy()` use that tree, not a synchronized flat-table export. Existing two-dimensional family-tree arrays remain supported. See the [complete demo (flat parent_id rows)](demo/flat-datasource.html).
 
 **Keyboard navigation:** Press **Tab** to focus a node and reveal its available controls. Tab to a control, then press **Enter** or **Space** to expand or collapse that branch. **Shift+Tab** moves back. The focus ring shows where you are, and moving the mouse away does not remove a keyboard-focused control. Mouse hover and touch selection still work. [Try the keyboard-only demo](https://dabeng.github.io/OrgChart/keyboard-navigation.html).
 
@@ -381,7 +442,15 @@ The `createNode` callback runs without prebuilt interaction controls; customize 
       <td>object / array / HTMLUListElement</td>
       <td>yes</td>
       <td></td>
-      <td>Datasource: a JSON tree object, flat parent_id rows, grouped family-tree arrays, or an HTML ul element. Flat rows and UL data are normalized internally so later option changes retain edits.</td>
+      <td>Datasource: a JSON tree object, flat parent_id rows, grouped family-tree arrays, a multi-parent <code>{ nodes, edges }</code> graph, or an HTML ul element. Flat rows and UL data are normalized internally so later option changes retain edits.</td>
+    </tr>
+    <tr>
+      <td>dataFormat</td><td>'auto' / 'tree' / 'graph'</td><td>no</td><td>'auto'</td>
+      <td>Normally the data shape selects the renderer. Use 'tree' for a legacy employee with custom nodes and edges fields, or 'graph' to require graph input. This setting persists across init calls; use 'auto' to restore detection.</td>
+    </tr>
+    <tr>
+      <td>edgeTypes</td><td>object</td><td>no</td><td></td>
+      <td>Graph only. Map kind names to an optional label and lineStyle ('solid' or 'dashed'); shown in the legend for kinds present in the data.</td>
     </tr>
     <tr>
       <td>pan</td>
@@ -587,7 +656,7 @@ Create an instance with `new OrgChart(options)`. Its `chartContainer` and `chart
 const oc = new OrgChart({ chartContainer: '#chartContainerId', data: datasource });
 ```
 
-The public API is: `init`, `destroy`, `setOptions`, `attachMinimap`, `detachMinimap`, `updateMinimap`, `addAncestors`, `addDescendants`, `addParent`, `addSiblings`, `addChildren`, `removeNodes`, `updateNode`, `getHierarchy`, `getFlatDatasource`, `getNodeState`, `getParent`, `getChildren`, `getSiblings`, `getRelatedNodes`, `hideParent`, `showParent`, `hideChildren`, `showChildren`, `hideSiblings`, `showSiblings`, `setChartScale`, `export`, `exportPNG`, and `exportPDF`. Node and chart arguments are native `HTMLElement` instances, except that `updateNode` looks up its target by ID.
+The [API reference](#api-reference) lists the available methods. Node and chart arguments are native `HTMLElement` instances; `updateNode` looks up a node by ID, and `getEdges` filters relationships by endpoint IDs or kind.
 
 #### Data and lifecycle contracts
 Initialization and editing copy node records and child arrays before adding internal layout metadata. Original datasource records are not modified; `createNode` receives the instance-owned record. Obtain current edits through `getHierarchy(true)` or `getFlatDatasource()`, rather than inspecting the original input. Default title/content fields render as text; HTML belongs in an explicitly trusted or sanitized `nodeTemplate`.
@@ -634,6 +703,9 @@ The standalone script groups implementation methods by lifecycle, minimap, viewp
 | `oc.updateNode(id, patch)` | Node ID (string or number) and fields to change. | Updates content in place; returns the existing node, or `null` if not found. |
 | `oc.getHierarchy(includeNodeData)` | Optional boolean, default `false`. | Returns a hierarchy object for tree sources or grouped arrays for family sources; returns an error string when the chart or required node ids are unavailable. |
 | `oc.getFlatDatasource()` | None. | Returns node data as flat records with current parent_id references, null for roots, and generated family_id values for grouped family sources. Validation errors match getHierarchy(). |
+| `oc.getGraph()` | Graph datasource only. | Returns `{ nodes, edges }` in input order, including hidden reports. Graph mode returns an error string from `getHierarchy()` and `getFlatDatasource()` rather than discarding relationships. |
+| `oc.getEdges(filter?)` | Graph only. Optional `{ from?, to?, kind? }`; IDs use the same matching rules as graph endpoints. | Returns copies of all matching edge records in input order, including hidden relationships. Filters combine with AND; no filter returns all edges. Throws for tree data. |
+| `oc.getParents(node)` | Rendered card. | Returns all direct managers, even when hidden. `getParent(node)` returns `null` when the node has no manager or more than one. |
 | `oc.getNodeState(node, relation)` | Rendered `.node`; `relation` is `parent`, `children`, or `siblings`. | Returns `{ exist, visible }`. |
 | `oc.getParent(node)` | Rendered `.node`. | Returns its parent `.node`, or `null`. |
 | `oc.getChildren(node)`<br>`oc.getSiblings(node)` | Rendered `.node`. | Returns an array of direct child or sibling `.node` elements. |
@@ -877,7 +949,7 @@ Returns a fresh flat-array snapshot of all loaded nodes, including collapsed or 
 const records = oc.getFlatDatasource();
 ```
 
-For ordinary trees, pass the returned array as `data` to render the structure again. Grouped family sources additionally receive shared `family_id` values such as `family-1`; these describe the current export's groups, replace any previous `family_id` values, and are not persistent household identifiers. Reconstruct a family chart with the converter in the [flat family-tree demo](demo/family-tree-with-flat-datasource.html), rather than passing those rows directly as a single-root flat datasource. See the [getFlatDatasource demo](demo/get-flat-datasource.html) for repeated exports after node moves.
+For ordinary trees, pass the returned array as `data` to render the structure again. Grouped family sources additionally receive shared `family_id` values such as `family-1`; these describe the current export's groups, replace any previous `family_id` values, and are not persistent household identifiers. Reconstruct a family chart with the converter in the [flat family-tree demo (parent_id + family_id)](demo/family-tree-with-flat-datasource.html), rather than passing those rows directly as a single-root flat datasource. See the [getFlatDatasource demo (nested HTML list)](demo/get-flat-datasource.html) for repeated exports after node moves.
 
 #### hideParent(node)
 This method allows you to hide programatically the parent node of any specific node(.node element), if it has.

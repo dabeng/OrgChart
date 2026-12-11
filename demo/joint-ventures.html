@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart: Who owns Delta?</title>
+  <link rel="icon" href="img/logo.png">
+  <link rel="stylesheet" href="css/orgchart.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <section class="demo-notes">
+    <h1>Who owns Delta?</h1>
+    <p>A line goes from an investor to a company it owns. Several paths can lead from one
+      investor to Delta. Multiply the stakes along each path, then add the results.
+      These are economic interests, not voting rights.</p>
+    <label>Trace ownership from <select id="investor"></select></label>
+  </section>
+  <div id="chart-container"></div>
+  <section class="demo-notes">
+    <output id="interest" aria-live="polite"></output>
+    <ul id="routes"></ul>
+    <details>
+      <summary>Source: direct holdings table</summary>
+      <table id="holdings">
+        <caption>Direct equity holdings in the sample companies</caption>
+        <thead><tr><th>Investor</th><th>Company</th><th>Stake (%)</th></tr></thead>
+        <tbody>
+          <tr><td>Atlas</td><td>Harbor</td><td>60</td></tr>
+          <tr><td>Beacon</td><td>Harbor</td><td>40</td></tr>
+          <tr><td>Atlas</td><td>Foundry</td><td>20</td></tr>
+          <tr><td>Harbor</td><td>Foundry</td><td>50</td></tr>
+          <tr><td>Beacon</td><td>Foundry</td><td>30</td></tr>
+          <tr><td>Harbor</td><td>Delta</td><td>25</td></tr>
+          <tr><td>Foundry</td><td>Delta</td><td>75</td></tr>
+        </tbody>
+      </table>
+    </details>
+  </section>
+  <script src="js/orgchart.js"></script>
+  <script>
+    const holdings = Array.from(document.querySelector('#holdings tbody').rows, row => {
+      const [from, to, percent] = Array.from(row.cells, cell => cell.textContent);
+      return { from, to, percent: Number(percent) };
+    });
+    const companies = new Set(holdings.flatMap(h => [h.from, h.to]));
+    new OrgChart('#chart-container', { data: {
+      nodes: Array.from(companies, id => ({ id, name: id })), edges: holdings
+    } });
+    const investor = document.getElementById('investor');
+    for (const id of new Set(holdings.map(h => h.from))) investor.add(new Option(id, id));
+    const format = new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 3 });
+    function trace() {
+      const routes = document.getElementById('routes');
+      routes.replaceChildren();
+      let total = 0;
+      function visit(id, names, stakes, share) {
+        if (id === 'Delta') {
+          total += share;
+          const item = routes.appendChild(document.createElement('li'));
+          item.textContent = `${names.join(' → ')}: ${stakes.join(' × ')} = ${format.format(share)}`;
+          return;
+        }
+        for (const h of holdings.filter(h => h.from === id)) {
+          visit(h.to, [...names, h.to], [...stakes, `${h.percent}%`], share * h.percent / 100);
+        }
+      }
+      visit(investor.value, [investor.value], [], 1);
+      document.getElementById('interest').textContent =
+        `${investor.value} owns ${format.format(total)} of Delta across ${routes.children.length} paths.`;
+    }
+    investor.addEventListener('change', trace);
+    trace();
+  </script>
+</body>
+</html>

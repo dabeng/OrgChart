@@ -224,6 +224,54 @@ function exerciseCase(page, testCase) {
   });
 }
 
+const businessGraphCases = {
+  'joint-ventures.html'() {
+    cy.get('#interest').should('have.text', 'Atlas owns 52.5% of Delta across 3 paths.');
+    cy.get('#routes').should('contain.text', 'Atlas → Harbor → Foundry → Delta: 60% × 50% × 75% = 22.5%');
+    cy.get('#investor').select('Beacon');
+    cy.get('#interest').should('have.text', 'Beacon owns 47.5% of Delta across 3 paths.');
+    cy.get('#Foundry .graph-toggle').click();
+    cy.get('#Delta').should('be.visible');
+    cy.get('#Harbor .graph-toggle').click();
+    cy.get('#Delta').should('not.be.visible');
+    cy.get('#interest').should('contain.text', '47.5%');
+    cy.get('#Harbor .graph-toggle').click();
+    cy.get('#Delta').should('be.visible');
+  },
+  'reorg-timeline.html'() {
+    cy.get('#as-of').select('2025-03-31');
+    cy.get('#managers').should('have.text', 'Studio reports to Product.');
+    cy.get('#as-of').select('2025-04-01');
+    cy.get('#managers').should('have.text', 'Studio reports to Product and Design.');
+    cy.get('#Product .graph-toggle').click();
+    cy.get('#Studio').should('be.visible');
+    cy.get('#Design .graph-toggle').click();
+    cy.get('#Studio').should('not.be.visible');
+    cy.get('#as-of').select('2025-07-01');
+    cy.get('#managers').should('have.text', 'Studio reports to Design.');
+    cy.get('path[data-from="Product"][data-to="Studio"]').should('not.exist');
+    cy.get('path[data-from="Studio"][data-to="Research"][d]').should('exist');
+    cy.get('#as-of').select('2025-03-31');
+    cy.get('path[data-from="Product"][data-to="Studio"][d]').should('exist');
+  },
+  'service-coverage.html'() {
+    cy.get('.graph-lines path[d]').should('have.length', 6);
+    cy.get('path[data-from="service-Onboarding"][data-to="team-IT"]').should('have.attr', 'data-kind', 'Backup');
+    cy.get('#lens').select('team');
+    cy.get('path[data-from="team-IT"][data-to="service-Onboarding"]').should('have.attr', 'data-kind', 'Backup');
+    cy.get('#team-People .graph-toggle').click();
+    cy.get('#service-Onboarding').should('be.visible');
+    cy.get('#team-IT .graph-toggle').click();
+    cy.get('#service-Onboarding').should('not.be.visible');
+    cy.get('#backups').uncheck();
+    cy.get('.graph-lines path[d]').should('have.length', 3);
+    cy.get('.graph-lines [data-kind="Backup"]').should('not.exist');
+    cy.get('#service-Onboarding').should('be.visible');
+    cy.get('#backups').check();
+    cy.get('.graph-lines path[d]').should('have.length', 6);
+  }
+};
+
 describe('Demo inventory', () => {
   it('covers exactly the chart pages linked by the demo index', () => {
     cy.visit('demo/index.html');
@@ -236,7 +284,149 @@ describe('Demo inventory', () => {
 
 [1200, 390].forEach((width) => {
   describe('Demo collapse contracts at ' + width + 'px', () => {
+    if (pages.includes('global-reporting.html')) {
+      it('keeps the regional roster intact when adding and removing global reporting lines', () => {
+        cy.viewport(width, 844);
+        cy.visit('demo/global-reporting.html');
+        cy.get('#shanghai-parents').should('have.text', 'Shanghai R&D reports to: China GM.');
+        cy.get('#chart-container .node').should('have.length', 9);
+        cy.get('#reporting-view').select('both');
+        cy.get('#chart-container .node').should('have.length', 9);
+        cy.get('#shanghai-parents').should('have.text', 'Shanghai R&D reports to: China GM and Global R&D VP.');
+        cy.get('path[data-from="research"][data-kind="functional"][d]').should('have.length', 2);
+        cy.get('#china .graph-toggle').click();
+        cy.get('#lab').should('be.visible');
+        cy.get('#research .graph-toggle').click();
+        cy.get('#lab').should('not.be.visible');
+        cy.get('#prototype').should('be.visible');
+        cy.get('#reporting-view').select('region');
+        cy.get('.graph-lines').should('not.exist');
+        cy.get('#lab').should('be.visible');
+        cy.get('#shanghai-parents').should('have.text', 'Shanghai R&D reports to: China GM.');
+      });
+    }
+    if (pages.includes('bicycle-parts.html')) {
+      it('scales and combines parts from distinct positions even inside a collapsed assembly', () => {
+        cy.viewport(width, 844);
+        cy.visit('demo/bicycle-parts.html');
+        cy.get('#picking-list li').should('have.length', 3);
+        cy.get('#picking-list').should('contain.text', 'M5 — M5 bolt: 6');
+        cy.get('#caliper').then($card => hover($card[0]));
+        cy.get('#caliper > .bottomEdge').click();
+        cy.get('#brake-bolt').should('not.be.visible');
+        cy.get('#batch').select('5');
+        cy.get('#brake-bolt').should('not.be.visible');
+        cy.get('#picking-list').should('contain.text', 'M5 — M5 bolt: 30').and('contain.text', 'PAD — Brake pad pair: 10');
+        cy.get('#cage-bolt .content').should('be.visible').and('contain.text', '10 total');
+        cy.get('#caliper').then($card => hover($card[0]));
+        cy.get('#caliper > .bottomEdge').click();
+        cy.get('#brake-bolt .content').should('be.visible').and('contain.text', '20 total');
+      });
+    }
     pages.forEach((page) => {
+      if (businessGraphCases[page]) {
+        it('validates the business projection and shared paths in ' + page, () => {
+          cy.viewport(width, 844);
+          cy.visit('demo/' + page);
+          businessGraphCases[page]();
+        });
+        return;
+      }
+      if (page === 'matrix-reporting.html') {
+        it('distinguishes responsibilities without making either manager primary in ' + page, () => {
+          cy.viewport(width, 844);
+          cy.visit('demo/' + page);
+          cy.get('.graph-legend').should('contain.text', 'Professional development').and('contain.text', 'Project delivery');
+          cy.get('#sam').click();
+          cy.get('#responsibilities').should('contain.text', 'Sam').and('not.contain.text', 'Project delivery');
+          cy.get('#lin').focus();
+          cy.get('#responsibilities').should('contain.text', 'Engineering manager: Professional development')
+            .and('contain.text', 'Project lead: Project delivery');
+          cy.get('[data-to="lin"][data-kind="project"]').should('have.attr', 'stroke-dasharray');
+          cy.get('#eng .graph-toggle').click().should('have.attr', 'aria-expanded', 'false');
+          cy.get('#lin').should('be.visible');
+          cy.get('#project .graph-toggle').click().should('have.attr', 'aria-expanded', 'false');
+          cy.get('#lin').should('not.be.visible');
+          cy.get('#eng .graph-toggle').click();
+          cy.get('#lin').should('be.visible');
+        });
+        return;
+      }
+      if (page === 'layered-layout.html') {
+        it('traces multiple shared reports and navigates the layered diagram in ' + page, () => {
+          cy.viewport(width, 844);
+          cy.visit('demo/' + page);
+          cy.get('#Z').focus();
+          cy.get('.graph-lines path[opacity="1"]').should('have.length', 3);
+          cy.get('#Z').type('{esc}');
+          cy.get('#B .graph-toggle').click();
+          cy.get('#X,#Y,#Z').should('be.visible');
+          cy.get('path[data-from="B"][d]').should('not.exist');
+          cy.get('#B .graph-toggle').click();
+          cy.get('path[data-from="B"][d]').should('have.length', 2);
+          cy.get('.graph-chart').then($chart => {
+            const chart = $chart[0], host = chart.parentElement, win = host.ownerDocument.defaultView;
+            const bounds = host.getBoundingClientRect();
+            const point = { bubbles: true, clientX: bounds.left + 15, clientY: bounds.top + 10 };
+            const before = chart.getBoundingClientRect();
+            chart.dispatchEvent(new win.MouseEvent('mousedown', point));
+            chart.dispatchEvent(new win.MouseEvent('mousemove', { ...point, clientX: point.clientX + 30 }));
+            chart.dispatchEvent(new win.MouseEvent('mouseup', point));
+            expect(chart.getBoundingClientRect().left - before.left).to.be.closeTo(30, 1);
+            host.dispatchEvent(new win.WheelEvent('wheel', { ...point, cancelable: true, deltaY: -120 }));
+            expect(chart.getBoundingClientRect().width / before.width).to.be.closeTo(1.2, 0.01);
+          });
+        });
+        return;
+      }
+      if (page === 'multi-parent.html') {
+        it('keeps shared reports until every open path closes in ' + page, () => {
+          cy.viewport(width, 844);
+          cy.visit('demo/' + page);
+          cy.get('.graph-chart .node').should('have.length', 9);
+          cy.get('.graph-lines path[d]').should('have.length', 11).each($path => {
+            expect($path.attr('d'), 'horizontal and vertical reporting lines').to.match(/^(?:M[\d .-]+(?:[HV][\d .-]+)+)+$/);
+          });
+          cy.document().then(doc => {
+            const top = id => doc.getElementById(id).getBoundingClientRect().top;
+            expect(top('sponsor')).to.be.lessThan(top('finance'));
+            expect(top('finance')).to.be.lessThan(top('ops'));
+            expect(top('ops')).to.be.lessThan(top('assistant'));
+            expect(top('assistant')).to.be.lessThan(top('specialist'));
+          });
+          cy.get('#assistant').focus();
+          cy.get('.graph-lines path[opacity="1"]').should('have.length', 4);
+          cy.get('#finance').should('not.have.class', 'graph-muted');
+          cy.get('#ceo').should('have.class', 'graph-muted');
+          cy.get('#assistant').type('{esc}');
+          cy.get('.graph-muted').should('not.exist');
+          cy.get('#assistant .graph-toggle').click();
+          cy.get('#specialist').should('be.visible'); // Still reports to Finance.
+          for (const id of ['sponsor', 'finance', 'ops']) {
+            cy.get('#assistant').should('be.visible');
+            cy.get('#' + id + ' .graph-toggle').click().should('have.attr', 'aria-expanded', 'false');
+            cy.get(`path[data-from="${id}"][data-to="assistant"]`).should('not.have.attr', 'd');
+          }
+          cy.get('#assistant').should('not.be.visible');
+          cy.get('#specialist').should('not.be.visible');
+          cy.get('#sponsor .graph-toggle').click();
+          cy.get('#assistant').should('be.visible');
+          cy.get('#specialist').should('not.be.visible'); // The assistant's own collapse is preserved.
+          cy.get('#assistant .graph-toggle').click();
+          cy.get('#specialist').should('be.visible');
+          cy.get('details summary').click();
+          cy.get('#graph-data').then($editor => {
+            const graph = JSON.parse($editor.val());
+            expect(graph.edges).to.have.length(11);
+            graph.edges = graph.edges.filter(edge => edge.from !== 'sponsor');
+            $editor.val(JSON.stringify(graph));
+          });
+          cy.get('#reload').click();
+          cy.get('.graph-lines path[d]').should('have.length', 10);
+          cy.get('#sponsor .graph-toggle').should('not.exist');
+        });
+        return;
+      }
       it('validates controls, animation and repeated toggles in ' + page, () => {
         cy.viewport(width, 844);
         cy.visit('demo/' + page);

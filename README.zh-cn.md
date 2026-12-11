@@ -2,6 +2,8 @@
 
 # Read this in other languages: [繁體中文](https://github.com/dabeng/OrgChart/blob/master/README.zh-tw.md), [English](https://github.com/dabeng/OrgChart/blob/master/README.md)
 
+OrgChart 的节点卡片始终是 HTML 元素。传统树图用 CSS 画连线；多父节点图则增加一层内联 SVG 来画汇报线。两者都使用浏览器原生 API，不依赖 jQuery。详见[图表如何渲染](#图表如何渲染)。
+
 # [ES6版](https://github.com/dabeng/orgchartjs)
 # [Web Components版](https://github.com/dabeng/webcomponents-orgchart)
 # [Vue.js版](https://github.com/dabeng/vue-orgchart)
@@ -9,16 +11,31 @@
 # [React版](https://github.com/dabeng/react-orgchart)
 
 ## 写在前面的话
-感谢[wesnolte](https://github.com/wesnolte)的非常棒的作品-- [jOrgChart](https://github.com/wesnolte/jOrgChart)。用嵌套的table来构造树状结构，用td的border来构造节点间的连线，非常有创意。天然地降低了前端程序员在构造树状结构时的工作量和难度，要知道，利用D3.js中的脑图去达到同样效果，开发周期就会长好多。哪怕你对svg，canvas等高级的制图API了然于胸，当你的树状结构图激发出HR大姐的各种天马行空的需求时，你会坦诚的承认svg或canvas这种重型武器拖累了你的快速解决一小戳敌人的能力。相比较而言，用单纯的**HTML5 + CSS3**的解决方案就像是 **“小米 + 步枪”的轻步兵**，天然地降低了你在实现树状结构图的难度，同时给予你更大的定制空间去面对基于这个结构图衍生出的种种琐碎需求。只要你的需求足够多，基于这个树状结构图，打造出一个完备的HR系统，也是可以期待的。实际上，网络上很多OrgChart商业软件就是围绕着一个树状结构核心模型展开的业务逻辑实现。
+感谢 [wesnolte](https://github.com/wesnolte) 的 [jOrgChart](https://github.com/wesnolte/jOrgChart)：它用嵌套表格表示树，用单元格边框画连线。OrgChart 沿用了这个思路，后来把嵌套表格改为嵌套列表。对于传统树图，HTML 表达层级、CSS 绘制分支，至今仍是默认做法。
 
 - 自 5.0 版本起，用户可以构建家谱树。
 - 自 6.0 版本起，OrgChart 组件已回归原生实现，不再依赖 jQuery。
 
+## 图表如何渲染
+
+“使用原生 DOM”不等于“只使用 HTML 和 CSS”：内联 SVG 元素也是浏览器 DOM 的一部分。引入多父节点后，改变的是**汇报线的画法**，不是把员工卡片改画成 SVG。组件按数据源选择渲染方式，不需要开启 SVG 选项。
+
+| 数据源 | 卡片和连线的画法 |
+| --- | --- |
+| 嵌套树、带 `parent_id` 的平面记录、HTML `<ul>`、家谱分组数据 | 继续使用原有 HTML 树结构，通过 CSS 边框和伪元素画分支，不为汇报线创建 SVG 图层。 |
+| 图对象 `{ nodes, edges }` | 每位员工只有一张 HTML 卡片。卡片后方另有一层内联 `<svg>`，每条汇报关系对应一个 `<path>`；相邻层级和跨层关系都由这一层绘制。 |
+
+一个 HTML 元素只能有一个 DOM 父元素。把共享助理嵌在两位主管下面，就得复制卡片；只嵌在其中一位下面，嵌套结构本身又表达不出另一条关系。因此，多父图先把同一张卡片排在所有直属上级下方，再计算横竖线段和拐点，交给 SVG 绘制。**排在哪里、拐几个弯由布局决定，SVG 只负责画线。** 可以对照[跨层级多上级汇报（数据：节点与汇报关系；连线：SVG）](demo/multi-parent.html)查看。
+
+**对现有项目的影响。** 传统树图和家谱无需迁移。在图模式下，`nodeTemplate`、`createNode` 仍然定制 HTML 卡片，但针对树图连线伪元素写的 CSS 不会作用于 SVG 路径。要统一连线颜色，可在 `.orgchart` 上设置 `--oc-line-color`。平移和缩放会同时作用于卡片和连线。图模式目前只支持自上而下布局，不支持树模式的拖拽换上级和同级排序。
+
+**依赖与导出。** 图模式使用浏览器内置的 SVG，不需要额外安装绘图库，也不靠 Canvas 渲染交互图表。使用 SVG 画线**不等于支持导出 SVG 文件**：PNG/PDF 通过 `html2canvas` 导出当前可见的卡片和连线，PDF 还需要 `jsPDF`。要保存完整关系（包括已折叠的部分），使用 `getGraph()` 导出节点和边。
+
 ## 功能特性
 - 支持本地和远程的数据源。
 - 用户可以展开/折叠节点或子树，方便地浏览局部的结构图。
-- 上下左右4个方向的布局。
-- 用户可以通过拖放节点或子树的方式来改变组织结构图的形态。
+- 树图支持上、下、左、右四个方向的布局。
+- 树图支持通过拖放节点或子树调整层级。
 - 用户可以编辑组织结构图的层次结构并将最终结果保存为JSON对象。
 - 支持将组织结构图导出为png图片或pdf文档。
 - 支持对组织结构图的缩放/平移
@@ -60,12 +77,26 @@ $ npm install orgchart
 
 ![10000-nodes](http://dabeng.github.io/OrgChart/img/10000-nodes.png)
 
-- [ul数据源](https://dabeng.github.io/OrgChart/ul-datasource.html)(感谢 [Tobyee的好点子 :blush:](https://github.com/dabeng/OrgChart/issues/1))
+- [ul数据源 (嵌套 UL)](https://dabeng.github.io/OrgChart/ul-datasource.html)(感谢 [Tobyee的好点子 :blush:](https://github.com/dabeng/OrgChart/issues/1))
 
 - [本地数据源](https://dabeng.github.io/OrgChart/local-datasource.html)
 - [仅用键盘展开和收起分支](https://dabeng.github.io/OrgChart/keyboard-navigation.html)
 
-- [带 parent_id 的平面数组数据源](https://dabeng.github.io/OrgChart/flat-datasource.html)
+- [带 parent_id 的平面数组数据源 (parent_id 平面记录)](https://dabeng.github.io/OrgChart/flat-datasource.html)
+- [全球组织：区域树与双线汇报（数据：平面名册；双线视图连线：SVG）](demo/global-reporting.html)：从同一份名册切换视图，查看上海与柏林研发团队的区域和职能上级，无需复制团队。
+- [自行车物料树 (料号与用量树)](demo/bicycle-parts.html)：沿装配层级连乘数量，再按料号合并不同分支中的零件，生成领料清单。修改订单数量不会展开已折叠的分支。
+
+- [跨层级多上级汇报（数据：节点与汇报关系；连线：SVG）](demo/multi-parent.html)
+- [矩阵汇报：每位主管负责什么（数据：职能与项目汇报关系；连线：SVG）](demo/matrix-reporting.html)
+- [全图分层排布：沿线阅读、平移和缩放（数据：节点与汇报关系；连线：SVG）](demo/layered-layout.html)
+
+**从业务数据到关系图。** 以下示例各自把原始数据转换为 `{ nodes, edges }`，并非新增三种内置输入格式。每次渲染的关系图仍须无环。
+
+| 示例 | 可以探索的问题 |
+| --- | --- |
+| [追踪直接与间接持股（数据：持股明细表；连线：SVG）](demo/joint-ventures.html) | 投资方通过几条路径持有同一家合资公司？沿每条路径连乘持股比例，再汇总为经济权益。 |
+| [回看主管交接过程（数据：含起止日期的任职记录；连线：SVG）](demo/reorg-timeline.html) | 对比交接前一天、共同管理的第一天、原主管退出的第一天，看同一个团队向谁汇报。 |
+| [查找服务的主责与后备团队（数据：服务 × 团队矩阵；连线：SVG）](demo/service-coverage.html) | 将非空单元格转换为主责或后备关系，无需改表就能切换“找团队／找服务”，或隐藏后备关系。 |
 
 - [我想平移/缩放组织结构图，像在地图应用上那样](https://dabeng.github.io/OrgChart/pan-zoom.html)
 
@@ -115,7 +146,7 @@ $ npm install orgchart
 
 一旦启用了"draggable"选项，我们就可以通过拖放来改变组织结构图的层次结构了。但是注意，这个特性在IE浏览器上不工作。后续地，我们还可以利用dropCriteria选项，来定制更细致的拖放限制准则。默认情况下，插件只提供了一条限制准则--不能直接把父节点放到它的子节点里。
 
-- [我希望这个插件能提供给一个方法，调用它返回给我一个结果，该结果能描述出当前组织结构图的层次结构](https://dabeng.github.io/OrgChart/get-hierarchy.html)
+- [我希望这个插件能提供给一个方法，调用它返回给我一个结果，该结果能描述出当前组织结构图的层次结构 (嵌套 UL)](https://dabeng.github.io/OrgChart/get-hierarchy.html)
 
 我们有个getHierarchy()方法，专门干这事。
 
@@ -171,7 +202,7 @@ $ npm install orgchart
 
 家谱分组数据中的每个成员都使用配置的 `nodeId`，层级与 JSON、UL 数据一样从第 1 层起算。紧凑家谱的子节点按家庭分组排列成网格。拖放和编辑只修改选中成员及其后代，不会误移动整个家庭；家谱修改可能重建节点元素。`getHierarchy()` 会保留家谱分组数组，关联节点查询包含同一图表父级下的全部成员。
 
-- [我想构造族谱，家谱，宗谱的关系图](https://dabeng.github.io/OrgChart/family-tree.html)
+- [我想构造族谱，家谱，宗谱的关系图 (家谱分组数组)](https://dabeng.github.io/OrgChart/family-tree.html)
 
 ![family-tree](http://dabeng.github.io/OrgChart/img/family-tree.png)
 
@@ -213,11 +244,11 @@ var datascource = [
 ];
 ```
 
-- [使用平面记录构建相同的家谱](https://dabeng.github.io/OrgChart/family-tree-with-flat-datasource.html)
+- [使用平面记录构建相同的家谱 (parent_id + family_id)](https://dabeng.github.io/OrgChart/family-tree-with-flat-datasource.html)
 
 此示例在每条平面记录中增加 `family_id` 来标识配偶组，`parent_id` 指向承接该组的父辈成员记录。同组成员使用相同的 `parent_id`，根组设为 `null`。页面在创建 OrgChart 前，将这些记录转换为已有的家谱分组数据源。转换仅在 demo 中实现：`family_id` 不是组件的内置数据属性或选项，仅靠 `parent_id` 无法表达配偶关系。
 
-- [我想往族谱里追加一些自定义的标识](https://dabeng.github.io/OrgChart/familytree-custom-properties.html)
+- [我想往族谱里追加一些自定义的标识 (家谱分组数组)](https://dabeng.github.io/OrgChart/familytree-custom-properties.html)
 
 ![familytree-custom-properties](http://dabeng.github.io/OrgChart/img/familytree-custom-properties.png)
 
@@ -287,6 +318,39 @@ var oc = new OrgChart({
 };
 ```
 
+#### 跨层级多上级汇报
+
+员工可以向多位上级汇报时，传入 `{ nodes, edges }`。每人只写一条节点记录，每条 `{ from, to }` 表示**从上级到直属下属**的一条汇报线，不区分主次。汇报线只用水平和垂直线段，跨层连线也是如此。
+
+```js
+const oc = new OrgChart('#chart-container', { data: {
+  nodes: [{ id: 'vp', name: '副总' }, { id: 'lead', name: '组长' }, { id: 'analyst', name: '分析师' }],
+  edges: [{ from: 'vp', to: 'lead' }, { from: 'vp', to: 'analyst' }, { from: 'lead', to: 'analyst' }]
+} });
+```
+
+分析师只显示一次，位于组长下方，同时有一条来自副总的跨层连线。收起组长时，分析师仍通过副总可见。只有从所有根节点出发的展开路径都被收起，该员工才隐藏。允许多个根节点和没有汇报关系的员工；拒绝重复 ID、重复连线、找不到端点的连线和循环汇报。ID 字段由 `nodeId` 指定（默认 `id`）；图节点不混用 `children` 或 `parent_id`。
+
+多父图采用自上而下布局，不支持树模式的紧凑/垂直布局、拖拽换上级或同级排序。要修改关系，编辑 `oc.getGraph()` 的返回值，再调用 `oc.init({ data: graph })`。PNG/PDF 导出当前可见图，JSON 保留所有节点和关系。[示例：一名助理向三位不同层级的上级汇报，助理的下属也有两位上级（数据：节点与汇报关系；连线：SVG）](demo/multi-parent.html)。
+
+跨层连线从卡片之间预留的空隙穿过；交叉处的断口表示两条线不相连。点击卡片或用 Tab 聚焦，可突出它的直属上级和下属；按 Esc 恢复全图。收起分支不会挪动其他卡片。
+
+#### 矩阵汇报：为关系标注职责
+
+多父节点是**数据模型**，全图分层是**布局方式**，矩阵汇报是一个**业务场景**。例如，林工的专业发展由工程经理负责，项目交付由项目经理负责。职责属于两人之间的关系，并不是员工卡片本身的属性：
+
+```js
+const oc = new OrgChart('#chart', {
+  data: { nodes: [{ id: 'eng', name: '工程经理' }, { id: 'pm', name: '项目经理' }, { id: 'lin', name: '林工' }],
+    edges: [{ from: 'eng', to: 'lin', kind: 'functional' }, { from: 'pm', to: 'lin', kind: 'project' }] },
+  edgeTypes: { functional: { label: '专业发展', lineStyle: 'solid' },
+    project: { label: '项目交付', lineStyle: 'dashed' } }
+});
+oc.getEdges({ to: 'lin' }); // 返回两位主管的汇报关系及其职责类型，包括已折叠的关系。
+```
+
+`kind` 可省略，由业务自行命名。未配置的类型使用原名和实线；不含 `kind` 的图保持原样，不显示图例。PNG/PDF 包含图例和线型，`getGraph()` 保存 `kind`。虚线不代表次要上级，不改变排层或折叠。即使职责类型不同，也不能重复传入同一对 `from`、`to`。
+
 #### 带 parent_id 的平面数组
 
 可以直接传入数据库查询得到的一维记录数组，无需额外转换工具：
@@ -304,7 +368,7 @@ const oc = new OrgChart({
 
 非空数组必须恰好有一个根节点，其 `parent_id` 为 `null` 或省略。ID 字段由 `nodeId` 选项指定，默认为 `id`；同一 ID 的数字和字符串形式可以匹配，数值 `0` 也是有效 ID。父记录不必排在子记录前面，同级节点保留输入顺序。重复 ID、缺失父节点、缺失或无效 ID、循环关系会抛出错误；空数组不渲染节点。
 
-组件会复制每条记录，根据 `parent_id` 生成 `children`，其他字段仍可用于 `nodeTitle`、`nodeContent` 和 `createNode`，不会修改原始记录。内部数据源会归一化为嵌套树；节点编辑、选项更新和 `getHierarchy()` 都使用这棵树，不会同步回写为平面表格。原有二维家谱数组保持兼容。参见[完整示例](demo/flat-datasource.html)。
+组件会复制每条记录，根据 `parent_id` 生成 `children`，其他字段仍可用于 `nodeTitle`、`nodeContent` 和 `createNode`，不会修改原始记录。内部数据源会归一化为嵌套树；节点编辑、选项更新和 `getHierarchy()` 都使用这棵树，不会同步回写为平面表格。原有二维家谱数组保持兼容。参见[完整示例 (parent_id 平面记录)](demo/flat-datasource.html)。
 
 **键盘导航：** 按 **Tab** 聚焦节点即可显示它的可用控件，再按 **Tab** 移到控件，用 **Enter** 或**空格**展开、收起对应分支。**Shift+Tab** 可反向移动。焦点轮廓标明当前位置，鼠标移出不会移除正由键盘操作的控件。原有的鼠标悬停和触屏选中仍可使用。[体验纯键盘示例](https://dabeng.github.io/OrgChart/keyboard-navigation.html)。
 
@@ -345,7 +409,15 @@ const oc = new OrgChart({
       <td>object / array / HTMLUListElement</td>
       <td>是</td>
       <td></td>
-      <td>数据源可以是 JSON 树对象、带 parent_id 的平面记录数组、家谱分组数组或 HTML ul 元素。平面数组和 UL 数据会在内部规范化，后续修改选项时仍会保留编辑结果。</td>
+      <td>数据源可以是 JSON 树对象、带 parent_id 的平面记录数组、家谱分组数组、多父图 <code>{ nodes, edges }</code> 或 HTML ul 元素。平面数组和 UL 数据会在内部规范化，后续修改选项时仍会保留编辑结果。</td>
+    </tr>
+    <tr>
+      <td>dataFormat</td><td>'auto' / 'tree' / 'graph'</td><td>否</td><td>'auto'</td>
+      <td>默认按数据结构识别。旧员工记录碰巧有 nodes 和 edges 自定义字段时可指定 'tree'；指定 'graph' 则要求图数据。该设置在 init 后保留，传 'auto' 恢复自动识别。</td>
+    </tr>
+    <tr>
+      <td>edgeTypes</td><td>对象</td><td>否</td><td></td>
+      <td>仅用于图数据。以 kind 为键配置可选的图例文字 label 和线型 lineStyle（'solid' 或 'dashed'）；图例只列出数据中出现的类型。</td>
     </tr>
     <tr>
       <td>pan</td>
@@ -551,7 +623,7 @@ const oc = new OrgChart({
 const oc = new OrgChart({ chartContainer: '#chartContainerId', data: datasource });
 ```
 
-公开 API 包括：`init`、`destroy`、`setOptions`、`attachMinimap`、`detachMinimap`、`updateMinimap`、`addAncestors`、`addDescendants`、`addParent`、`addSiblings`、`addChildren`、`removeNodes`、`updateNode`、`getHierarchy`、`getFlatDatasource`、`getNodeState`、`getParent`、`getChildren`、`getSiblings`、`getRelatedNodes`、`hideParent`、`showParent`、`hideChildren`、`showChildren`、`hideSiblings`、`showSiblings`、`setChartScale`、`export`、`exportPNG` 和 `exportPDF`。除 `updateNode` 按 ID 查找节点外，节点和图表参数均为原生 `HTMLElement`。
+公开方法见 [API 参考](#api-参考)。节点和图表参数使用原生 `HTMLElement`；`updateNode` 按 ID 查找节点，`getEdges` 按端点 ID 或关系类型筛选汇报线。
 
 #### 数据与生命周期契约
 初始化和编辑先复制节点记录及子节点数组，再添加内部布局信息，不修改原始数据。`createNode` 接收实例拥有的数据记录。请通过 `getHierarchy(true)` 或 `getFlatDatasource()` 获取当前编辑结果，不要依赖原始输入对象变化。默认标题和内容按文本渲染；HTML 应放在明确可信或经过净化的 `nodeTemplate` 中。
@@ -598,6 +670,9 @@ new OrgChart({
 | `oc.updateNode(id, patch)` | 节点 ID（字符串或数字）及要修改的字段。 | 原地更新内容，返回原节点元素；找不到时返回 `null`。 |
 | `oc.getHierarchy(includeNodeData)` | 可选布尔值，默认 `false`。 | 树数据返回层级对象，家谱数据返回分组数组；图表或必要节点 id 不可用时返回错误字符串。 |
 | `oc.getFlatDatasource()` | 无。 | 返回包含节点数据和当前 parent_id 的平面记录数组，根节点为 null；家谱分组额外生成 family_id。错误返回与 getHierarchy() 一致。 |
+| `oc.getGraph()` | 仅限图数据源。 | 按输入顺序返回 `{ nodes, edges }`，包括隐藏的员工和汇报线。图模式下 `getHierarchy()` 和 `getFlatDatasource()` 返回错误字符串，不会静默丢弃关系。 |
+| `oc.getEdges(filter?)` | 仅限图数据源。可传 `{ from?, to?, kind? }`；ID 按图端点规则匹配。 | 按输入顺序返回同时满足所有条件的关系记录副本，包含已隐藏的关系。省略筛选返回全部；对树数据调用会抛错。 |
+| `oc.getParents(node)` | 已渲染的节点。 | 返回全部直属上级的节点元素，包括当前隐藏的上级。没有上级或有多位上级时，`getParent(node)` 返回 `null`。 |
 | `oc.getNodeState(node, relation)` | 已渲染 `.node`；`relation` 为 `parent`、`children` 或 `siblings`。 | 返回 `{ exist, visible }`。 |
 | `oc.getParent(node)` | 已渲染 `.node`。 | 返回父 `.node`，不存在时返回 `null`。 |
 | `oc.getChildren(node)`<br>`oc.getSiblings(node)` | 已渲染 `.node`。 | 返回直接子节点或兄弟节点 `.node` 元素数组。 |
@@ -842,7 +917,7 @@ ID 取渲染后的节点 ID，通常是 `nodeId` 配置指定的字段值。成�
 const records = oc.getFlatDatasource();
 ```
 
-普通树的返回数组可以直接作为 `data` 重新渲染。家谱数据会额外生成同组共享的 `family_id`，例如 `family-1`；它们描述本次导出的分组，会替换原有 `family_id`，不是持久化的家庭标识。重建家谱时应使用[平面家谱示例](demo/family-tree-with-flat-datasource.html)中的转换代码，而不是把记录直接作为单根平面数据源传入。参见 [getFlatDatasource 示例](demo/get-flat-datasource.html)，查看节点移动后的重复导出。
+普通树的返回数组可以直接作为 `data` 重新渲染。家谱数据会额外生成同组共享的 `family_id`，例如 `family-1`；它们描述本次导出的分组，会替换原有 `family_id`，不是持久化的家庭标识。重建家谱时应使用[平面家谱示例 (parent_id + family_id)](demo/family-tree-with-flat-datasource.html)中的转换代码，而不是把记录直接作为单根平面数据源传入。参见 [getFlatDatasource 示例 (嵌套 UL)](demo/get-flat-datasource.html)，查看节点移动后的重复导出。
 
 #### hideParent(node)
 隐藏指定节点的父节点。当然其兄弟节点及祖先节点也一并隐藏了。

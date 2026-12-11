@@ -19,7 +19,7 @@ declare const exports: object | undefined;
 
 type Branches = OrgChart.Branches<Record<string, unknown>>;
 type DefaultOptions = Required<Omit<OrgChart.ChartOptions, 'data' | 'chartContainer' | 'container' | 'verticalLevel' |
-  'nodeContent' | 'drag' | 'compact' | 'createNode' | 'nodeTemplate' | 'dropCriteria' | 'initCompleted'>> &
+  'nodeContent' | 'drag' | 'compact' | 'createNode' | 'nodeTemplate' | 'dropCriteria' | 'initCompleted' | 'dataFormat' | 'edgeTypes'>> &
   { icons: Record<OrgChart.Icon, string>; visibleLevel: number };
 type ResolvedOptions = OrgChart.ChartOptions & DefaultOptions & { ajaxURL?: unknown };
 type Wrapped<E> = E | { originalEvent: E };
@@ -62,13 +62,14 @@ function createOrgChart(window: ChartWindow, document: Document) {
   }
   type ActiveChart = RuntimeChart & { chart: HTMLDivElement; chartContainer: HTMLElement };
   interface ChartState {
+    graph?: GraphModel;
     chart: HTMLDivElement | null;
     chartContainer: HTMLElement | null;
     opts: Partial<OrgChart.ChartOptions>;
     defaultOptions: DefaultOptions;
     options: ResolvedOptions;
     nodeIndex: WeakMap<object, HTMLElement>;
-    datasource: OrgChart.NodeData | Branches;
+    datasource: OrgChart.NodeData | Branches | OrgChart.GraphData;
     touchHandled: boolean;
     touchMoved: boolean;
     touchTargetNode: HTMLElement | null;
@@ -209,6 +210,401 @@ function createOrgChart(window: ChartWindow, document: Document) {
 
   function isListDatasource(data: OrgChart.DataSource): data is HTMLUListElement {
     return isNode(data) && isElementNode(data) && data.tagName === 'UL';
+  }
+
+  interface GraphVertex {
+    data: OrgChart.NodeData;
+    parents: Set<GraphVertex>;
+    children: Map<GraphVertex, OrgChart.GraphEdge>;
+    rank: number;
+    collapsed: boolean;
+  }
+  interface GraphModel {
+    data: OrgChart.GraphData;
+    byId: Map<string, GraphVertex>;
+    order: GraphVertex[];
+    refresh?: () => void;
+    dispose?: () => void;
+  }
+
+  function makeGraph(data: OrgChart.DataSource, opts: ResolvedOptions): GraphModel | undefined {
+    const format = opts.dataFormat ?? 'auto';
+    if (format === 'tree') return;
+    if (format !== 'auto' && format !== 'graph') throw new TypeError('dataFormat must be auto, tree or graph');
+    if (format === 'auto' && (!isPlainObject(data) || !('nodes' in data && 'edges' in data) || 'children' in data
+      || (opts.nodeId !== 'nodes' && opts.nodeId !== 'edges' && opts.nodeId in data))) return;
+    if (!isPlainObject(data) || !Array.isArray(data.nodes) || !Array.isArray(data.edges)) throw new TypeError('Graph data requires nodes and edges arrays');
+    if (opts.edgeTypes !== undefined) {
+      if (!isPlainObject(opts.edgeTypes)) throw new TypeError('edgeTypes must be a mapping of relationship types');
+      for (const [kind, style] of Object.entries(opts.edgeTypes)) {
+        if (!isPlainObject(style) || (style.label !== undefined && typeof style.label !== 'string')
+          || (style.lineStyle !== undefined && style.lineStyle !== 'solid' && style.lineStyle !== 'dashed')) {
+          throw new TypeError(`Invalid edgeTypes entry: ${kind}; expected a label and/or a solid or dashed lineStyle`);
+        }
+      }
+    }
+    if (opts.direction !== 't2b' || opts.compact || opts.verticalLevel || opts.draggable || opts.sortableSiblings) {
+      throw new Error('Graph mode uses a top-down layout without tree drag or sibling sorting');
+    }
+    const graph: GraphModel = { data: { nodes: [], edges: [] }, byId: new Map(), order: [] };
+    const validId = (id: unknown): id is OrgChart.Id => typeof id === 'string' ? id.length > 0 : typeof id === 'number' && Number.isFinite(id);
+    for (const item of data.nodes) {
+      if (!isPlainObject(item) || !validId(item[opts.nodeId])) throw new TypeError('Graph nodes require a nonempty string or finite numeric ID');
+      if ('children' in item || 'parent_id' in item) throw new Error('Graph nodes use edges, not children or parent_id');
+      const id = String(item[opts.nodeId]);
+      if (graph.byId.has(id)) throw new Error('Duplicate graph node ID: ' + id);
+      const record = { ...item };
+      graph.data.nodes.push(record);
+      graph.byId.set(id, { data: record, parents: new Set(), children: new Map(), rank: 0, collapsed: item.collapsed === true });
+    }
+    for (const edge of data.edges) {
+      if (!isPlainObject(edge) || !validId(edge.from) || !validId(edge.to)) throw new TypeError('Graph edges require from and to node IDs');
+      const from = graph.byId.get(String(edge.from)), to = graph.byId.get(String(edge.to));
+      if (!from || !to) throw new Error(`Unknown graph edge endpoint: ${edge.from} -> ${edge.to}`);
+      if (from.children.has(to)) throw new Error(`Duplicate graph edge: ${edge.from} -> ${edge.to}`);
+      if (edge.kind !== undefined && typeof edge.kind !== 'string') throw new TypeError('Graph edge kind must be a string');
+      const record: OrgChart.GraphEdge = { ...edge, from: edge.from, to: edge.to };
+      from.children.set(to, record);
+      to.parents.add(from);
+      graph.data.edges.push(record);
+    }
+    // Longest-path rank: a card is below every parent, including parents reached on a deeper path.
+    const remaining = new Map<GraphVertex, number>();
+    for (const v of graph.byId.values()) {
+      remaining.set(v, v.parents.size);
+      if (!v.parents.size) graph.order.push(v);
+    }
+    for (let i = 0; i < graph.order.length; i++) {
+      const v = graph.order[i];
+      for (const child of v.children.keys()) {
+        child.rank = Math.max(child.rank, v.rank + 1);
+        const n = remaining.get(child)! - 1;
+        remaining.set(child, n);
+        if (!n) graph.order.push(child);
+      }
+    }
+    if (graph.order.length !== graph.byId.size) throw new Error('Graph contains a reporting cycle');
+    for (const v of graph.order) if (v.rank + 1 >= opts.visibleLevel) v.collapsed = true;
+    return graph;
+  }
+
+  function requireTree(chart: RuntimeChart) {
+    if (chart.graph) throw new Error('This tree operation is not defined for graphs. Edit nodes/edges and call init({ data }) instead.');
+  }
+
+  function setGraphCollapsed(chart: RuntimeChart, node: HTMLElement, collapsed: boolean) {
+    const graph = chart.graph;
+    const v = graph?.byId.get(node.id);
+    if (!v || chart.nodeIndex.get(v.data) !== node || !graph) return;
+    v.collapsed = collapsed;
+    graph.refresh?.();
+  }
+
+  interface GraphSlot {
+    vertex?: GraphVertex;
+    up: GraphSlot[];
+    down: GraphSlot[];
+    rank: number;
+    x: number;
+    width: number;
+    height: number;
+  }
+  interface GraphHop {
+    a: GraphSlot;
+    b: GraphSlot;
+    start: number;
+    end: number;
+    track: number;
+    shown: boolean;
+  }
+
+  function orderGraphRanks(ranks: GraphSlot[][]) {
+    const sweep = (down: boolean) => {
+      for (let i = 0; i < ranks.length; i++) {
+        const row = ranks[down ? i : ranks.length - 1 - i];
+        const score = (slot: GraphSlot) => {
+          const neighbors = down ? slot.up : slot.down;
+          return neighbors.length ? neighbors.reduce((sum, n) => sum + n.x, 0) / neighbors.length : slot.x;
+        };
+        row.sort((a, b) => score(a) - score(b));
+        row.forEach((s, j) => { s.x = (j + 0.5) / row.length; });
+      }
+    };
+    ranks.forEach(row => row.forEach((s, i) => { s.x = (i + 0.5) / row.length; }));
+    for (let i = 0; i < 3; i++) { sweep(true); sweep(false); }
+  }
+
+  function positionGraphRanks(ranks: GraphSlot[][]) {
+    const gap = 24;
+    const widths = ranks.map(row => row.reduce((sum, s) => sum + s.width + gap, -gap));
+    const width = widths.reduce((max, w) => Math.max(max, w), 0);
+    ranks.forEach((row, i) => {
+      let left = (width - widths[i]) / 2;
+      for (const s of row) { s.x = left + s.width / 2; left += s.width + gap; }
+    });
+    // Pull cards towards their neighbors, keeping the established order and clearances.
+    for (let pass = 0; pass < 6; pass++) {
+      for (let i = 0; i < ranks.length; i++) {
+        const row = ranks[pass % 2 ? ranks.length - 1 - i : i];
+        let left = 0;
+        for (const s of row) {
+          const degree = s.up.length + s.down.length;
+          const wanted = degree ? (s.up.reduce((sum, n) => sum + n.x, 0)
+            + s.down.reduce((sum, n) => sum + n.x, 0)) / degree : s.x;
+          s.x = Math.max(left + s.width / 2, wanted);
+          left = s.x + s.width / 2 + gap;
+        }
+        let right = width;
+        for (let j = row.length - 1; j >= 0; j--) {
+          const s = row[j];
+          s.x = Math.min(s.x, right - s.width / 2);
+          right = s.x - s.width / 2 - gap;
+        }
+      }
+    }
+    return width;
+  }
+
+  function renderGraph(chart: RuntimeChart, el: HTMLElement, graph: GraphModel) {
+    const doc = el.ownerDocument, svgNS = 'http://www.w3.org/2000/svg';
+    const svg = doc.createElementNS(svgNS, 'svg');
+    svg.setAttribute('class', 'graph-lines');
+    svg.setAttribute('aria-hidden', 'true');
+    el.classList.add('graph-chart');
+    const stage = el.appendChild(doc.createElement('div'));
+    stage.className = 'graph-stage';
+    stage.appendChild(svg);
+    const ranks: GraphSlot[][] = [];
+    const slots = new Map<GraphVertex, GraphSlot>();
+    const addSlot = (rank: number, vertex?: GraphVertex): GraphSlot => {
+      const slot = { rank, vertex, up: [], down: [], x: 0, width: 12, height: 0 };
+      (ranks[rank] ||= []).push(slot);
+      return slot;
+    };
+    const cards = new Map<GraphVertex, HTMLElement>();
+    const toggles = new Map<GraphVertex, HTMLButtonElement>();
+    for (const v of graph.order) {
+      slots.set(v, addSlot(v.rank, v));
+      const card = chart.createNode(v.data);
+      cards.set(v, stage.appendChild(card));
+      card.classList.remove('slide-up');
+      if (!v.children.size) continue;
+      const toggle = card.appendChild(doc.createElement('button'));
+      toggle.type = 'button';
+      toggle.className = 'graph-toggle';
+      toggle.textContent = v.collapsed ? '+' : '−';
+      toggle.addEventListener('click', () => setGraphCollapsed(chart, card, !v.collapsed));
+      toggles.set(v, toggle);
+    }
+    const paths: { from: GraphVertex; to: GraphVertex; path: SVGPathElement; hops: GraphHop[] }[] = [];
+    const gaps: GraphHop[][] = ranks.map(() => []);
+    const styles = new Map(Object.entries(chart.options.edgeTypes ?? {}));
+    const kinds = new Set<string>();
+    for (const from of graph.order) {
+      for (const [to, edge] of from.children) {
+        const path = svg.appendChild(doc.createElementNS(svgNS, 'path'));
+        path.setAttribute('data-from', String(from.data[chart.options.nodeId]));
+        path.setAttribute('data-to', String(to.data[chart.options.nodeId]));
+        if (edge.kind !== undefined) {
+          kinds.add(edge.kind);
+          path.setAttribute('data-kind', edge.kind);
+          if (styles.get(edge.kind)?.lineStyle === 'dashed') path.setAttribute('stroke-dasharray', '6 4');
+        }
+        const hops: GraphHop[] = [];
+        let a = slots.get(from)!;
+        // Virtual slots reserve a passage through each intervening rank, not extra employees.
+        for (let rank = from.rank + 1; rank <= to.rank; rank++) {
+          const b = rank === to.rank ? slots.get(to)! : addSlot(rank);
+          const hop = { a, b, start: 0, end: 0, track: 0, shown: true };
+          a.down.push(b); b.up.push(a);
+          gaps[rank - 1].push(hop); hops.push(hop);
+          a = b;
+        }
+        paths.push({ from, to, path, hops });
+      }
+    }
+    if (kinds.size) {
+      const legend = el.appendChild(doc.createElement('ul'));
+      legend.className = 'graph-legend';
+      for (const kind of kinds) {
+        const style = styles.get(kind);
+        const item = legend.appendChild(doc.createElement('li'));
+        const swatch = item.appendChild(doc.createElement('span'));
+        swatch.setAttribute('aria-hidden', 'true');
+        swatch.style.borderTopStyle = style?.lineStyle ?? 'solid';
+        item.appendChild(doc.createTextNode(style?.label ?? kind));
+      }
+    }
+    orderGraphRanks(ranks);
+    // DOM/tab order follows visual order; the original graph and its edge order stay intact.
+    for (const row of ranks) for (const s of row) if (s.vertex) stage.appendChild(cards.get(s.vertex)!);
+    const visible = new Set<GraphVertex>();
+    let active: GraphVertex | undefined;
+    const highlight = (v?: GraphVertex) => {
+      active = v;
+      for (const [peer, card] of cards) {
+        card.classList.toggle('graph-muted', !!v && peer !== v && !v.parents.has(peer) && !v.children.has(peer));
+        card.classList.toggle('graph-selected', peer === v);
+      }
+      // Presentation attributes also survive SVG serialization during PNG/PDF export.
+      for (const { from, to, path } of paths) {
+        const related = v === from || v === to;
+        path.setAttribute('opacity', !v || related ? '1' : '0.2');
+        path.setAttribute('stroke-width', v && related ? '3' : '2');
+      }
+    };
+    const vertexAt = (target: EventTarget | null) => {
+      const card = isElementNode(target) ? target.closest<HTMLElement>('.node') : null;
+      return card && stage.contains(card) ? graph.byId.get(card.id) : undefined;
+    };
+    el.addEventListener('focusin', e => highlight(vertexAt(e.target)));
+    el.addEventListener('focusout', e => { if (!vertexAt(e.relatedTarget)) highlight(); });
+    el.addEventListener('click', e => highlight(vertexAt(e.target)));
+    el.addEventListener('keydown', e => { if (e.key === 'Escape') highlight(); });
+
+    const draw = () => {
+      for (const [v, card] of cards) {
+        if (card.classList.contains('hidden')) continue;
+        const s = slots.get(v)!;
+        s.width = card.offsetWidth; s.height = card.offsetHeight;
+      }
+      const width = positionGraphRanks(ranks);
+      // Keep consecutive virtual slots on one vertical line whenever their clearances overlap.
+      for (const { hops } of paths) {
+        if (hops.length < 2) continue;
+        let left = 0, right = width;
+        for (const { b } of hops.slice(0, -1)) {
+          const row = ranks[b.rank], j = row.indexOf(b);
+          left = Math.max(left, j ? row[j-1].x + row[j-1].width / 2 + 12 : 6);
+          right = Math.min(right, j+1 < row.length ? row[j+1].x - row[j+1].width / 2 - 12 : width - 6);
+        }
+        if (left <= right) {
+          const x = Math.max(left, Math.min(right, hops[0].a.x));
+          for (let i = 0; i + 1 < hops.length; i++) hops[i].b.x = x;
+        }
+      }
+      const heights = ranks.map(row => row.reduce((max, s) => Math.max(max, s.height), 0));
+      const tops = [0];
+      for (let rank = 0; rank < ranks.length; rank++) {
+        const hops = gaps[rank];
+        const tracks: number[] = [];
+        // Fan out ports in the same order as their neighbors. Unrelated horizontal
+        // spans may share a track only if there is daylight between them.
+        const occupied = new Map<number, GraphHop>();
+        const reserve = (x: number, h: GraphHop, room: number) => {
+          const near = Math.round(x);
+          for (let delta = 0; delta <= room; delta += 4) {
+            for (const candidate of delta ? [near - delta, near + delta] : [near]) {
+              if ([-2, -1, 0, 1, 2].every(dx => !occupied.has(candidate + dx) || occupied.get(candidate + dx) === h)) {
+                occupied.set(candidate, h);
+                return candidate;
+              }
+            }
+          }
+          return near;
+        };
+        // A vertical arrival must not coincide with another edge's vertical departure.
+        // Reserve through-lines first; a real card has more room to shift its ports.
+        for (const h of hops) if (!h.a.vertex) occupied.set(Math.round(h.a.x), h);
+        for (const h of hops) if (!h.b.vertex) h.b.x = reserve(h.b.x, h, 4);
+        const port = (h: GraphHop, s: GraphSlot, neighbors: GraphSlot[], other: GraphSlot) => {
+          if (!s.vertex) return Math.round(s.x);
+          const pitch = Math.min(10, s.width / (neighbors.length + 1));
+          const x = s.x + (neighbors.indexOf(other) - (neighbors.length - 1) / 2) * pitch;
+          return reserve(x, h, Math.min(12, s.width / 2 - Math.abs(x - s.x) - 2));
+        };
+        for (const s of ranks[rank]) s.down.sort((a, b) => a.x - b.x);
+        for (const s of ranks[rank + 1] || []) s.up.sort((a, b) => a.x - b.x);
+        for (const h of hops) {
+          h.start = port(h, h.a, h.a.down, h.b);
+          h.end = port(h, h.b, h.b.up, h.a);
+        }
+        const spans = hops.filter(h => h.start !== h.end)
+          .sort((a, b) => Math.min(a.start, a.end) - Math.min(b.start, b.end));
+        for (const h of spans) {
+          const left = Math.min(h.start, h.end);
+          let i = tracks.findIndex(right => right + 5 < left);
+          if (i < 0) i = tracks.length;
+          h.track = i;
+          tracks[i] = Math.max(h.start, h.end);
+        }
+        tops.push(tops[rank] + heights[rank] + 30 + tracks.length * 8);
+      }
+      let height = 0;
+      for (const [v, card] of cards) {
+        const s = slots.get(v)!;
+        card.style.left = `${Math.round(s.x - s.width / 2)}px`;
+        card.style.top = `${tops[s.rank]}px`;
+        if (visible.has(v)) height = Math.max(height, tops[s.rank] + s.height);
+      }
+      stage.style.width = `${width}px`; stage.style.height = `${height}px`;
+      svg.setAttribute('width', String(width)); svg.setAttribute('height', String(height));
+      const color = getWindow().getComputedStyle(el).getPropertyValue('--oc-line-color').trim() || '#ac4444';
+      for (const { from, to, hops } of paths) {
+        const shown = visible.has(from) && visible.has(to) && !from.collapsed;
+        for (const h of hops) h.shown = shown;
+      }
+      const trackY = (h: GraphHop) => tops[h.a.rank] + heights[h.a.rank] + 16 + h.track * 8;
+      for (const { path, hops } of paths) {
+        if (!hops[0].shown) { path.removeAttribute('d'); continue; }
+        const first = hops[0];
+        let d = `M ${first.start} ${tops[first.a.rank] + first.a.height}`;
+        for (const h of hops) {
+          const y = trackY(h), sign = Math.sign(h.end - h.start);
+          d += ` V ${y}`;
+          if (sign) {
+            const cuts = new Set<number>();
+            for (const other of gaps[h.a.rank]) {
+              if (other === h || !other.shown) continue;
+              const otherY = trackY(other);
+              const x = y < otherY ? other.start : other.end;
+              if ((x - h.start) * sign > 4 && (h.end - x) * sign > 4) cuts.add(x);
+            }
+            // Interrupt the horizontal stroke at a crossing; never imply a junction.
+            let last = h.start;
+            for (const x of [...cuts].sort((a, b) => sign * (a - b))) {
+              if ((x - last) * sign > 3) d += ` H ${x - sign * 3}`;
+              d += ` M ${x + sign * 3} ${y}`;
+              last = x + sign * 3;
+            }
+            d += ` H ${h.end}`;
+          }
+          d += ` V ${tops[h.b.rank]}`;
+        }
+        path.setAttribute('d', d);
+        path.setAttribute('stroke', color);
+        path.setAttribute('fill', 'none');
+      }
+    };
+    graph.refresh = () => {
+      visible.clear();
+      for (const v of graph.order) {
+        if (!v.parents.size && chart.options.visibleLevel !== 0) visible.add(v);
+        const shown = visible.has(v);
+        cards.get(v)!.classList.toggle('hidden', !shown);
+        if (shown) {
+          if (!v.collapsed) for (const child of v.children.keys()) visible.add(child);
+        }
+        const button = toggles.get(v);
+        if (button) {
+          button.textContent = v.collapsed ? '+' : '−';
+          button.setAttribute('aria-expanded', String(!v.collapsed));
+          button.setAttribute('aria-label', `${v.collapsed ? 'Expand' : 'Collapse'} reports: ${v.data[chart.options.nodeTitle] ?? v.data[chart.options.nodeId]}`);
+        }
+      }
+      highlight(active && visible.has(active) ? active : undefined);
+      draw();
+      chart.scheduleMinimapUpdate(true);
+    };
+    draw(); // Measure even the cards that start collapsed.
+    graph.refresh();
+    const Resize = getWindow().ResizeObserver;
+    if (Resize) {
+      const observer = new Resize(draw);
+      observer.observe(el);
+      cards.forEach(card => observer.observe(card));
+      graph.dispose = () => observer.disconnect();
+    }
   }
 
   function normalizeDatasource(data: OrgChart.DataSource<Record<string, unknown>>, nodeId: string) {
@@ -1107,6 +1503,8 @@ function createOrgChart(window: ChartWindow, document: Document) {
   }
 
   function releaseChart(orgChart: RuntimeChart) {
+    orgChart.graph?.dispose?.();
+    orgChart.graph = undefined;
     orgChart.detachMinimap();
     if (!orgChart.chart) {
       return;
@@ -1203,8 +1601,9 @@ function createOrgChart(window: ChartWindow, document: Document) {
     //
     init: function (opts?: Partial<OrgChart.Options>): RuntimeChart {
       const options = mergeChartOptions(this.defaultOptions, this.opts, opts);
+      const graph = makeGraph(options.data, options);
       const normalizedData = normalizeDatasource(options.data, options.nodeId);
-      const data = normalizedData === this.datasource ? normalizedData : cloneDatasource(normalizedData);
+      const data = graph?.data ?? (normalizedData === this.datasource ? normalizedData : cloneDatasource(normalizedData));
       options.data = data;
       this.opts = options;
       this.options = options;
@@ -1216,6 +1615,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
       let rootHierarchyElement;
 
       releaseChart(this);
+      this.graph = graph;
       chartElement = getDocument().createElement('div');
       chartElement.className = 'orgchart' + (this.options.chartClass !== '' ? ' ' + this.options.chartClass : '') + (this.options.direction !== 't2b' ? ' ' + this.options.direction : '');
       setState(chartElement, 'options', this.options);
@@ -1224,8 +1624,8 @@ function createOrgChart(window: ChartWindow, document: Document) {
       this.touchHandled = false;
       this.touchMoved = false;
       this.touchTargetNode = null;
-      this.bindNodeEvents(chartElement);
-      if (this.options.draggable || this.options.sortableSiblings) {
+      if (!graph) this.bindNodeEvents(chartElement);
+      if (!graph && (this.options.draggable || this.options.sortableSiblings)) {
         this.bindDragDrop(chartElement);
       }
       chartElement.addEventListener('click', function (event) {
@@ -1247,29 +1647,30 @@ function createOrgChart(window: ChartWindow, document: Document) {
       }
       const isListElementData = isListDatasource(data);
       const datasource = isListElementData ? this.buildJsonDS(data.firstElementChild) : data;
-      prepareNodeData(datasource);
+      if (!graph) prepareNodeData(datasource);
       this.datasource = datasource;
       setState(chartElement, 'datasource', datasource);
       this.options.data = datasource;
       this.opts.data = datasource;
-      rootNodesContainerElement = getDocument().createElement('ul');
-      rootNodesContainerElement.className = 'nodes';
-      chartElement.appendChild(rootNodesContainerElement);
-
-      if (!isListElementData && Array.isArray(datasource)) {
-        rootElement = rootNodesContainerElement;
-      } else {
-        rootHierarchyElement = getDocument().createElement('li');
-        rootHierarchyElement.className = 'hierarchy';
-        rootNodesContainerElement.appendChild(rootHierarchyElement);
-        rootElement = rootHierarchyElement;
+      if (!graph) {
+        rootNodesContainerElement = getDocument().createElement('ul');
+        rootNodesContainerElement.className = 'nodes';
+        chartElement.appendChild(rootNodesContainerElement);
+        if (!isListElementData && Array.isArray(datasource)) {
+          rootElement = rootNodesContainerElement;
+        } else {
+          rootHierarchyElement = getDocument().createElement('li');
+          rootHierarchyElement.className = 'hierarchy';
+          rootNodesContainerElement.appendChild(rootHierarchyElement);
+          rootElement = rootHierarchyElement;
+        }
+        this.buildHierarchy(rootElement, datasource);
       }
-
-      this.buildHierarchy(rootElement, datasource);
 
       if (chartContainerElement) {
         chartContainerElement.appendChild(chartElement);
       }
+      if (graph) renderGraph(this, chartElement, graph);
 
       // append the export button
       if (this.options.exportButton) {
@@ -2267,6 +2668,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
       }
       Object.assign(data, updates);
       Object.assign(getState(node, 'nodeData'), updates);
+      this.graph?.refresh?.();
       node.dispatchEvent(createTriggeredEvent('update.orgchart', { node, data }));
       this.scheduleMinimapUpdate(true);
       return node;
@@ -2325,7 +2727,29 @@ function createOrgChart(window: ChartWindow, document: Document) {
       return collectHierarchy(this, nodeElement, includeNodeData);
     },
     //
+    getGraph: function (): OrgChart.GraphData {
+      if (!this.graph) throw new Error('getGraph() requires a graph datasource');
+      return { nodes: this.graph.data.nodes.map(node => ({ ...node })), edges: this.graph.data.edges.map(edge => ({ ...edge })) };
+    },
+    getEdges: function (filter: Partial<OrgChart.GraphEdge> = {}): OrgChart.GraphEdge[] {
+      if (!this.graph) throw new Error('getEdges() requires a graph datasource');
+      return this.graph.data.edges.filter(edge =>
+        (filter.from === undefined || String(filter.from) === String(edge.from)) &&
+        (filter.to === undefined || String(filter.to) === String(edge.to)) &&
+        (filter.kind === undefined || filter.kind === edge.kind)
+      ).map(edge => ({ ...edge }));
+    },
+    getParents: function (node: HTMLElement): HTMLElement[] {
+      if (this.graph) {
+        const v = this.graph.byId.get(node.id);
+        if (!v || this.nodeIndex.get(v.data) !== node) return [];
+        return Array.from(v.parents, parent => this.nodeIndex.get(parent.data)!);
+      }
+      const parent = this.getParent(node);
+      return parent ? [parent] : [];
+    },
     getHierarchy: function (includeNodeData = false) {
+      if (this.graph) return 'Error: graph data has no single hierarchy; use getGraph()';
       const chartElement = this.chart;
       let nodeElements;
 
@@ -2408,6 +2832,10 @@ function createOrgChart(window: ChartWindow, document: Document) {
 
       relation = relation || 'self';
       if (relation === 'parent') {
+        if (this.graph) {
+          const parents = this.getParents(nodeElement);
+          return { exist: parents.length > 0, visible: parents.some(parent => !parent.closest('.hidden')) };
+        }
         const parentElement = this.getParent(nodeElement);
         return { exist: !!parentElement, visible: !!parentElement && this.getNodeState(parentElement).visible };
       } else if (relation === 'children') {
@@ -2456,6 +2884,13 @@ function createOrgChart(window: ChartWindow, document: Document) {
       return relation === 'parent' ? null : [];
     }
 
+    if (this.graph) {
+      const v = this.graph.byId.get(nodeElement.id);
+      if (!v || this.nodeIndex.get(v.data) !== nodeElement) return relation === 'parent' ? null : [];
+      if (relation === 'parent') return v.parents.size === 1 ? this.getParents(nodeElement)[0] : null;
+      const related = relation === 'children' ? v.children.keys() : new Set(Array.from(v.parents).flatMap(p => Array.from(p.children.keys())).filter(s => s !== v));
+      return Array.from(related, peer => this.nodeIndex.get(peer.data)!);
+    }
     if (relation === 'parent') {
       if (nodeElement.parentElement && nodeElement.parentElement.classList.contains('node')) {
         return nodeElement.parentElement;
@@ -2523,6 +2958,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
     },
     // recursively hide the ancestor node and sibling nodes of the specified node
     hideParent: function (nodeEl: HTMLElement) {
+      requireTree(this);
       const nodeElement = getElement(nodeEl);
       let parentEl;
       let chartElement;
@@ -2574,6 +3010,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
     },
     // show the parent node of the specified node
     showParent: function (nodeEl: HTMLElement) {
+      requireTree(this);
       const orgChart = this;
       const nodeElement = getElement(nodeEl);
       let parentEl;
@@ -2644,6 +3081,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
     },
     // recursively hide the descendant nodes of the specified node
     hideChildren: function (nodeEl: HTMLElement) {
+      if (this.graph) { setGraphCollapsed(this, nodeEl, true); return; }
       const orgChart = this;
       const nodeElement = getElement(nodeEl);
       let hierarchyElement;
@@ -2714,6 +3152,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
     },
     // show the children nodes of the specified node
     showChildren: function (nodeEl: HTMLElement) {
+      if (this.graph) { setGraphCollapsed(this, nodeEl, false); return; }
       const orgChart = this;
       const nodeElement = getElement(nodeEl);
       let hierarchyElement;
@@ -2839,6 +3278,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
     },
     // hide the sibling nodes of the specified node
     hideSiblings: function (nodeEl: HTMLElement, direction?: 'left' | 'right') {
+      requireTree(this);
       const orgChart = this;
       const nodeElement = getElement(nodeEl);
       let chartElement;
@@ -2983,6 +3423,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
     },
     // show the sibling nodes of the specified node
     showSiblings: function (nodeEl: HTMLElement, direction?: 'left' | 'right') {
+      requireTree(this);
       const orgChart = this;
       const nodeElement = getElement(nodeEl);
       let nodeContainerElement;
@@ -3470,6 +3911,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
       }
     },
     addAncestors: function (data: OrgChart.NodeData, parentId: OrgChart.Id) {
+      requireTree(this);
       data = cloneDatasource(data);
       const rootHierarchyElement = this.chart ? this.chart.querySelector(':scope > .nodes > .hierarchy') : null;
       let originalRootChildren;
@@ -3501,6 +3943,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
       this.refreshNodeControls(targetParentNodeElement);
     },
     addDescendants:function (data: Branches, parentEl: HTMLElement) {
+      requireTree(this);
       const orgChart = this;
       const parentElement = getElement(parentEl);
       let descendantsElement;
@@ -4737,6 +5180,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
     },
     // exposed method
     addChildren: function (nodeEl: HTMLElement, data: Branches) {
+      requireTree(this);
       const nodeElement = getElement(nodeEl);
 
       if (!nodeElement) {
@@ -4803,6 +5247,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
     },
     // exposed method
     addParent: function (currentRootEl: HTMLElement, data: OrgChart.NodeData) {
+      requireTree(this);
       const currentRootElement = getElement(currentRootEl);
 
       if (!currentRootElement) {
@@ -4949,6 +5394,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
     },
     //
     addSiblings: function (nodeEl: HTMLElement, data: OrgChart.NodeData | Branches, position?: OrgChart.SiblingPosition) {
+      requireTree(this);
       const nodeElement = getElement(nodeEl);
       let nodesContainerElement;
 
@@ -5007,6 +5453,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
     },
     // remove node and its descendent nodes
     removeNodes: function (nodeEl: HTMLElement) {
+      requireTree(this);
       const nodeElement = getElement(nodeEl);
       let hierarchyElement;
       let wrapperElement;
@@ -5334,6 +5781,9 @@ interface OrgChart<T extends object = Record<string, unknown>> {
   getHierarchy(includeNodeData?: false): OrgChart.Hierarchy | string;
   getHierarchy(includeNodeData: true): OrgChart.Hierarchy<T> | string;
   getHierarchy(includeNodeData: boolean): OrgChart.Hierarchy | OrgChart.Hierarchy<T> | string;
+  getGraph(): OrgChart.GraphData<T>;
+  getEdges(filter?: Partial<OrgChart.GraphEdge>): OrgChart.GraphEdge[];
+  getParents(node: HTMLElement): HTMLElement[];
   getFlatDatasource(): (T & { id: OrgChart.Id; parent_id: OrgChart.Id | null; family_id?: string })[] | string;
   getNodeState(node: HTMLElement, relation?: OrgChart.Relation | 'self'): { exist: boolean; visible: boolean };
   getParent(node: HTMLElement): HTMLElement | null;
@@ -5367,13 +5817,18 @@ declare namespace OrgChart {
     children?: Branches<T>; className?: string; collapsed?: boolean; hybrid?: boolean; compact?: boolean;
   };
   type Branches<T extends object> = NodeData<T>[] | NodeData<T>[][];
-  type DataSource<T extends object = Record<string, unknown>> = HTMLUListElement | NodeData<T> | Branches<T>;
+  type GraphEdge = { from: Id; to: Id; kind?: string };
+  type EdgeType = { label?: string; lineStyle?: 'solid' | 'dashed' };
+  type GraphData<T extends object = Record<string, unknown>> = { nodes: (NodeData<T> & { children?: never; parent_id?: never })[]; edges: GraphEdge[] };
+  type DataSource<T extends object = Record<string, unknown>> = HTMLUListElement | NodeData<T> | Branches<T> | GraphData<T>;
   type HierarchyNode<T extends object> = T & { id: Id; children?: HierarchyNode<T>[] | HierarchyNode<T>[][] };
   type Hierarchy<T extends object = object> = HierarchyNode<T> | HierarchyNode<T>[][];
   type Icon = 'theme' | 'parentNode' | 'expandToUp' | 'collapseToDown' | 'collapseToLeft' | 'expandToRight'
     | 'backToCompact' | 'backToLoose' | 'collapsed' | 'expanded' | 'spinner';
   interface ChartOptions<T extends object = Record<string, unknown>> {
     data: DataSource<T>;
+    dataFormat?: 'auto' | 'tree' | 'graph';
+    edgeTypes?: Record<string, EdgeType>;
     chartContainer?: Container;
     container?: Container;
     direction?: 't2b' | 'b2t' | 'l2r' | 'r2l';

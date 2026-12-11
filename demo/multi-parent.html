@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart: Managers on different levels</title>
+  <link rel="icon" href="img/logo.png">
+  <link rel="stylesheet" href="css/orgchart.css">
+  <link rel="stylesheet" href="css/style.css">
+  <style>#chart-container { height: auto; }</style>
+</head>
+<body>
+  <section class="demo-notes">
+    <h1>One assistant, three managers</h1>
+    <p>The shared assistant reports to the sponsor, finance lead and operations lead.
+      Collapse their reports one at a time: only closing the last path hides the assistant.
+      The specialist also reports directly to Finance. Click or tab to a card to trace just
+      its managers and direct reports; press Escape to see all relationships again.</p>
+    <button type="button" id="png">Export visible PNG</button>
+    <button type="button" id="pdf">Export visible PDF</button>
+    <details>
+      <summary>Edit or copy the complete graph as JSON</summary>
+      <textarea id="graph-data" rows="8" cols="40" aria-label="Graph JSON"></textarea>
+      <button type="button" id="reload">Reload edited graph</button>
+    </details>
+    <output id="message" aria-live="polite"></output>
+  </section>
+  <div id="chart-container"></div>
+  <script src="js/html2canvas.min.js"></script>
+  <script src="js/jspdf.umd.min.js"></script>
+  <script src="js/orgchart.js"></script>
+  <script>
+    const data = {
+      nodes: [
+        { id: 'ceo', name: 'CEO' }, { id: 'sponsor', name: 'Sponsor' },
+        { id: 'cfo', name: 'Finance director' }, { id: 'finance', name: 'Finance lead' },
+        { id: 'vp', name: 'Operations VP' }, { id: 'region', name: 'Regional manager' },
+        { id: 'ops', name: 'Operations lead' }, { id: 'assistant', name: 'Shared assistant' },
+        { id: 'specialist', name: 'Specialist' }
+      ],
+      edges: [
+        { from: 'ceo', to: 'sponsor' }, { from: 'ceo', to: 'cfo' }, { from: 'ceo', to: 'vp' },
+        { from: 'cfo', to: 'finance' }, { from: 'vp', to: 'region' }, { from: 'region', to: 'ops' },
+        { from: 'sponsor', to: 'assistant' }, { from: 'finance', to: 'assistant' },
+        { from: 'ops', to: 'assistant' }, { from: 'assistant', to: 'specialist' },
+        { from: 'finance', to: 'specialist' }
+      ]
+    };
+    const chart = new OrgChart('#chart-container', { data });
+    const editor = document.getElementById('graph-data');
+    const message = document.getElementById('message');
+    editor.value = JSON.stringify(chart.getGraph(), null, 2);
+    document.getElementById('reload').onclick = () => {
+      try {
+        const graph = JSON.parse(editor.value);
+        if (!Array.isArray(graph?.nodes) || !Array.isArray(graph?.edges)) throw new Error('Expected nodes and edges arrays');
+        chart.init({ data: { nodes: graph.nodes, edges: graph.edges } });
+        editor.value = JSON.stringify(chart.getGraph(), null, 2);
+        message.textContent = 'Graph reloaded.';
+      } catch (error) { message.textContent = error.message; }
+    };
+    for (const format of ['png', 'pdf']) {
+      document.getElementById(format).onclick = async () => {
+        try { await chart.export('matrix', format); }
+        catch (error) { message.textContent = error.message; }
+      };
+    }
+  </script>
+</body>
+</html>

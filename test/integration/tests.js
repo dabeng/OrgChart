@@ -149,6 +149,98 @@ describe('orgchart -- integration tests', function () {
     $container.innerHTML = '';
   });
 
+  it('round-trips an unordered graph with multiple roots, custom IDs and shared descendants', function () {
+    const data = {
+      nodes: [4, 3, 2, 1, 0].map(key => ({ key, name: String(key) })),
+      edges: [{ from: 0, to: 2 }, { from: 2, to: 3 }, { from: 1, to: 3 }, { from: 0, to: 3 },
+        { from: 3, to: 4 }, { from: 1, to: 4 }]
+    };
+    oc.init({ nodeId: 'key', data });
+    const card = key => document.getElementById(String(key));
+    oc.chart.querySelectorAll('.node').should.have.length(5);
+    oc.getParents(card(3)).map(node => node.id).should.have.members(['2', '1', '0']);
+    should.equal(oc.getParent(card(3)), null);
+    oc.hideChildren(card(0));
+    oc.getNodeState(card(2)).visible.should.equal(false);
+    oc.getNodeState(card(3)).visible.should.equal(true);
+    oc.hideChildren(card(1));
+    oc.getNodeState(card(4)).visible.should.equal(false);
+    oc.showChildren(card(0));
+    oc.getNodeState(card(4)).visible.should.equal(true);
+    oc.getGraph().should.deep.equal(data);
+    const copy = oc.getGraph();
+    copy.edges.pop();
+    copy.nodes[0].name = 'Reloaded';
+    oc.getGraph().should.deep.equal(data);
+    oc.init({ data: copy });
+    oc.getParents(card(4)).map(node => node.id).should.deep.equal(['3']);
+    oc.getGraph().should.deep.equal(copy);
+    oc.updateNode(4, { name: 'Updated' });
+    copy.nodes[0].name.should.equal('Reloaded');
+    oc.getGraph().nodes[0].name.should.equal('Updated');
+    oc.getFlatDatasource().should.include('getGraph()');
+    (() => oc.removeNodes(card(2))).should.throw(/tree operation/);
+    oc.init({ data: ds, nodeId: 'id' });
+    oc.getHierarchy().should.deep.equal(hierarchy);
+  });
+
+  it('queries typed edges in input order without losing hidden or unstyled relationships on reload', function () {
+    const data = { nodes: [0, 1, 2, 3].map(key => ({ key })), edges: [
+      { from: 1, to: 0, kind: 'project' }, { from: 2, to: 0, kind: 'mentor' }, { from: 1, to: 3 }
+    ] };
+    oc.init({ nodeId: 'key', data, edgeTypes: { project: { label: 'Delivery', lineStyle: 'dashed' } } });
+    oc.hideChildren(document.getElementById('1'));
+    oc.hideChildren(document.getElementById('2'));
+    oc.getEdges({ to: '0' }).should.deep.equal(data.edges.slice(0, 2));
+    const selected = oc.getEdges({ from: '1', to: 0, kind: 'project' });
+    selected.should.deep.equal([data.edges[0]]);
+    selected[0].kind = 'other';
+    oc.getEdges({ from: 2, kind: 'project' }).should.deep.equal([]);
+    oc.init({ data: oc.getGraph() });
+    oc.getEdges().should.deep.equal(data.edges);
+    oc.chart.querySelector('[data-kind="project"]').getAttribute('stroke-dasharray').should.equal('6 4');
+    oc.chart.querySelector('[data-kind="mentor"]').hasAttribute('stroke-dasharray').should.equal(false);
+    oc.chart.querySelector('.graph-legend').textContent.should.include('Delivery').and.include('mentor');
+    const old = oc.chart;
+    (() => oc.init({ data: { ...data, edges: [...data.edges, { from: 1, to: 0, kind: 'other' }] } })).should.throw(/Duplicate/);
+    (() => oc.setOptions('edgeTypes', { project: { lineStyle: 'curve' } })).should.throw(/edgeTypes/);
+    oc.chart.should.equal(old);
+  });
+
+  it('disambiguates legacy node fields without switching ordinary trees to SVG', function () {
+    const data = { name: 'Legacy root', nodes: [], edges: [] };
+    oc.init({ dataFormat: 'tree', data });
+    oc.chart.querySelector('.title').textContent.should.equal('Legacy root');
+    should.equal(oc.chart.querySelector('.graph-lines'), null);
+    (() => oc.getEdges()).should.throw(/graph datasource/);
+    const tree = oc.chart;
+    (() => oc.init({ dataFormat: 'graph', data: ds })).should.throw(/arrays/);
+    oc.chart.should.equal(tree);
+    oc.init({ dataFormat: 'auto', data: { nodes: [{ id: 0 }], edges: [] } });
+    oc.getGraph().nodes.should.have.length(1);
+    should.equal(oc.chart.querySelector('.graph-legend'), null);
+  });
+
+  it('rejects invalid graph input without replacing a working chart', function () {
+    const original = oc.chart;
+    for (const [data, error] of [
+      [{ nodes: null, edges: [] }, /arrays/],
+      [{ nodes: [{ id: '' }], edges: [] }, /ID/],
+      [{ nodes: [{ id: 1 }, { id: '1' }], edges: [] }, /Duplicate/],
+      [{ nodes: [{ id: 1, children: [] }], edges: [] }, /children/],
+      [{ nodes: [{ id: 1 }], edges: [{ from: 1, to: 0 }] }, /endpoint/],
+      [{ nodes: [{ id: 1 }], edges: [{ from: NaN, to: 1 }] }, /IDs/],
+      [{ nodes: [{ id: 1 }, { id: 2 }], edges: [{ from: 1, to: 2, kind: 7 }] }, /kind/],
+      [{ nodes: [{ id: 1 }], edges: [{ from: 1, to: 1 }] }, /cycle/],
+      [{ nodes: [{ id: 1 }, { id: 2 }], edges: [{ from: 1, to: 2 }, { from: 2, to: 1 }] }, /cycle/],
+      [{ nodes: [{ id: 1 }, { id: 2 }], edges: [{ from: 1, to: 2 }, { from: '1', to: '2' }] }, /Duplicate/]
+    ]) {
+      (() => oc.init({ data })).should.throw(error);
+      oc.chart.should.equal(original);
+      oc.getHierarchy().should.deep.equal(hierarchy);
+    }
+  });
+
   it('addParent()', function () {
     const expectedHierarchy = {
       id: 'n0',

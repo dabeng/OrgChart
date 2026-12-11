@@ -20,6 +20,9 @@ interface OrgChart<T extends object = Record<string, unknown>> {
     getHierarchy(includeNodeData?: false): OrgChart.Hierarchy | string;
     getHierarchy(includeNodeData: true): OrgChart.Hierarchy<T> | string;
     getHierarchy(includeNodeData: boolean): OrgChart.Hierarchy | OrgChart.Hierarchy<T> | string;
+    getGraph(): OrgChart.GraphData<T>;
+    getEdges(filter?: Partial<OrgChart.GraphEdge>): OrgChart.GraphEdge[];
+    getParents(node: HTMLElement): HTMLElement[];
     getFlatDatasource(): (T & {
         id: OrgChart.Id;
         parent_id: OrgChart.Id | null;
@@ -73,7 +76,23 @@ declare namespace OrgChart {
         compact?: boolean;
     };
     type Branches<T extends object> = NodeData<T>[] | NodeData<T>[][];
-    type DataSource<T extends object = Record<string, unknown>> = HTMLUListElement | NodeData<T> | Branches<T>;
+    type GraphEdge = {
+        from: Id;
+        to: Id;
+        kind?: string;
+    };
+    type EdgeType = {
+        label?: string;
+        lineStyle?: 'solid' | 'dashed';
+    };
+    type GraphData<T extends object = Record<string, unknown>> = {
+        nodes: (NodeData<T> & {
+            children?: never;
+            parent_id?: never;
+        })[];
+        edges: GraphEdge[];
+    };
+    type DataSource<T extends object = Record<string, unknown>> = HTMLUListElement | NodeData<T> | Branches<T> | GraphData<T>;
     type HierarchyNode<T extends object> = T & {
         id: Id;
         children?: HierarchyNode<T>[] | HierarchyNode<T>[][];
@@ -82,6 +101,8 @@ declare namespace OrgChart {
     type Icon = 'theme' | 'parentNode' | 'expandToUp' | 'collapseToDown' | 'collapseToLeft' | 'expandToRight' | 'backToCompact' | 'backToLoose' | 'collapsed' | 'expanded' | 'spinner';
     interface ChartOptions<T extends object = Record<string, unknown>> {
         data: DataSource<T>;
+        dataFormat?: 'auto' | 'tree' | 'graph';
+        edgeTypes?: Record<string, EdgeType>;
         chartContainer?: Container;
         container?: Container;
         direction?: 't2b' | 'b2t' | 'l2r' | 'r2l';

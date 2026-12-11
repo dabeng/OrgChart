@@ -40,6 +40,144 @@ describe('orgchart browser option compatibility', function () {
     }
   });
 
+  it('keeps graph routes clear of cards and remaining cards still when shared paths close', async function () {
+    const result = await page.evaluate(() => {
+      // The first two ranks contain K3,3: no ordering can remove every crossing.
+      const upper = ['a', 'b', 'c'], middle = ['x', 'y', 'z'];
+      const data = {
+        nodes: [...upper, ...middle, 'shared'].map(id => ({ id, name: id })),
+        edges: [...upper.flatMap(from => middle.map(to => ({ from, to }))),
+          ...['x', 'z', 'b'].map(from => ({ from, to: 'shared' }))]
+      };
+      const oc = new OrgChart('#chart-container', { data });
+      const boxes = Array.from(oc.chart.querySelectorAll('.node'), card => ({
+        id: card.id, left: card.offsetLeft, top: card.offsetTop,
+        right: card.offsetLeft + card.offsetWidth, bottom: card.offsetTop + card.offsetHeight
+      }));
+      const lines = [...oc.chart.querySelectorAll('path[d]')];
+      const hits = [];
+      for (const p of lines) {
+        for (let i = 1; i < p.getTotalLength(); i += 3) {
+          const point = p.getPointAtLength(i);
+          if (boxes.some(r => point.x > r.left && point.x < r.right && point.y > r.top && point.y < r.bottom)) {
+            hits.push([p.dataset.from, p.dataset.to]); break;
+          }
+        }
+      }
+      const crossRank = lines.find(p => p.dataset.from === 'b' && p.dataset.to === 'shared');
+      const { x, width } = crossRank.getBBox();
+      const inside = x >= Math.min(...boxes.map(r => r.left)) && x + width <= Math.max(...boxes.map(r => r.right));
+      const gapAtCrossing = lines.some(p => p.getAttribute('d').includes(' M '));
+      oc.hideChildren(document.getElementById('b'));
+      const shifted = boxes.filter(r => {
+        const card = document.getElementById(r.id);
+        return r.left !== card.offsetLeft || r.top !== card.offsetTop;
+      });
+      return { inside, gapAtCrossing, hits, shifted };
+    });
+    chai.expect(result).to.deep.equal({ inside: true, gapAtCrossing: true, hits: [], shifted: [] });
+  });
+
+  it('exports actual graph connectors, including a cross-rank route, and omits collapsed routes', async function () {
+    await page.addScriptTag({ path: require.resolve('html2canvas/dist/html2canvas.min.js') });
+    await page.addScriptTag({ path: require.resolve('jspdf/dist/jspdf.umd.min.js') });
+    const result = await page.evaluate(async () => {
+      const oc = new OrgChart('#chart-container', { exportScale: 1, data: {
+        nodes: ['root', 'manager', 'shared'].map(id => ({ id, name: id })),
+        edges: [{ from: 'root', to: 'manager' }, { from: 'manager', to: 'shared' }, { from: 'root', to: 'shared' }]
+      } });
+      HTMLAnchorElement.prototype.click = function () {};
+      oc.chart.style.setProperty('--oc-line-color', '#136af7');
+      const routes = Array.from(oc.chart.querySelectorAll('path'));
+      const bounds = oc.chart.getBoundingClientRect();
+      const points = routes.map(path => {
+        const p = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+        return { x: p.x - bounds.left, y: p.y - bounds.top };
+      });
+      let pdfBytes;
+      window.jsPDF = function (options) {
+        const doc = new window.jspdf.jsPDF(options);
+        doc.save = () => { pdfBytes = doc.output('arraybuffer').byteLength; };
+        return doc;
+      };
+      const frames = [];
+      for (const collapsed of [false, true]) {
+        const manager = document.getElementById('manager');
+        if (collapsed) oc.hideChildren(manager);
+        else oc.showChildren(manager);
+        const canvas = await oc.export('matrix', collapsed ? 'pdf' : 'png');
+        const ctx = canvas.getContext('2d');
+        frames.push(points.map(point => {
+          const rgba = ctx.getImageData(point.x - 2, point.y - 2, 5, 5).data;
+          return rgba.some((v, i) => i % 4 === 2 && v > 195 && rgba[i - 2] < 80);
+        }));
+      }
+      return { frames, pdfBytes };
+    });
+    chai.expect(result.frames).to.deep.equal([[true, true, true], [true, true, false]]);
+    chai.expect(result.pdfBytes).to.be.greaterThan(500);
+  });
+
+  it('keeps the minimap and sized HTML templates usable with typed graph edges', async function () {
+    const result = await page.evaluate(() => {
+      const oc = new OrgChart('#chart-container', { minimap: true, data: {
+        nodes: ['a', 'b', 'x'].map(id => ({ id })), edges: [{ from: 'a', to: 'x' }, { from: 'b', to: 'x', kind: 'project' }]
+      }, nodeTemplate: n => `<strong style="display:block;width:${n.id === 'x' ? 200 : 80}px">${n.id}</strong>` });
+      const previewCount = () => {
+        oc.updateMinimap(true);
+        return document.querySelectorAll('.orgchart-minimap-node').length;
+      };
+      const node = id => oc.chart.querySelector('#' + id);
+      const wider = node('x').offsetWidth - node('a').offsetWidth;
+      const counts = [previewCount()];
+      oc.hideChildren(node('a')); counts.push(previewCount());
+      oc.hideChildren(node('b')); counts.push(previewCount());
+      oc.showChildren(node('a')); counts.push(previewCount());
+      oc.destroy();
+      return { wider, counts, removed: !document.querySelector('.orgchart-minimap') };
+    });
+    chai.expect(result).to.deep.equal({ wider: 120, counts: [3, 3, 2, 3], removed: true });
+  });
+
+  it('keeps relationship dashes in PNG and in the image embedded in PDF', async function () {
+    await page.addScriptTag({ path: require.resolve('html2canvas/dist/html2canvas.min.js') });
+    await page.addScriptTag({ path: require.resolve('jspdf/dist/jspdf.umd.min.js') });
+    const result = await page.evaluate(async () => {
+      const oc = new OrgChart('#chart-container', { exportScale: 2,
+        edgeTypes: { project: { lineStyle: 'dashed' } }, data: {
+          nodes: ['a', 'b', 'x', 'y'].map(id => ({ id, name: id })),
+          edges: [{ from: 'a', to: 'x' }, { from: 'b', to: 'y', kind: 'project' }]
+        } });
+      HTMLAnchorElement.prototype.click = function () {};
+      let embedded, pdfBytes;
+      window.jsPDF = function (options) {
+        const doc = new window.jspdf.jsPDF(options), add = doc.addImage.bind(doc);
+        doc.addImage = (image, ...args) => { embedded = image; return add(image, ...args); };
+        doc.save = () => { pdfBytes = doc.output('arraybuffer').byteLength; };
+        return doc;
+      };
+      oc.chart.style.setProperty('--oc-line-color', '#136af7');
+      oc.showChildren(document.getElementById('b'));
+      const canvas = await oc.export('matrix', 'png');
+      const bounds = oc.chart.getBoundingClientRect(), ctx = canvas.getContext('2d');
+      const ink = Array.from(oc.chart.querySelectorAll('path'), path => {
+        const samples = [];
+        for (let d = 2; d < path.getTotalLength() - 2; d++) {
+          const p = path.getPointAtLength(d).matrixTransform(path.getScreenCTM());
+          const rgba = ctx.getImageData((p.x - bounds.left) * 2, (p.y - bounds.top) * 2, 1, 1).data;
+          samples.push(rgba[0] < 80 && rgba[2] > 195);
+        }
+        return samples;
+      });
+      await oc.export('matrix', 'pdf');
+      return { solid: ink[0].length > 0 && ink[0].every(Boolean),
+        dashed: ink[1].includes(true) && ink[1].includes(false),
+        sameImage: embedded === canvas.toDataURL(), pdfBytes };
+    });
+    chai.expect(result).to.include({ solid: true, dashed: true, sameImage: true });
+    chai.expect(result.pdfBytes).to.be.greaterThan(500);
+  });
+
   for (const shape of ['five nodes spread over 72000px', '721 nodes in a narrow column']) {
     it('large export includes every node: ' + shape, async function () {
       await page.addScriptTag({ path: require.resolve('html2canvas/dist/html2canvas.min.js') });

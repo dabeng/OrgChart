@@ -33,6 +33,20 @@ const options: OrgChart.Options<Employee> = {
   chartContainer: root, data: { key: 1, department: 'Engineering' }
 };
 new OrgChart(options);
+const matrix: OrgChart.GraphData<Employee> = {
+  nodes: [{ key: 0, department: 'Engineering' }, { key: 1, department: 'Product' }],
+  edges: [{ from: 0, to: 1, kind: 'project' }]
+};
+const graphChart = new OrgChart<Employee>(root, { nodeId: 'key', data: matrix });
+graphChart.init({ data: graphChart.getGraph() });
+graphChart.getGraph().nodes[0].department.toLowerCase();
+graphChart.getParents(root).forEach(node => node.focus());
+graphChart.setOptions({ dataFormat: 'graph', edgeTypes: { project: { label: 'Delivery', lineStyle: 'dashed' } } });
+graphChart.getEdges({ to: 0, kind: 'project' }).forEach(edge => edge.kind?.toUpperCase());
+// @ts-expect-error Line styles describe a solid or a dashed connector.
+graphChart.setOptions('edgeTypes', { project: { lineStyle: 'curve' } });
+// @ts-expect-error Graph relationships belong in edges, not in employee records.
+matrix.nodes.push({ key: 2, department: 'Design', parent_id: 0 });
 // @ts-expect-error Unknown direction.
 chart.setOptions('direction', 'horizontal');
 // @ts-expect-error Marketing is not a numeric employee identifier.
