@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart: Bicycle parts tree</title>
+  <link rel="icon" href="img/logo.png">
+  <link rel="stylesheet" href="css/orgchart.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <section class="demo-notes">
+    <h1>One bolt, two places in the parts tree</h1>
+    <p>This partial bill of materials covers a bicycle's brakes and bottle cage. Each card
+      shows the quantity per parent and the quantity for the order. The same M5 bolt has
+      two positions in the tree but only one line on the picking list.</p>
+    <label>Order size
+      <select id="batch"><option value="1">1 bicycle</option><option value="5">5 bicycles</option><option value="20">20 bicycles</option></select>
+    </label>
+  </section>
+  <div id="chart-container"></div>
+  <section class="demo-notes">
+    <h2>Parts to pick</h2>
+    <p>Only leaf parts are counted. Collapsing an assembly does not remove its requirements.</p>
+    <ul id="picking-list" aria-live="polite"></ul>
+  </section>
+  <script src="js/orgchart.js"></script>
+  <script>
+    const assembly = { id: 'bike', name: 'Bicycle', qty: 1, children: [
+      { id: 'brakes', name: 'Brake set', qty: 1, children: [
+        { id: 'caliper', name: 'Brake caliper', qty: 2, children: [
+          { id: 'brake-bolt', sku: 'M5', name: 'M5 bolt', qty: 2 },
+          { id: 'pads', sku: 'PAD', name: 'Brake pad pair', qty: 1 }
+        ] }
+      ] },
+      { id: 'cage', name: 'Bottle cage', qty: 1, children: [
+        { id: 'cage-bolt', sku: 'M5', name: 'M5 bolt', qty: 2 },
+        { id: 'washer', sku: 'W5', name: 'Washer', qty: 2 }
+      ] }
+    ] };
+    const batch = document.getElementById('batch');
+    const chart = new OrgChart('#chart-container', { data: assembly, nodeContent: 'quantity' });
+    function updateOrder() {
+      const parts = new Map();
+      function visit(node, parentsNeeded) {
+        const needed = node.qty * parentsNeeded;
+        const quantity = node === assembly ? `${needed} ordered` : `${node.qty} per parent · ${needed} total`;
+        chart.updateNode(node.id, { quantity });
+        if (node.children) {
+          node.children.forEach(child => visit(child, needed));
+        } else {
+          const part = parts.get(node.sku) || { name: node.name, total: 0 };
+          part.total += needed;
+          parts.set(node.sku, part);
+        }
+      }
+      visit(assembly, Number(batch.value));
+      const list = document.getElementById('picking-list');
+      list.replaceChildren();
+      for (const [sku, part] of parts) {
+        const li = list.appendChild(document.createElement('li'));
+        li.textContent = `${sku} — ${part.name}: ${part.total}`;
+      }
+    }
+    batch.addEventListener('change', updateOrder);
+    updateOrder();
+  </script>
+</body>
+</html>

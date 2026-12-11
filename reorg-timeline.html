@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart: Replay a reorganization</title>
+  <link rel="icon" href="img/logo.png">
+  <link rel="stylesheet" href="css/orgchart.css">
+  <link rel="stylesheet" href="css/style.css">
+  <style>#assignments { white-space: pre-wrap; overflow-wrap: anywhere; }</style>
+</head>
+<body>
+  <section class="demo-notes">
+    <h1>Replay the Studio handover</h1>
+    <p>Studio moves from Product to Design. During the handover both directors manage the
+      same team. Its research group moves with it, without anyone being duplicated.</p>
+    <label>Organization as of
+      <select id="as-of">
+        <option value="2025-03-31">March 31 · Before handover</option>
+        <option value="2025-04-01" selected>April 1 · Joint management begins</option>
+        <option value="2025-07-01">July 1 · Handover complete</option>
+      </select>
+    </label>
+    <p><output id="managers" aria-live="polite"></output></p>
+  </section>
+  <div id="chart-container"></div>
+  <details class="demo-notes">
+    <summary>Source: effective-dated management assignments</summary>
+    <p>An assignment starts on its first date and stops <em>before</em> its end date.
+      A missing end date means it is still active.</p>
+    <pre id="assignments"></pre>
+  </details>
+  <script src="js/orgchart.js"></script>
+  <script>
+    const nodes = ['Board', 'Product', 'Design', 'Studio', 'Research'].map(id => ({ id, name: id }));
+    const assignments = [
+      { manager: 'Board', team: 'Product', start: '2025-01-01' },
+      { manager: 'Board', team: 'Design', start: '2025-01-01' },
+      { manager: 'Product', team: 'Studio', start: '2025-01-01', end: '2025-07-01' },
+      { manager: 'Design', team: 'Studio', start: '2025-04-01' },
+      { manager: 'Studio', team: 'Research', start: '2025-01-01' }
+    ];
+    function snapshot(date) {
+      const edges = assignments.filter(a => a.start <= date && (!a.end || date < a.end))
+        .map(a => ({ from: a.manager, to: a.team }));
+      return { nodes, edges };
+    }
+    const asOf = document.getElementById('as-of');
+    const chart = new OrgChart('#chart-container', { data: snapshot(asOf.value) });
+    function describe() {
+      const managers = chart.getEdges({ to: 'Studio' }).map(e => e.from);
+      document.getElementById('managers').textContent = `Studio reports to ${managers.join(' and ')}.`;
+    }
+    document.getElementById('assignments').textContent = assignments.map(a => JSON.stringify(a)).join('\n');
+    describe();
+    asOf.addEventListener('change', () => {
+      chart.init({ data: snapshot(asOf.value) });
+      describe();
+    });
+  </script>
+</body>
+</html>

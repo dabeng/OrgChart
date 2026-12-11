@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart: Read a layered graph</title>
+  <link rel="icon" href="img/logo.png">
+  <link rel="stylesheet" href="css/orgchart.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <section class="demo-notes">
+    <h1>Trace a reporting line through the layers</h1>
+    <p>A and B manage X; B and C manage Y. Z reports directly to A, X and Y.
+      Follow A's line past the middle row.
+      A break at a crossing is not a junction.</p>
+    <p>Focus Z to see its three managers; press Escape to clear. Collapse B and notice that
+      X and Y stay in place. Drag the background to pan; use the wheel or pinch to zoom.</p>
+  </section>
+  <div id="chart-container"></div>
+  <script src="js/orgchart.js"></script>
+  <script>
+    new OrgChart('#chart-container', {
+      pan: true, zoom: true,
+      data: {
+        nodes: ['A', 'B', 'C', 'X', 'Y', 'Z'].map(id => ({ id, name: id })),
+        edges: [{ from: 'A', to: 'X' }, { from: 'B', to: 'X' }, { from: 'B', to: 'Y' },
+          { from: 'C', to: 'Y' }, { from: 'X', to: 'Z' }, { from: 'Y', to: 'Z' }, { from: 'A', to: 'Z' }]
+      }
+    });
+  </script>
+</body>
+</html>

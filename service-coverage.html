@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart: Shared service coverage</title>
+  <link rel="icon" href="img/logo.png">
+  <link rel="stylesheet" href="css/orgchart.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <section class="demo-notes">
+    <h1>Who keeps each service running?</h1>
+    <p>Read the same coverage matrix in two directions: which teams support a service,
+      or which services depend on a team? These lines represent assignments, not management.</p>
+    <label>View by
+      <select id="lens"><option value="service">Service → teams</option><option value="team">Team → services</option></select>
+    </label>
+    <label><input id="backups" type="checkbox" checked> Include backup assignments</label>
+  </section>
+  <div id="chart-container"></div>
+  <details class="demo-notes">
+    <summary>Source: service × team coverage matrix</summary>
+    <table id="coverage">
+      <caption>Each nonempty cell is one assignment</caption>
+      <thead><tr><th scope="col">Service</th><th scope="col">People</th><th scope="col">IT</th><th scope="col">Payroll</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Onboarding</th><td>Owner</td><td>Backup</td><td></td></tr>
+        <tr><th scope="row">Access</th><td>Backup</td><td>Owner</td><td></td></tr>
+        <tr><th scope="row">Expenses</th><td></td><td>Backup</td><td>Owner</td></tr>
+      </tbody>
+    </table>
+  </details>
+  <script src="js/orgchart.js"></script>
+  <script>
+    const table = document.getElementById('coverage');
+    const team = name => ({ id: 'team-' + name, name, category: 'Team' });
+    const service = name => ({ id: 'service-' + name, name, category: 'Service' });
+    const teams = Array.from(table.tHead.rows[0].cells).slice(1).map(cell => team(cell.textContent));
+    const nodes = [...teams], assignments = [];
+    for (const row of table.tBodies[0].rows) {
+      const s = service(row.cells[0].textContent);
+      nodes.push(s);
+      teams.forEach((t, i) => {
+        const role = row.cells[i + 1].textContent;
+        if (role) assignments.push({ service: s.id, team: t.id, role });
+      });
+    }
+    const lens = document.getElementById('lens'), backups = document.getElementById('backups');
+    function project() {
+      const edges = assignments.filter(a => backups.checked || a.role !== 'Backup').map(a => ({
+        from: a[lens.value], to: lens.value === 'service' ? a.team : a.service, kind: a.role
+      }));
+      return { nodes, edges };
+    }
+    const chart = new OrgChart('#chart-container', { data: project(), nodeContent: 'category',
+      edgeTypes: { Owner: { label: 'Service owner' }, Backup: { label: 'Backup team', lineStyle: 'dashed' } }
+    });
+    for (const control of [lens, backups]) {
+      control.addEventListener('change', () => chart.init({ data: project() }));
+    }
+  </script>
+</body>
+</html>

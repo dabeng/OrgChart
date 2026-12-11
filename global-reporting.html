@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart: One roster, two reporting views</title>
+  <link rel="icon" href="img/logo.png">
+  <link rel="stylesheet" href="css/orgchart.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <section class="demo-notes">
+    <h1>Who manages the Shanghai lab?</h1>
+    <p>Start with the regional chain of command. Add functional reporting to see the global R&amp;D
+      lead's remit across Shanghai and Berlin. The lab teams and their local leads still appear once each.</p>
+    <label>Reporting view
+      <select id="reporting-view">
+        <option value="region">Regional chain only</option>
+        <option value="both">Regional and functional lines</option>
+      </select>
+    </label>
+    <p><output id="shanghai-parents" aria-live="polite"></output></p>
+  </section>
+  <div id="chart-container"></div>
+  <script src="js/orgchart.js"></script>
+  <script>
+    const roster = [
+      { id: 'ceo', name: 'CEO', parent_id: null },
+      { id: 'apac', name: 'APAC president', parent_id: 'ceo' },
+      { id: 'china', name: 'China GM', parent_id: 'apac' },
+      { id: 'shanghai', name: 'Shanghai R&D', parent_id: 'china', functional: 'research' },
+      { id: 'lab', name: 'Shanghai lab', parent_id: 'shanghai' },
+      { id: 'europe', name: 'Europe GM', parent_id: 'ceo' },
+      { id: 'berlin', name: 'Berlin R&D', parent_id: 'europe', functional: 'research' },
+      { id: 'prototype', name: 'Prototype lab', parent_id: 'berlin' },
+      { id: 'research', name: 'Global R&D VP', parent_id: 'ceo' }
+    ];
+    const chart = new OrgChart('#chart-container', { data: roster, edgeTypes: {
+      regional: { label: 'Line management' },
+      functional: { label: 'Functional reporting', lineStyle: 'dashed' }
+    } });
+    const view = document.getElementById('reporting-view');
+    function showManagers() {
+      const parents = chart.getParents(document.getElementById('shanghai'));
+      document.getElementById('shanghai-parents').textContent =
+        'Shanghai R&D reports to: ' + parents.map(p => p.querySelector('.title').textContent).join(' and ') + '.';
+    }
+    view.addEventListener('change', () => {
+      if (view.value === 'region') {
+        chart.init({ data: roster });
+      } else {
+        const nodes = roster.map(({ id, name }) => ({ id, name }));
+        const edges = [];
+        for (const role of roster) {
+          if (role.parent_id) edges.push({ from: role.parent_id, to: role.id, kind: 'regional' });
+          if (role.functional) edges.push({ from: role.functional, to: role.id, kind: 'functional' });
+        }
+        chart.init({ data: { nodes, edges } });
+      }
+      showManagers();
+    });
+    showManagers();
+  </script>
+</body>
+</html>

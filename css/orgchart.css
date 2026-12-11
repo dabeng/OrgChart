@@ -70,6 +70,64 @@
   background-color: rgba(0, 0, 0, 0.3);
 }
 
+.orgchart.graph-chart {
+  position: relative;
+  display: inline-block;
+  width: max-content;
+  padding-bottom: 20px;
+  vertical-align: top;
+}
+
+.orgchart.graph-chart .graph-stage {
+  position: relative;
+}
+
+.orgchart.graph-chart .graph-stage > .node {
+  position: absolute;
+  width: max-content;
+  margin: 0;
+}
+
+.orgchart.graph-chart .graph-muted {
+  opacity: 0.35;
+}
+
+.orgchart.graph-chart .graph-selected {
+  outline: 2px solid #005fcc;
+}
+
+.orgchart.graph-chart .graph-lines {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.orgchart.graph-chart .graph-toggle {
+  cursor: pointer;
+}
+
+.orgchart.graph-chart .graph-legend {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5em 1em;
+  margin: 0.75em 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.orgchart.graph-chart .graph-legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+}
+
+.orgchart.graph-chart .graph-legend span {
+  width: 1.8em;
+  border-top: 2px solid var(--oc-line-color);
+}
+
 .orgchart ~ .mask .spinner {
   position: absolute;
   top: calc(50% - 50px);

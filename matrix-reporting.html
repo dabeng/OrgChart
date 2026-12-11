@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart: Matrix reporting</title>
+  <link rel="icon" href="img/logo.png">
+  <link rel="stylesheet" href="css/orgchart.css">
+  <link rel="stylesheet" href="css/style.css">
+  <style>#chart-container { height: auto; }</style>
+</head>
+<body>
+  <section class="demo-notes">
+    <h1>One engineer, two responsibilities</h1>
+    <p>Lin reports to Engineering for professional development and to the Project lead for delivery.
+      Neither manager is primary. Click or tab to a card to read its reporting relationships.</p>
+  </section>
+  <div id="chart-container"></div>
+  <div class="demo-notes">
+    <strong>Selected employee:</strong> <output id="responsibilities" aria-live="polite"></output>
+  </div>
+  <script src="js/orgchart.js"></script>
+  <script>
+    const data = {
+      nodes: [{ id: 'eng', name: 'Engineering manager' }, { id: 'project', name: 'Project lead' },
+        { id: 'lin', name: 'Lin' }, { id: 'sam', name: 'Sam' }],
+      edges: [{ from: 'eng', to: 'lin', kind: 'functional' }, { from: 'project', to: 'lin', kind: 'project' },
+        { from: 'eng', to: 'sam', kind: 'functional' }]
+    };
+    const edgeTypes = {
+      functional: { label: 'Professional development', lineStyle: 'solid' },
+      project: { label: 'Project delivery', lineStyle: 'dashed' }
+    };
+    const oc = new OrgChart('#chart-container', { data, edgeTypes });
+    const names = new Map(data.nodes.map(node => [node.id, node.name]));
+    function showResponsibilities(id) {
+      const reports = oc.getEdges({ to: id }).map(edge => `${names.get(edge.from)}: ${edgeTypes[edge.kind].label}`);
+      document.getElementById('responsibilities').textContent =
+        `${names.get(id)} — ${reports.length ? reports.join('; ') : 'No manager in this chart'}.`;
+    }
+    for (const event of ['focusin', 'click']) {
+      oc.chart.addEventListener(event, e => {
+        const card = e.target.closest('.node');
+        if (card) showResponsibilities(card.id);
+      });
+    }
+    showResponsibilities('lin');
+  </script>
+</body>
+</html>
