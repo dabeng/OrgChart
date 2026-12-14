@@ -79,6 +79,18 @@ article th, article td { border: 1px solid var(--line); padding: .5rem .75rem; t
 article th { background: var(--wash); }
 article td pre { max-width: min(36rem, 75vw); }
 
+:is(#options, #选项, #選項) + .table-scroll > table { min-width: 42rem; }
+:is(#options, #选项, #選項) + .table-scroll th:nth-child(1),
+:is(#options, #选项, #選項) + .table-scroll td:nth-child(1) { min-width: 9rem; white-space: nowrap; }
+:is(#options, #选项, #選項) + .table-scroll th:nth-child(3) { min-width: 6rem; white-space: nowrap; }
+:is(#options, #选项, #選項) + .table-scroll th:nth-child(4) { min-width: 7rem; white-space: nowrap; }
+
+:is(#api-reference, #api-参考, #api-參考) + .table-scroll > table { min-width: 42rem; }
+:is(#api-reference, #api-参考, #api-參考) + .table-scroll :is(th, td):first-child {
+  min-width: 20rem;
+  overflow-wrap: normal;
+}
+
 @media (max-width: 50rem) {
   .site-header { position: static; }
   .topbar { flex-wrap: wrap; padding-block: .6rem; }
