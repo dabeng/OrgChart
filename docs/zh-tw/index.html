@@ -1,0 +1,1328 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart 文件</title>
+  <link rel="icon" href="../../img/logo.png">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <a class="skip" href="#content">跳到正文</a>
+  <header class="site-header"><div class="topbar">
+    <a class="brand" href="../zh-tw/"><img src="../../img/logo.png" alt="">OrgChart <span>文件</span></a>
+    <nav class="site-links" aria-label="OrgChart">
+      <a href="../../">示範</a><a href="https://github.com/dabeng/OrgChart">GitHub</a>
+    </nav>
+    <nav class="languages" aria-label="Language"><a href="../" lang="en" hreflang="en">English</a><a href="../zh-cn/" lang="zh-CN" hreflang="zh-CN">简体中文</a><a href="../zh-tw/" lang="zh-TW" hreflang="zh-TW" aria-current="page">繁體中文</a></nav>
+  </div></header>
+  <div class="layout">
+    <nav class="sidebar" aria-label="本頁目錄"><p>本頁目錄</p><ul><li><a href="#%E7%89%88%E6%9C%AC%E9%87%8C%E7%A8%8B%E7%A2%91">版本里程碑</a></li><li><a href="#%E5%9C%96%E8%A1%A8%E5%A6%82%E4%BD%95%E7%B9%AA%E8%A3%BD">圖表如何繪製</a></li><li><a href="#%E5%8A%9F%E8%83%BD%E7%89%B9%E6%80%A7">功能特性</a></li><li><a href="#cdn">CDN</a></li><li><a href="#%E5%AE%89%E8%A3%9D">安裝</a><ul><li><a href="#bower">Bower</a></li><li><a href="#npm">npm</a></li></ul></li><li><a href="#gihtub-pages%E5%AF%A6%E4%BE%8B%E9%9B%86%E5%90%88">gihtub pages實例集合</a></li><li><a href="#%E5%9F%BA%E4%BA%8E%E5%B5%8C%E5%A5%97ul%E7%9A%84%E5%AF%A6%E4%BE%8B%E9%9B%86%E5%90%88">基于嵌套ul的實例集合</a></li><li><a href="#%E5%9F%BA%E4%BA%8E%E5%B5%8C%E5%A5%97table%E7%9A%84%E5%AF%A6%E4%BE%8B%E9%9B%86%E5%90%88-%E9%81%8E%E6%99%82">基于嵌套table的實例集合 (過時)</a><ul><li><a href="#%E5%A4%A9%E9%A6%AC%E8%A1%8C%E7%A9%BA%E7%9A%84%E9%9C%80%E6%B1%82">天馬行空的需求</a></li><li><a href="#%E6%9C%AC%E5%9C%B0%E9%81%8B%E8%A1%8Corgchart">本地運行orgchart</a></li><li><a href="#%E5%B1%95%E9%96%8B%E6%91%BA%E7%96%8A%E5%9B%9E%E6%AD%B8%E6%B8%AC%E8%A9%A6">展開摺疊回歸測試</a></li><li><a href="#%E5%AE%B6%E8%AD%9C%E5%9B%9E%E6%AD%B8%E6%B8%AC%E8%A9%A6">家譜回歸測試</a></li></ul></li><li><a href="#%E4%BD%BF%E7%94%A8">使用</a><ul><li><a href="#%E5%AF%A6%E4%BE%8B%E5%8C%96%E7%B5%84%E7%B9%94%E7%B5%90%E6%A7%8B%E5%9C%96">實例化組織結構圖</a></li><li><a href="#%E6%95%B8%E6%93%9A%E6%BA%90%E7%A4%BA%E4%BE%8B">數據源示例</a><ul><li><a href="#%E8%B7%A8%E5%B1%A4%E7%B4%9A%E5%A4%9A%E4%B8%BB%E7%AE%A1%E5%8C%AF%E5%A0%B1">跨層級多主管匯報</a></li><li><a href="#%E7%9F%A9%E9%99%A3%E5%8C%AF%E5%A0%B1%E7%82%BA%E9%97%9C%E4%BF%82%E6%A8%99%E7%A4%BA%E8%81%B7%E8%B2%AC">矩陣匯報：為關係標示職責</a></li><li><a href="#%E5%B8%B6-parent_id-%E7%9A%84%E5%B9%B3%E9%9D%A2%E9%99%A3%E5%88%97">帶 parent_id 的平面陣列</a></li></ul></li><li><a href="#%E8%B3%87%E6%96%99%E5%B1%AC%E6%80%A7">資料屬性</a></li><li><a href="#%E9%81%B8%E9%A0%85">選項</a></li><li><a href="#%E6%96%B9%E6%B3%95">方法</a><ul><li><a href="#%E8%B3%87%E6%96%99%E8%88%87%E7%94%9F%E5%91%BD%E9%80%B1%E6%9C%9F%E5%A5%91%E7%B4%84">資料與生命週期契約</a></li><li><a href="#api-%E5%8F%83%E8%80%83">API 參考</a></li><li><a href="#initnewoptions">init(newOptions)</a></li><li><a href="#setoptionsoptions--setoptionsname-value">setOptions(options) / setOptions(name, value)</a></li><li><a href="#attachminimap--detachminimap">attachMinimap() / detachMinimap()</a></li><li><a href="#updateminimapforcerefresh">updateMinimap(forceRefresh)</a></li><li><a href="#addancestorsdata-parentid">addAncestors(data, parentId)</a></li><li><a href="#adddescendantsdata-parent">addDescendants(data, parent)</a></li><li><a href="#addparentcurrentroot-data">addParent(currentRoot, data)</a></li><li><a href="#addsiblingsnode-data-position">addSiblings(node, data, position?)</a></li><li><a href="#addchildrennode-data">addChildren(node, data)</a></li><li><a href="#removenodesnode">removeNodes(node)</a></li><li><a href="#updatenodeid-patch">updateNode(id, patch)</a></li><li><a href="#gethierarchy">getHierarchy()</a></li><li><a href="#getflatdatasource">getFlatDatasource()</a></li><li><a href="#hideparentnode">hideParent(node)</a></li><li><a href="#showparentnode">showParent(node)</a></li><li><a href="#hidechildrennode">hideChildren(node)</a></li><li><a href="#showchildrennode">showChildren(node)</a></li><li><a href="#hidesiblingsnode-direction">hideSiblings(node, direction)</a></li><li><a href="#showsiblingsnode-direction">showSiblings(node, direction)</a></li><li><a href="#getnodestatenode-relation">getNodeState(node, relation)</a></li><li><a href="#getrelatednodesnode-relation">getRelatedNodes(node, relation)</a></li><li><a href="#getparentnode">getParent(node)</a></li><li><a href="#getchildrennode">getChildren(node)</a></li><li><a href="#getsiblingsnode">getSiblings(node)</a></li><li><a href="#setchartscalechart-newscale-zoomanchor">setChartScale(chart, newScale, zoomAnchor)</a></li><li><a href="#exportexportfilename-exportfileextension">export(exportFilename, exportFileextension)</a></li><li><a href="#exportpngcanvas-exportfilename">exportPNG(canvas, exportFilename)</a></li><li><a href="#exportpdfcanvas-exportfilename-exportscale">exportPDF(canvas, exportFilename, exportScale)</a></li></ul></li><li><a href="#%E4%BA%8B%E4%BB%B6">事件</a></li><li><a href="#tips">Tips</a><ul><li><a href="#%E9%BB%98%E8%AA%8D%E7%9A%84%E5%B1%95%E9%96%8B%E6%8A%98%E7%96%8A%E7%AF%80%E9%BB%9E%E5%8A%9F%E8%83%BD%E9%9B%96%E7%84%B6%E5%BE%88%E5%A5%BD%E4%BD%86%E6%98%AF%E6%88%91%E6%83%B3%E7%A6%81%E6%8E%89%E5%AE%83%E5%92%8B%E8%BE%A6">默認的展開/折疊節點功能雖然很好，但是我想禁掉它，咋辦？</a></li><li><a href="#%E7%88%B2%E5%95%A5%E6%A0%B9%E7%AF%80%E9%BB%9E%E6%B6%88%E5%A4%B1%E4%BA%86%E7%9C%8B%E4%B8%8D%E5%88%B0%E4%BA%86">爲啥根節點消失了，看不到了？</a></li></ul></li></ul></li><li><a href="#%E6%B5%8F%E8%A6%BD%E5%99%A8%E5%85%BC%E5%AE%B9%E6%80%A7%E6%AA%A2%E6%9F%A5">浏覽器兼容性檢查</a></li></ul></nav>
+    <details class="mobile-toc">
+      <summary>本頁目錄</summary>
+      <nav aria-label="本頁目錄"><ul><li><a href="#%E7%89%88%E6%9C%AC%E9%87%8C%E7%A8%8B%E7%A2%91">版本里程碑</a></li><li><a href="#%E5%9C%96%E8%A1%A8%E5%A6%82%E4%BD%95%E7%B9%AA%E8%A3%BD">圖表如何繪製</a></li><li><a href="#%E5%8A%9F%E8%83%BD%E7%89%B9%E6%80%A7">功能特性</a></li><li><a href="#cdn">CDN</a></li><li><a href="#%E5%AE%89%E8%A3%9D">安裝</a><ul><li><a href="#bower">Bower</a></li><li><a href="#npm">npm</a></li></ul></li><li><a href="#gihtub-pages%E5%AF%A6%E4%BE%8B%E9%9B%86%E5%90%88">gihtub pages實例集合</a></li><li><a href="#%E5%9F%BA%E4%BA%8E%E5%B5%8C%E5%A5%97ul%E7%9A%84%E5%AF%A6%E4%BE%8B%E9%9B%86%E5%90%88">基于嵌套ul的實例集合</a></li><li><a href="#%E5%9F%BA%E4%BA%8E%E5%B5%8C%E5%A5%97table%E7%9A%84%E5%AF%A6%E4%BE%8B%E9%9B%86%E5%90%88-%E9%81%8E%E6%99%82">基于嵌套table的實例集合 (過時)</a><ul><li><a href="#%E5%A4%A9%E9%A6%AC%E8%A1%8C%E7%A9%BA%E7%9A%84%E9%9C%80%E6%B1%82">天馬行空的需求</a></li><li><a href="#%E6%9C%AC%E5%9C%B0%E9%81%8B%E8%A1%8Corgchart">本地運行orgchart</a></li><li><a href="#%E5%B1%95%E9%96%8B%E6%91%BA%E7%96%8A%E5%9B%9E%E6%AD%B8%E6%B8%AC%E8%A9%A6">展開摺疊回歸測試</a></li><li><a href="#%E5%AE%B6%E8%AD%9C%E5%9B%9E%E6%AD%B8%E6%B8%AC%E8%A9%A6">家譜回歸測試</a></li></ul></li><li><a href="#%E4%BD%BF%E7%94%A8">使用</a><ul><li><a href="#%E5%AF%A6%E4%BE%8B%E5%8C%96%E7%B5%84%E7%B9%94%E7%B5%90%E6%A7%8B%E5%9C%96">實例化組織結構圖</a></li><li><a href="#%E6%95%B8%E6%93%9A%E6%BA%90%E7%A4%BA%E4%BE%8B">數據源示例</a><ul><li><a href="#%E8%B7%A8%E5%B1%A4%E7%B4%9A%E5%A4%9A%E4%B8%BB%E7%AE%A1%E5%8C%AF%E5%A0%B1">跨層級多主管匯報</a></li><li><a href="#%E7%9F%A9%E9%99%A3%E5%8C%AF%E5%A0%B1%E7%82%BA%E9%97%9C%E4%BF%82%E6%A8%99%E7%A4%BA%E8%81%B7%E8%B2%AC">矩陣匯報：為關係標示職責</a></li><li><a href="#%E5%B8%B6-parent_id-%E7%9A%84%E5%B9%B3%E9%9D%A2%E9%99%A3%E5%88%97">帶 parent_id 的平面陣列</a></li></ul></li><li><a href="#%E8%B3%87%E6%96%99%E5%B1%AC%E6%80%A7">資料屬性</a></li><li><a href="#%E9%81%B8%E9%A0%85">選項</a></li><li><a href="#%E6%96%B9%E6%B3%95">方法</a><ul><li><a href="#%E8%B3%87%E6%96%99%E8%88%87%E7%94%9F%E5%91%BD%E9%80%B1%E6%9C%9F%E5%A5%91%E7%B4%84">資料與生命週期契約</a></li><li><a href="#api-%E5%8F%83%E8%80%83">API 參考</a></li><li><a href="#initnewoptions">init(newOptions)</a></li><li><a href="#setoptionsoptions--setoptionsname-value">setOptions(options) / setOptions(name, value)</a></li><li><a href="#attachminimap--detachminimap">attachMinimap() / detachMinimap()</a></li><li><a href="#updateminimapforcerefresh">updateMinimap(forceRefresh)</a></li><li><a href="#addancestorsdata-parentid">addAncestors(data, parentId)</a></li><li><a href="#adddescendantsdata-parent">addDescendants(data, parent)</a></li><li><a href="#addparentcurrentroot-data">addParent(currentRoot, data)</a></li><li><a href="#addsiblingsnode-data-position">addSiblings(node, data, position?)</a></li><li><a href="#addchildrennode-data">addChildren(node, data)</a></li><li><a href="#removenodesnode">removeNodes(node)</a></li><li><a href="#updatenodeid-patch">updateNode(id, patch)</a></li><li><a href="#gethierarchy">getHierarchy()</a></li><li><a href="#getflatdatasource">getFlatDatasource()</a></li><li><a href="#hideparentnode">hideParent(node)</a></li><li><a href="#showparentnode">showParent(node)</a></li><li><a href="#hidechildrennode">hideChildren(node)</a></li><li><a href="#showchildrennode">showChildren(node)</a></li><li><a href="#hidesiblingsnode-direction">hideSiblings(node, direction)</a></li><li><a href="#showsiblingsnode-direction">showSiblings(node, direction)</a></li><li><a href="#getnodestatenode-relation">getNodeState(node, relation)</a></li><li><a href="#getrelatednodesnode-relation">getRelatedNodes(node, relation)</a></li><li><a href="#getparentnode">getParent(node)</a></li><li><a href="#getchildrennode">getChildren(node)</a></li><li><a href="#getsiblingsnode">getSiblings(node)</a></li><li><a href="#setchartscalechart-newscale-zoomanchor">setChartScale(chart, newScale, zoomAnchor)</a></li><li><a href="#exportexportfilename-exportfileextension">export(exportFilename, exportFileextension)</a></li><li><a href="#exportpngcanvas-exportfilename">exportPNG(canvas, exportFilename)</a></li><li><a href="#exportpdfcanvas-exportfilename-exportscale">exportPDF(canvas, exportFilename, exportScale)</a></li></ul></li><li><a href="#%E4%BA%8B%E4%BB%B6">事件</a></li><li><a href="#tips">Tips</a><ul><li><a href="#%E9%BB%98%E8%AA%8D%E7%9A%84%E5%B1%95%E9%96%8B%E6%8A%98%E7%96%8A%E7%AF%80%E9%BB%9E%E5%8A%9F%E8%83%BD%E9%9B%96%E7%84%B6%E5%BE%88%E5%A5%BD%E4%BD%86%E6%98%AF%E6%88%91%E6%83%B3%E7%A6%81%E6%8E%89%E5%AE%83%E5%92%8B%E8%BE%A6">默認的展開/折疊節點功能雖然很好，但是我想禁掉它，咋辦？</a></li><li><a href="#%E7%88%B2%E5%95%A5%E6%A0%B9%E7%AF%80%E9%BB%9E%E6%B6%88%E5%A4%B1%E4%BA%86%E7%9C%8B%E4%B8%8D%E5%88%B0%E4%BA%86">爲啥根節點消失了，看不到了？</a></li></ul></li></ul></li><li><a href="#%E6%B5%8F%E8%A6%BD%E5%99%A8%E5%85%BC%E5%AE%B9%E6%80%A7%E6%AA%A2%E6%9F%A5">浏覽器兼容性檢查</a></li></ul></nav>
+    </details>
+    <main id="content" tabindex="-1"><article><p><img src="../cover.png" alt="OrgChart" class="cover"></p>
+<h1>OrgChart</h1>
+
+<p>OrgChart 的節點卡片一律使用 HTML 元素。傳統樹狀圖用 CSS 畫連線；多父節點圖則增加一層行內 SVG 來畫匯報線。</p>
+<p>其他版本: <a href="https://github.com/dabeng/orgchartjs">ES6版</a> · <a href="https://github.com/dabeng/webcomponents-orgchart">Web Components版</a> · <a href="https://github.com/dabeng/vue-orgchart">Vue.js版</a> · <a href="https://github.com/dabeng/angular-orgchart">Angular版 -- 最節省空間的解決方案</a> · <a href="https://github.com/dabeng/react-orgchart">React版</a></p>
+
+
+
+
+<h2 id="版本里程碑">版本里程碑</h2>
+<ul>
+<li>自 5.0 版本起，使用者可以建立家譜樹。</li>
+<li>自 6.0 版本起，OrgChart 元件已回歸原生實作，不再依賴 jQuery。</li>
+<li>7.0 移除了 <code>relationship</code> 欄位。展開與收合按鈕只反映已載入的節點，何時取得更多資料由應用程式決定。</li>
+<li>8.0 支援以 <code>parent_id</code> 關聯的扁平記錄。編輯樹狀圖後，可用 <code>getFlatDatasource()</code> 以相同格式匯出。</li>
+<li>8.1 改用 TypeScript 實作，npm 套件內含型別宣告。</li>
+<li>8.2 支援以鍵盤展開與收合分支、就地更新節點內容，以及拖曳調整同層級兄弟節點的順序。</li>
+<li>9.0（開發中）支援以 <code>{ nodes, edges }</code> 建立多父節點圖。即使一名員工向不同層級的多位主管匯報，圖中也只顯示一張員工卡片。</li>
+</ul>
+<h2 id="圖表如何繪製">圖表如何繪製</h2>
+<p>「使用原生 DOM」不等於「只使用 HTML 和 CSS」：行內 SVG 元素也是瀏覽器 DOM 的一部分。引入多父節點後，改變的是<strong>匯報線的畫法</strong>，不是將員工卡片改畫成 SVG。元件依資料來源選擇繪製方式，不需要開啟 SVG 選項。</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>資料來源</th>
+<th>卡片和連線的畫法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>巢狀樹、帶 <code>parent_id</code> 的平面記錄、HTML <code>&lt;ul&gt;</code>、家譜分組資料</td>
+<td>繼續使用既有的 HTML 樹狀結構，透過 CSS 框線和虛擬元素繪製分支，不為匯報線建立 SVG 圖層。</td>
+</tr>
+<tr>
+<td>圖物件 <code>{ nodes, edges }</code></td>
+<td>每位員工只有一張 HTML 卡片。卡片後方另有一層行內 <code>&lt;svg&gt;</code>，每條匯報關係對應一個 <code>&lt;path&gt;</code>；相鄰層級和跨層關係都由這一層繪製。</td>
+</tr>
+</tbody>
+</table></div>
+<p>一個 HTML 元素只能有一個 DOM 父元素。若將共用助理放在兩位主管各自的子層，就得複製卡片；只放在其中一位的子層，巢狀結構本身又無法表達另一條關係。因此，多父圖先將同一張卡片排在所有直屬主管下方，再計算水平與垂直線段及轉折點，交由 SVG 繪製。<strong>卡片的位置與連線的轉折由版面配置決定，SVG 只負責畫線。</strong> 可參照<a href="../../multi-parent.html">跨層級多主管匯報（資料：節點與匯報關係；連線：SVG）</a>。</p>
+<p><strong>對既有專案的影響。</strong> 傳統樹狀圖和家譜不需遷移。在圖模式下，<code>nodeTemplate</code>、<code>createNode</code> 仍可自訂 HTML 卡片，但針對樹狀連線虛擬元素撰寫的 CSS 不會套用到 SVG 路徑。若要統一連線顏色，可在 <code>.orgchart</code> 上設定 <code>--oc-line-color</code>。平移和縮放會同時作用於卡片和連線。圖模式目前僅支援由上而下的配置，不支援樹狀模式的拖曳更換主管與同層排序。</p>
+<p><strong>相依項目與匯出。</strong> 圖模式使用瀏覽器內建的 SVG，不需另外安裝繪圖函式庫，也不以 Canvas 繪製互動圖表。使用 SVG 畫線<strong>不等於支援匯出 SVG 檔案</strong>：PNG/PDF 透過 <code>html2canvas</code> 匯出目前可見的卡片和連線，PDF 另需 <code>jsPDF</code>。若要儲存完整關係（包含已收合的部分），請使用 <code>getGraph()</code> 匯出節點和邊。</p>
+<h2 id="功能特性">功能特性</h2>
+<ul>
+<li>支持本地和遠程的數據源。</li>
+<li>用戶可以展開/折疊節點或子樹，方便地浏覽局部的結構圖。</li>
+<li>樹狀圖支援上、下、左、右四個方向的配置。</li>
+<li>樹狀圖支援透過拖放節點或子樹調整層級。</li>
+<li>用戶可以編輯組織結構圖的層次結構並將最終結果保存爲JSON對象。</li>
+<li>支持將組織結構圖導出爲png圖片或pdf文檔。</li>
+<li>支持對組織結構圖的縮放/平移</li>
+<li>用戶可以自行定制節點的內部結構，例如插入員工照到節點中。</li>
+<li>用戶可以采用不同的數據源構建多層級的組織結構圖（請參考多層組織結構圖和混合布局組織結構圖的實例）。</li>
+<li>支持移動設備上的多點觸控操作。</li>
+</ul>
+<h2 id="cdn">CDN</h2>
+<p>可以在CDN上找到本插件的對應資源。</p>
+<p><a href="https://cdnjs.com/libraries/orgchart"><img src="https://img.shields.io/cdnjs/v/orgchart" alt="cdnjs"></a> <a href="https://cdnjs.com/libraries/orgchart">https://cdnjs.com/libraries/orgchart</a></p>
+<h2 id="安裝">安裝</h2>
+<p>圖表渲染、編輯和節點拖曳均為內建功能，無需額外的樹處理函式庫。只有匯出圖片或 PDF 時才需要載入 <code>html2canvas</code>，匯出 PDF 還需載入 <code>jsPDF</code>。</p>
+<h3 id="bower">Bower</h3>
+<pre><code># From version 1.0.2 on, users can install orgchart and add it to bower.json dependencies
+$ bower install orgchart
+</code></pre>
+<h3 id="npm">npm</h3>
+<pre><code># From version 1.0.4 on, users can install orgchart with npm
+$ npm install orgchart
+</code></pre>
+<p>在 CommonJS 環境中，<code>require('orgchart')</code>會直接導出 <code>OrgChart</code> 構造函數。</p>
+<p>從 8.1.0 開始，npm 套件內含 TypeScript 型別宣告，不需安裝 <code>@types</code>。啟用 ES 模組互通時可使用 <code>import OrgChart from 'orgchart'</code>，CommonJS 可使用 <code>import OrgChart = require('orgchart')</code>。透過 <code>new OrgChart&lt;Employee&gt;(...)</code> 可指定節點的自訂欄位。一般瀏覽器腳本仍使用 <code>window.OrgChart</code>。</p>
+<p>可參考這個例子, <a href="https://stackblitz.com/edit/vitejs-vite-hqv4nbdt">在React中使用jQuery Orchart</a></p>
+<h2 id="gihtub-pages實例集合"><a href="https://dabeng.github.io/OrgChart/">gihtub pages實例集合</a></h2>
+<h2 id="基于嵌套ul的實例集合"><a href="https://codepen.io/collection/nWqvzY">基于嵌套ul的實例集合</a></h2>
+<h2 id="基于嵌套table的實例集合-過時"><a href="https://codepen.io/collection/AWxGVb/">基于嵌套table的實例集合</a> (過時)</h2>
+<h3 id="天馬行空的需求">天馬行空的需求</h3>
+<ul>
+<li><a href="https://dabeng.github.io/OrgChart/10000-nodes.html">我想在500毫秒內渲染10,000個節點</a></li>
+</ul>
+<p><img src="https://dabeng.github.io/OrgChart/img/10000-nodes.png" alt="10000-nodes"></p>
+<ul>
+<li>
+<p><a href="https://dabeng.github.io/OrgChart/ul-datasource.html">ul數據源 (巢狀 UL)</a>(感謝 <a href="https://github.com/dabeng/OrgChart/issues/1">Tobyee的好點子:blush:</a>)</p>
+</li>
+<li>
+<p><a href="https://dabeng.github.io/OrgChart/local-datasource.html">本地數據源</a></p>
+</li>
+<li>
+<p><a href="https://dabeng.github.io/OrgChart/keyboard-navigation.html">僅用鍵盤展開與收合分支</a></p>
+</li>
+<li>
+<p><a href="https://dabeng.github.io/OrgChart/flat-datasource.html">帶 parent_id 的平面陣列資料來源 (parent_id 平面記錄)</a></p>
+</li>
+<li>
+<p><a href="../../global-reporting.html">全球組織：區域樹與雙線匯報（資料：平面名冊；雙線檢視連線：SVG）</a>：從同一份名冊切換檢視，查看上海與柏林研發團隊的區域與職能主管，不需複製團隊。</p>
+</li>
+<li>
+<p><a href="../../bicycle-parts.html">自行車物料樹 (料號與用量樹)</a>：沿組裝層級連乘數量，再依料號合併不同分支的零件，產生領料清單。修改訂單數量不會展開已收合的分支。</p>
+</li>
+<li>
+<p><a href="../../multi-parent.html">跨層級多主管匯報（資料：節點與匯報關係；連線：SVG）</a></p>
+</li>
+<li>
+<p><a href="../../matrix-reporting.html">矩陣匯報：每位主管負責什麼（資料：職能與專案匯報關係；連線：SVG）</a></p>
+</li>
+<li>
+<p><a href="../../layered-layout.html">全圖分層配置：沿線閱讀、平移與縮放（資料：節點與匯報關係；連線：SVG）</a></p>
+</li>
+</ul>
+<p><strong>從業務資料到關係圖。</strong> 以下範例各自將原始資料轉為 <code>{ nodes, edges }</code>，並非新增三種內建輸入格式。每次繪製的關係圖仍不得有循環。</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>範例</th>
+<th>可以探索的問題</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../joint-ventures.html">追蹤直接與間接持股（資料：持股明細表；連線：SVG）</a></td>
+<td>投資方透過幾條路徑持有同一家合資公司？沿每條路徑連乘持股比例，再加總為經濟權益。</td>
+</tr>
+<tr>
+<td><a href="../../reorg-timeline.html">回顧主管交接過程（資料：含起訖日期的任職記錄；連線：SVG）</a></td>
+<td>比較交接前一天、共同管理的第一天、原主管卸任的第一天，查看同一團隊向誰匯報。</td>
+</tr>
+<tr>
+<td><a href="../../service-coverage.html">查找服務的主責與備援團隊（資料：服務 × 團隊矩陣；連線：SVG）</a></td>
+<td>將非空儲存格轉為主責或備援關係，不必修改原表即可切換「找團隊／找服務」，或隱藏備援關係。</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>
+<p><a href="https://dabeng.github.io/OrgChart/pan-zoom.html">我想平移/縮放組織結構圖，像在地圖應用上那樣</a></p>
+</li>
+<li>
+<p>我想以不同的方向布局組織結構圖(感謝 <a href="https://github.com/dabeng/OrgChart/issues/5">fvlima 和 badulesia 的好點子 :blush:</a>)</p>
+<p>從上到下 -- 默認的布局方向</p>
+<p><a href="https://dabeng.github.io/OrgChart/bottom2top.html">從下到上</a></p>
+<p><a href="https://dabeng.github.io/OrgChart/left2right.html">從左到右</a></p>
+<p><a href="https://dabeng.github.io/OrgChart/right2left.html">從右到左</a></p>
+</li>
+<li>
+<p><a href="https://dabeng.github.io/OrgChart/toggle-sibs-resp.html">我想通過點擊左右兩邊的箭頭來展開/折疊當前節點的左右兩邊單側的兄弟節點</a></p>
+</li>
+<li>
+<p><a href="https://dabeng.github.io/OrgChart/ajax-datasource.html">我想通過ajax請求獲得遠程數據源，然後構造組織結構圖</a></p>
+</li>
+<li>
+<p><a href="https://dabeng.github.io/OrgChart/ondemand-loading-data.html">我想按需載入數據源，進而渲染不同的組織結構圖</a></p>
+</li>
+</ul>
+<p><img src="http://dabeng.github.io/OrgChart/img/ondemand-loading-data.gif" alt="ondemand-loading-data"></p>
+<ul>
+<li>
+<p><a href="https://dabeng.github.io/OrgChart/option-createNode.html">我想定制組織結構圖中節點內的結構</a></p>
+</li>
+<li>
+<p><a href="https://dabeng.github.io/OrgChart/export-chart.html">我想把組織結構圖導出成一個圖片</a></p>
+</li>
+</ul>
+<p>這裏使用了第三方的工具<a href="https://github.com/niklasvh/html2canvas">html2canvas</a>.</p>
+<p><strong>注意:</strong></p>
+<p>(1) 如果你想在IE或Edge導出，請先引入<a href="https://github.com/stefanpenner/es6-promise">es6-promise.auto.js</a>到項目中.</p>
+<p>(2) 如果你的操作系統是Windows，請先檢查“縮放設置”，需調整"Change the size of text, apps, and other items" to 100%.(感謝<a href="https://github.com/sayamkrai">sayamkrai</a>的<a href="https://github.com/dabeng/OrgChart/issues/152">研究</a>)</p>
+<p>(3) 此外，如果你想導出成pdf文件, 請先引入<a href="https://github.com/MrRio/jsPDF">jspdf</a>到項目中，然後設置"exportFileextension"選項爲"pdf"。</p>
+<ul>
+<li><a href="https://dabeng.github.io/OrgChart/integrate-map.html">我想把地理信息集成到組織結構圖裏</a></li>
+</ul>
+<p>這裏，我們需要求助于<a href="https://github.com/openlayers/ol3">OpenLayers</a>。</p>
+<ul>
+<li><a href="https://dabeng.github.io/OrgChart/edit-chart.html">我想編輯組織結構圖的節點或者某個分支</a></li>
+</ul>
+<p>本插件中暴露來若幹方法--addParent(), addSiblings(), addChildren(), removeNodes()，可以幫助開發者很方便的實現上述需求。</p>
+<ul>
+<li>
+<p><a href="https://dabeng.github.io/OrgChart/update-node.html">就地修改姓名和職稱，下載更新後的 JSON</a></p>
+</li>
+<li>
+<p><a href="https://dabeng.github.io/OrgChart/drag-drop.html">我想通過拖放的方式來改變組織結構圖的結構</a></p>
+</li>
+</ul>
+<p>一旦啓用了"draggable"選項，我們就可以通過拖放來改變組織結構圖的層次結構了。但是注意，這個特性在IE浏覽器上不工作。後續地，我們還可以利用dropCriteria選項，來定制更細致的拖放限制准則。默認情況下，插件只提供了一條限制准則--不能直接把父節點放到它的子節點裏。</p>
+<ul>
+<li><a href="https://dabeng.github.io/OrgChart/get-hierarchy.html">我希望這個插件能提供給一個方法，調用它返回給我一個結果，該結果能描述出當前組織結構圖的層次結構 (巢狀 UL)</a></li>
+</ul>
+<p>我們有個getHierarchy()方法，專門幹這事。</p>
+<ul>
+<li><a href="https://dabeng.github.io/OrgChart/color-coded.html">我想渲染一個顔色編碼的組織結構圖</a></li>
+</ul>
+<p>我們只需要把css的樣式與數據源中的id字段或css類字段關聯起來就好。</p>
+<ul>
+<li><a href="https://dabeng.github.io/OrgChart/vertical-level.html">我想構造一個混合布局的（水平方向 + 垂直方向）組織結構圖</a></li>
+</ul>
+<p>這個特性的靈感來源于這兩個話題的討論--<a href="https://github.com/dabeng/OrgChart/issues/46">Aligning Children Vertical</a>, <a href="https://github.com/dabeng/OrgChart/issues/61">Hybrid(horizontal + vertical) OrgChart</a>。感謝<a href="https://github.com/mfahadi">mfahadi</a>和<a href="https://github.com/Destructrix">Destructrix</a>建設性的討論:blush:尤其感謝<a href="https://github.com/tedliang">tedliang</a>提供了非常棒的混合布局的解決方案。</p>
+<p>與 <code>compact</code> 同時設定時，<code>verticalLevel</code> 從指定層級開始決定版面配置。方向、層級限制和拖放仍按照實際的父子關係處理。</p>
+<ul>
+<li><a href="https://dabeng.github.io/OrgChart/default-collapsed.html">我想在組織結構圖初始化時，就默認折疊掉若幹節點（不限時這些節點的子節點）</a></li>
+</ul>
+<p>這個好辦。在數據源中，給父節點追加<code>'collapsed': true</code>，給子節點追加<code>'className': 'slide-up'</code>。</p>
+<ul>
+<li><a href="https://dabeng.github.io/OrgChart/reload-data.html">基于初始的數據源和options實例化組織結構圖之後，如果我還想變更某些option或者改動原始的數據源，然後讓組織結構圖基于這些變更刷新</a></li>
+</ul>
+<p>我們暴露了init()方法幫你完成上述任務，把新的option傳到init()方法裏就好了。</p>
+<ul>
+<li><a href="https://dabeng.github.io/OrgChart/custom-template.html">我想自己定制節點的內部結構，而非只是”名字和職位“的簡單構成</a></li>
+</ul>
+<p>沒問題，我們推薦使用ES6的模版字符串。</p>
+<ul>
+<li><a href="https://dabeng.github.io/OrgChart/level-offset.html">我想將節點安置在特定的層級。 咋做 ?</a></li>
+</ul>
+<p><img src="http://dabeng.github.io/OrgChart/img/level-offset.png" alt="level-offset"></p>
+<p>你需要的是一個復合的解決方案： <strong>levelOffset data prop</strong> + callback createNode() + CSS custom properties(variables)</p>
+<ul>
+<li><a href="https://dabeng.github.io/OrgChart/nodes-of-different-widths.html">我想構造一個組織結構圖，每個節點寬度都可以不同的</a></li>
+</ul>
+<p><img src="http://dabeng.github.io/OrgChart/img/nodes-of-different-widths.png" alt="nodes-of-different-widths"></p>
+<ul>
+<li>
+<p><a href="https://dabeng.github.io/OrgChart/drag-drop-hybrid-chart.html">我想在混合布局中實現拖/放功能</a></p>
+</li>
+<li>
+<p><a href="https://dabeng.github.io/OrgChart/data-prop-hybrid.html">我想指定從某一分支開始，其下所有子節點都以垂直樣式顯示</a></p>
+</li>
+</ul>
+<p><img src="http://dabeng.github.io/OrgChart/img/data-prop-hybrid.png" alt="data-prop-hybrid"></p>
+<p><strong>hybrid data property</strong> 就派上用場了。 在數據源的某個節點中提供"hybrid"屬性，那麽它的所有後代節點都會垂直布局。</p>
+<ul>
+<li>
+<p><a href="https://dabeng.github.io/OrgChart/custom-icons.html">我想用Font Awesome圖標代替內置的圖標</a></p>
+</li>
+<li>
+<p><a href="https://dabeng.github.io/OrgChart/data-prop-compact.html">子節點眾多的時候，我想以一種壓縮起來的展示方式盡可能節省空間</a></p>
+</li>
+</ul>
+<p><img src="http://dabeng.github.io/OrgChart/img/data-prop-compact.png" alt="data-prop-compact"></p>
+<p><strong>compact data property</strong> 就派上用場了。在數據源的某個節點裏提供了"compact"屬性，並賦為真值，那麽它和它的子節點就會展示為壓縮模式。</p>
+<p>緊湊版面配置可以與 <code>draggable</code>、<code>visibleLevel</code>、方向、平移、縮放和小地圖同時使用。<code>compact: true</code> 會將所有分支設為緊湊版面配置，也可以透過回呼選擇子節點較多的分支。<code>drag</code> 是 <code>draggable</code> 的別名，同時提供兩者時以 <code>draggable</code> 為準。緊湊版面配置中的拖放和節點編輯可能重建圖表，操作後應重新取得已渲染的節點元素。</p>
+<p>家譜分組資料中的每個成員都使用設定的 <code>nodeId</code>，層級與 JSON、UL 資料一樣從第 1 層起算。緊湊家譜的子節點按家庭分組排列成網格。拖放和編輯只修改選取成員及其後代，不會誤移動整個家庭；家譜修改可能重建節點元素。<code>getHierarchy()</code> 會保留家譜分組陣列，關聯節點查詢包含同一圖表父級下的全部成員。</p>
+<ul>
+<li><a href="https://dabeng.github.io/OrgChart/family-tree.html">我想構造族譜，家譜，宗譜的關系圖 (家譜分組陣列)</a></li>
+</ul>
+<p><img src="http://dabeng.github.io/OrgChart/img/family-tree.png" alt="family-tree"></p>
+<p>我們使用如下的二維數組數據源來構建家譜。“outsider”代表外姓人。</p>
+<pre><code>var datascource = [
+  [
+    { 'id': '8', 'name': 'Lao Ye', 'title': 'Grandfather' },
+    { 
+      'id': '1', 'name': 'Lao Lao', 'title': 'Grandmother', 'outsider': true,
+      'children': [
+        [
+          { 'id': '2', 'name': 'Bo miao', 'title': 'Aunt' }
+        ],
+        [
+          { 'id': '3', 'name': 'Su Miao', 'title': 'Mother',
+            'children': [
+              [
+              
+                { 'id': '12', 'name': 'Pang Pang', 'title': 'Wife', 'outsider': true,
+                  'children': [
+                    [{ 'id': '7', 'name': 'Dan Dan', 'title': 'Daughter' }],
+                    [{ 'id': '6', 'name': 'Er Dan', 'title': 'Daughter' }],
+                  ]
+                },
+                { 'id': '5', 'name': 'Hei Hei', 'title': 'Me' },
+              ]
+            ]
+          },
+          { 'id': '9', 'name': 'Tie Hua', 'title': 'Father', 'outsider': true }
+        ],
+        [
+          { 'id': '10', 'name': 'Hong miao', 'title': 'Aunt' }
+        ]
+      ]
+    }
+  ]
+];
+</code></pre>
+<ul>
+<li><a href="https://dabeng.github.io/OrgChart/family-tree-with-flat-datasource.html">使用平面記錄建立相同的家譜 (parent_id + family_id)</a></li>
+</ul>
+<p>此範例在每筆平面記錄中增加 <code>family_id</code> 來識別配偶組，<code>parent_id</code> 指向承接該組的父輩成員記錄。同組成員使用相同的 <code>parent_id</code>，根組設為 <code>null</code>。頁面在建立 OrgChart 前，將這些記錄轉換為既有的家譜分組資料來源。轉換僅在 demo 中實作：<code>family_id</code> 不是元件的內建資料屬性或選項，僅靠 <code>parent_id</code> 無法表達配偶關係。</p>
+<ul>
+<li><a href="https://dabeng.github.io/OrgChart/familytree-custom-properties.html">我想往族譜裏追加一些自定義的標識 (家譜分組陣列)</a></li>
+</ul>
+<p><img src="http://dabeng.github.io/OrgChart/img/familytree-custom-properties.png" alt="familytree-custom-properties"></p>
+<ul>
+<li><a href="https://dabeng.github.io/OrgChart/minimap.html">我想通過小地圖導航組織結構圖</a></li>
+</ul>
+<p><img src="http://dabeng.github.io/OrgChart/img/minimap.png" alt="minimap"></p>
+<p>啓用 <code>minimap</code> 選項即可顯示概覽導航器。拖動其中的視口可以移動組織結構圖，在小地圖上滾動鼠標滾輪可以縮放。</p>
+<h3 id="本地運行orgchart">本地運行orgchart</h3>
+<ul>
+<li>必須安裝node.js v6+，因爲我們的單元測試是基于jsdom v11。</li>
+<li>必須安裝現代浏覽器（忽略IE浏覽器）。因爲orgchart插件幾乎所有的行爲和特性都是基于HTML5和CSS3環境下開發與測試的。</li>
+<li>運行命令 <code>npm install</code>來安裝必要的依賴。</li>
+<li>圖表樣式在 <code>src/scss/orgchart.scss</code>，示範頁樣式在 <code>src/scss/style.scss</code>。執行 <code>npm run build:css</code> 即可編譯、檢查並壓縮樣式。使用者仍可直接載入 <code>dist/css/orgchart.min.css</code>，無需安裝 Sass。</li>
+<li>更新<a href="https://dabeng.github.io/OrgChart/">線上示範</a>時，在開發分支執行 <code>npm run deploy:demo</code>。指令會先執行單元與整合測試、建置示範資源，再將 <code>demo/</code> 的內容發佈到 <code>origin/gh-pages</code> 的根目錄，僅在線上存在的舊頁面會保留。需要對 <code>origin</code> 有推送權限，並在 GitHub Pages 中選擇 <code>gh-pages</code> 分支的 <code>/ (root)</code>。此指令不會發佈 npm 版本。</li>
+<li>運行命令<code>npm test</code>來跑所有的測試（單元測試，集成測試，端到端測試，以及視覺回歸測試）</li>
+<li>運行命令<code>npm run build</code>來生成生産版本的js,css文件。</li>
+<li>運行命令<code>npm start</code>來啓動本地web server，在這個地址<a href="http://localhost:3000">http://localhost:3000</a> 上查看滿足不同場景需求的Demo。</li>
+</ul>
+<h3 id="展開摺疊回歸測試">展開摺疊回歸測試</h3>
+<p>執行 <code>npm run e2e-tests:collapse</code>，依序執行單元與整合測試、同步範例資源，再驗證所有組織圖範例在 1200px 和 390px 下的行為。需要安裝 Chrome；可透過 <code>CYPRESS_BROWSER</code> 選擇其他已安裝且受 Cypress 支援的瀏覽器。不需要另外啟動伺服器。這些測試也包含在 <code>npm test</code> 和 <code>npm run e2e-tests</code> 中。瀏覽器啟動失敗或斷言失敗都會使命令失敗。</p>
+<p>矩陣從範例目錄自動探索 HTML 頁面，並與首頁連結核對，避免新增範例遺漏測試。按每種版面配置與初始展開狀態選擇實際存在的父、子、左右兄弟、垂直及緊湊版面控制項。兩輪切換涵蓋滑鼠、Enter 與空白鍵操作、快速重複點擊、動畫中移出再移入、最終可見性、後代隱藏、箭頭類別與控制項顯隱。真實 CSS 動畫在 25% 和 75% 處取樣，檢查中間透明度、位移和方向，再完成動畫並檢查清理。既有家譜與深度限制專項測試另行檢查連接線幾何關係與巢狀分支恢復。</p>
+<p>外部頭像使用儲存庫圖片，現代測試瀏覽器不載入過時的 Promise 補丁，地圖提供方 API 使用測試替身。OrgChart 繪製與互動邏輯不設替身；這些檢查不驗證第三方地圖圖磚或地圖動畫。失敗截圖儲存在 <code>test/cypress/screenshots/demo-collapse.cy.js</code>。</p>
+<h3 id="家譜回歸測試">家譜回歸測試</h3>
+<p>執行 <code>npm run e2e-tests:family-tree</code>，依序執行單元測試與整合測試、同步範例資源，再執行針對 <code>demo/family-tree.html</code> 的獨立 Cypress 測試套件。不需要另外啟動開發伺服器。任何家譜測試失敗時，此命令都會以失敗狀態結束。這套測試也包含在既有的 <code>npm test</code> 和 <code>npm run e2e-tests</code> 命令中。</p>
+<p>70 項端對端測試涵蓋桌面（1200px）與窄螢幕（390px）檢視區：初始成員、頭像與父節點圖示；夫妻任一方的共用子樹控制；左右箭頭；祖先鏈；單配偶狀態下的子節點連線；隱藏兄弟家庭後完整恢復夫妻雙方；巢狀分支恢復；鍵盤與焦點行為；快速點擊與重複操作；以及動畫中間影格的配偶連線透明度與位移同步。頭像請求使用儲存庫中的本機圖片，測試等待實際狀態變化，而不使用固定延遲。螢幕截圖儲存在 <code>test/cypress/screenshots/family-tree.cy.js</code> 目錄。</p>
+<h2 id="使用">使用</h2>
+<h3 id="實例化組織結構圖">實例化組織結構圖</h3>
+<pre><code class="language-js">var oc = new OrgChart({
+  chartContainer: '#chartContainerId',
+  data: datasource
+});
+</code></pre>
+<h3 id="數據源示例">數據源示例</h3>
+<pre><code class="language-js">{
+  'id': 'rootNode', // 可選屬性。將來插件會基于它，創建節點的id，data-parent（當前節點的父節點的id屬性）等特性
+  'collapsed': true, // 默認初始化時，當前節點處于折疊狀態，其子節點不顯示
+  'className': 'top-level', // 可選屬性。將來組件會把它的值追加到節點的CSS 類中
+  'nodeTitle': 'name', // 可選屬性。插件會以該屬性的值爲屬性，
+  // 來檢索數據源，然後渲染默認結構樣式的節點的上半部分
+  'nodeContent': 'title', // 可選屬性。插件會以該屬性的值爲屬性，
+  // 來檢索數據源，然後渲染默認結構樣式的節點的下半部分
+  'children': [ // The property stands for nested nodes.
+    { 'name': 'Bo Miao', 'title': 'department manager' },
+    { 'name': 'Su Miao', 'title': 'department manager',
+      'children': [
+        { 'name': 'Tie Hua', 'title': 'senior engineer' },
+        { 'name': 'Hei Hei', 'title': 'senior engineer' }
+      ]
+    },
+    { 'name': 'Yu Jie', 'title': 'department manager' }
+  ],
+  'otherPro': anyValue // 數據源中可以追加任意其他字段，只要你覺得
+  // 在之後的渲染和操作組織結構圖時派得上用場
+};
+</code></pre>
+<h4 id="跨層級多主管匯報">跨層級多主管匯報</h4>
+<p>員工可以向多位主管匯報時，傳入 <code>{ nodes, edges }</code>。每人只列一筆節點記錄，每條 <code>{ from, to }</code> 表示<strong>從主管到直屬部屬</strong>的一條匯報線，不分主次。匯報線只用水平和垂直線段，跨層連線也是如此。</p>
+<pre><code class="language-js">const oc = new OrgChart('#chart-container', { data: {
+  nodes: [{ id: 'vp', name: '副總' }, { id: 'lead', name: '組長' }, { id: 'analyst', name: '分析師' }],
+  edges: [{ from: 'vp', to: 'lead' }, { from: 'vp', to: 'analyst' }, { from: 'lead', to: 'analyst' }]
+} });
+</code></pre>
+<p>分析師只顯示一次，位於組長下方，同時有一條來自副總的跨層連線。收合組長時，分析師仍透過副總可見。只有從所有根節點出發的展開路徑都收合，該員工才會隱藏。允許多個根節點和沒有匯報關係的員工；拒絕重複 ID、重複連線、找不到端點的連線和循環匯報。ID 欄位由 <code>nodeId</code> 指定（預設 <code>id</code>）；圖節點不混用 <code>children</code> 或 <code>parent_id</code>。</p>
+<p>多父圖採用由上而下的配置，不支援樹狀模式的緊湊／垂直配置、拖曳更換主管或同層排序。要修改關係，編輯 <code>oc.getGraph()</code> 的回傳值，再呼叫 <code>oc.init({ data: graph })</code>。PNG/PDF 匯出目前可見的圖，JSON 保留所有節點和關係。<a href="../../multi-parent.html">範例：一名助理向三位不同層級的主管匯報，助理的部屬也有兩位主管（資料：節點與匯報關係；連線：SVG）</a>。</p>
+<p>跨層連線從卡片之間預留的空隙穿過；交叉處的斷口表示兩條線不相連。點選卡片或用 Tab 聚焦，可突顯其直屬主管和部屬；按 Esc 恢復全圖。收合分支不會移動其他卡片。</p>
+<h4 id="矩陣匯報為關係標示職責">矩陣匯報：為關係標示職責</h4>
+<p>多父節點是<strong>資料模型</strong>，全圖分層是<strong>配置方式</strong>，矩陣匯報是一種<strong>業務情境</strong>。例如，林工程師的專業發展由工程經理負責，專案交付由專案經理負責。職責屬於兩人之間的關係，而不是員工卡片本身的屬性：</p>
+<pre><code class="language-js">const oc = new OrgChart('#chart', {
+  data: { nodes: [{ id: 'eng', name: '工程經理' }, { id: 'pm', name: '專案經理' }, { id: 'lin', name: '林工程師' }],
+    edges: [{ from: 'eng', to: 'lin', kind: 'functional' }, { from: 'pm', to: 'lin', kind: 'project' }] },
+  edgeTypes: { functional: { label: '專業發展', lineStyle: 'solid' },
+    project: { label: '專案交付', lineStyle: 'dashed' } }
+});
+oc.getEdges({ to: 'lin' }); // 回傳兩位主管的匯報關係及其職責類型，包含已收合的關係。
+</code></pre>
+<p><code>kind</code> 可省略，由應用程式自行命名。未設定的類型使用原名與實線；不含 <code>kind</code> 的圖維持原貌，不顯示圖例。PNG/PDF 包含圖例與線型，<code>getGraph()</code> 保留 <code>kind</code>。虛線不代表次要主管，不改變分層或收合。即使職責類型不同，也不能重複傳入同一對 <code>from</code>、<code>to</code>。</p>
+<h4 id="帶-parent_id-的平面陣列">帶 parent_id 的平面陣列</h4>
+<p>可以直接傳入資料庫查詢得到的一維記錄陣列，無需額外轉換工具：</p>
+<pre><code class="language-js">const oc = new OrgChart({
+  chartContainer: '#chart-container',
+  data: [
+    { id: 1, name: 'ELECTRONICS', parent_id: null },
+    { id: 2, name: 'TELEVISIONS', parent_id: 1 },
+    { id: 3, name: 'LCD', parent_id: 2 }
+  ]
+});
+</code></pre>
+<p>非空陣列必須恰好有一個根節點，其 <code>parent_id</code> 為 <code>null</code> 或省略。ID 欄位由 <code>nodeId</code> 選項指定，預設為 <code>id</code>；同一 ID 的數字和字串形式可以匹配，數值 <code>0</code> 也是有效 ID。父記錄不必排在子記錄前面，同層節點保留輸入順序。重複 ID、缺失父節點、缺失或無效 ID、循環關係會擲出錯誤；空陣列不渲染節點。</p>
+<p>元件會複製每筆記錄，根據 <code>parent_id</code> 產生 <code>children</code>，其他欄位仍可用於 <code>nodeTitle</code>、<code>nodeContent</code> 和 <code>createNode</code>，不會修改原始記錄。內部資料來源會正規化為巢狀樹；節點編輯、選項更新和 <code>getHierarchy()</code> 都使用這棵樹，不會同步回寫為平面表格。原有二維家譜陣列保持相容。參見<a href="../../flat-datasource.html">完整範例 (parent_id 平面記錄)</a>。</p>
+<p><strong>鍵盤導覽：</strong> 按 <strong>Tab</strong> 聚焦節點即可顯示可用的控制項，再按 <strong>Tab</strong> 移到控制項，用 <strong>Enter</strong> 或<strong>空白鍵</strong>展開、收合對應分支。<strong>Shift+Tab</strong> 可反向移動。焦點外框標示目前位置，移開滑鼠不會移除正以鍵盤操作的控制項。原有的滑鼠懸停與觸控選取仍可使用。<a href="https://dabeng.github.io/OrgChart/keyboard-navigation.html">試用純鍵盤範例</a>。</p>
+<p><code>createNode</code> 回呼執行時沒有預先建立的互動按鈕，請透過 <code>icons</code> 自訂圖示，不要查詢初始化時的箭頭元素。按需載入由 demo 或業務層透過 <code>createNode</code> 建立獨立請求按鈕，並使用事件委派處理請求；請求按鈕應使用與內建控制項不同的行為選擇器。載入後呼叫 <code>addAncestors()</code>、<code>addChildren()</code> 或 <code>addDescendants()</code> 加入實際節點，不需要關係中繼資料或新的載入回呼選項。<code>getNodeState()</code> 只描述已載入的關係，不推斷伺服器尚未載入的資料。舊的關係屬性和關係預處理方法不再支援。</p>
+<h3 id="資料屬性">資料屬性</h3>
+<div class="table-scroll"><table>
+  <thead>
+    <tr>
+      <th>名稱</th>
+      <th>類型</th>
+      <th>說明</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>parent_id</td>
+      <td>string / number / null</td>
+      <td>僅用於平面陣列資料來源，指向父記錄的 ID，ID 欄位由 nodeId 指定，預設為 id。根節點設為 null 或省略此欄位。參見<a href="#帶-parent_id-的平面陣列">帶 parent_id 的平面陣列</a>。</td>
+    </tr>
+  </tbody>
+</table></div>
+<h3 id="選項">選項</h3>
+<div class="table-scroll"><table>
+  <thead>
+    <tr>
+      <th>名稱</th>
+      <th>類型</th>
+      <th>必填</th>
+      <th>默認值</th>
+      <th>描述</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>data</td>
+      <td>object / array / HTMLUListElement</td>
+      <td>是</td>
+      <td></td>
+      <td>資料來源可以是 JSON 樹狀物件、帶 parent_id 的平面記錄陣列、家譜分組陣列、多父圖 <code>{ nodes, edges }</code> 或 HTML ul 元素。平面陣列和 UL 資料會在內部正規化，後續修改選項時仍會保留編輯結果。</td>
+    </tr>
+    <tr>
+      <td>dataFormat</td><td>'auto' / 'tree' / 'graph'</td><td>否</td><td>'auto'</td>
+      <td>預設依資料結構辨識。舊員工記錄恰好有 nodes 和 edges 自訂欄位時，可指定 'tree'；指定 'graph' 則要求圖資料。此設定在 init 後保留，傳入 'auto' 可恢復自動辨識。</td>
+    </tr>
+    <tr>
+      <td>edgeTypes</td><td>物件</td><td>否</td><td></td>
+      <td>僅用於圖資料。以 kind 為鍵設定可選的圖例文字 label 與線型 lineStyle（'solid' 或 'dashed'）；圖例只列出資料中出現的類型。</td>
+    </tr>
+    <tr>
+      <td>pan</td>
+      <td>boolean</td>
+      <td>否</td>
+      <td>false</td>
+      <td>啓用本選項，用戶可以通過鼠標拖拽組織結構圖。</td>
+    </tr>
+    <tr>
+      <td>zoom</td>
+      <td>boolean</td>
+      <td>否</td>
+      <td>false</td>
+      <td>啓動本選項，用戶可以通過鼠標滾輪或觸摸板對組織結構圖進行縮放。</td>
+    </tr>
+    <tr>
+      <td>minimap</td>
+      <td>boolean</td>
+      <td>否</td>
+      <td>false</td>
+      <td>顯示小地圖導覽。拖動視口框可移動圖表，在小地圖上使用滾輪可縮放；即使 zoom 為 false，小地圖自身的滾輪縮放仍然可用。</td>
+    </tr>
+    <tr>
+      <td>zoominLimit</td>
+      <td>number</td>
+      <td>否</td>
+      <td>7</td>
+      <td>包含邊界的最大縮放比例。縮放步長會限制到此邊界。上下限必須為有限正數，且下限不能大於上限。</td>
+    </tr>
+    <tr>
+      <td>zoomoutLimit</td>
+      <td>number</td>
+      <td>否</td>
+      <td>0.5</td>
+      <td>包含邊界的最小縮放比例，不能大於 zoominLimit。無效的上下限會在替換圖表前拋出 RangeError。</td>
+    </tr>
+    <tr>
+      <td>direction</td>
+      <td>string</td>
+      <td>否</td>
+      <td>"t2b"</td>
+      <td>該選項用來設置布局方向。"t2b"代表從上到下，是默認值。"b2t"代表從下到上。"l2r"代表從左到右。"r2l"代表從右到左。</td>
+    </tr>
+    <tr>
+      <td>verticalLevel</td>
+      <td>integer(&gt;=2)</td>
+      <td>否</td>
+      <td></td>
+      <td>表示組織結構圖從哪一層開始，從水平布局節點轉變爲垂直布局節點。</td>
+    </tr>
+    <tr>
+      <td>toggleSiblingsResp</td>
+      <td>boolean</td>
+      <td>否</td>
+      <td>false</td>
+      <td>啓動該選項，用戶點擊了節點的兩側箭頭按鈕時，會展開/折疊一側的兄弟節點；默認的行爲是用戶點擊了節點任何一側的箭頭按鈕，都會折疊起所有的兄弟節點，不區分左右。</td>
+    </tr>
+    <tr>
+      <td>visibleLevel</td>
+      <td>非負整數或布林值</td>
+      <td>否</td>
+      <td>999</td>
+      <td>指定初始展開深度。true 使用預設深度（999）；false 只顯示第一層；0 隱藏所有初始節點。更深的分支可以隨後展開。</td>
+    </tr>
+    <tr>
+      <td>nodeTitle</td>
+      <td>string</td>
+      <td>否</td>
+      <td>"name"</td>
+      <td>將默認節點結構中的標題部分關聯到數據源中的一個屬性</td>
+    </tr>
+    <tr>
+      <td>nodeContent</td>
+      <td>string</td>
+      <td>否</td>
+      <td></td>
+      <td>將默認節點結構中的內容部分關聯到數據源中的一個屬性</td>
+    </tr>
+    <tr>
+      <td>nodeId</td>
+      <td>string</td>
+      <td>no</td>
+      <td>"id"</td>
+      <td>選取一個數據源中的字段作爲組織結構圖中的每個節點的唯一標識</td>
+    </tr>
+    <tr>
+      <td>nodeTemplate</td>
+      <td>function</td>
+      <td>否</td>
+      <td></td>
+      <td>應該爲該選項提供一個節點結構模版生成函數，該函數只接收一個參數，就是涵蓋子樹渲染的數據源片段。</td>
+    </tr>
+    <tr>
+      <td>createNode</td>
+      <td>function</td>
+      <td>否</td>
+      <td></td>
+      <td>爲該選項提供的函數，會在默認節點結構創建完畢後調用。利用傳入的兩個參數--"node"和"data"，可以幫助開發者定制或改動現有的節點結構。</td>
+    </tr>
+    <tr>
+      <td>exportButton</td>
+      <td>boolean</td>
+      <td>否</td>
+      <td>false</td>
+      <td>啓用該選項，插件會追加“導出”按鈕到組織結構圖的容器DIV裏。</td>
+    </tr>
+    <tr>
+      <td>exportButtonName</td>
+      <td>string</td>
+      <td>否</td>
+      <td>"Export"</td>
+      <td>導出按鈕的名字。</td>
+    </tr>
+    <tr>
+      <td>exportFilename</td>
+      <td>string</td>
+      <td>否</td>
+      <td>"OrgChart"</td>
+      <td>導出文件的文件名。</td>
+    </tr>
+    <tr>
+      <td>exportFileextension</td>
+      <td>string</td>
+      <td>否</td>
+      <td>"png"</td>
+      <td>導出文件的擴展名。</td>
+    </tr>
+    <tr>
+      <td>exportScale</td>
+      <td>number</td>
+      <td>否</td>
+      <td>2</td>
+      <td>PNG 和 PDF 的目標解析度倍數。非正數或非有限值視為 1；超大圖表可能使用較低倍率。</td>
+    </tr>
+    <tr>
+      <td>chartClass</td>
+      <td>string</td>
+      <td>否</td>
+      <td>""</td>
+      <td>通過指定該選項，來給組織結構圖追加自定義的CSSl類名，尤其是在你的組織結構圖容器中要承載奪冠chart的時候，這個選項就顯得很重要了。</td>
+    </tr>
+    <tr>
+      <td>sortableSiblings</td><td>boolean</td><td>否</td><td>false</td>
+      <td>拖曳調整同一父節點下的順序，不變更上級，也不拆散配偶。<code>dropCriteria</code> 仍然有效，樹狀和平面匯出都會採用新順序。請見<a href="../../sort-siblings.html">同層排序範例</a>。</td>
+    </tr>
+    <tr>
+      <td>draggable</td>
+      <td>boolean</td>
+      <td>否</td>
+      <td>false</td>
+      <td>啓用該選項，用戶就可以拖放節點的方式改變組織結構圖的結構了。**注意：**將當前的某個父節點拖放到其下面的某個子節點裏，這樣的操作是不允許的。因爲如果插件順從了這樣的操作，會産生孤立的子樹；本選項在IE浏覽器上不可用。</td>
+    </tr>
+    <tr>
+      <td>dropCriteria</td>
+      <td>function</td>
+      <td>否</td>
+      <td></td>
+      <td>用戶可以通過該選項定制更細致的拖放節點的限制准則。你需要爲該選項提供一個返回boolean值的函數，該函數用來判斷當拖放操作結束時，是否允許將當前拖拽的節點從拖動區域摘出來插入到松放區域裏。該函數接受3個參數--draggedNode, dragZone, dropZone。</td>
+    </tr>
+    <tr>
+      <td>initCompleted</td>
+      <td>function</td>
+      <td>否</td>
+      <td></td>
+      <td>組織結構圖初始化完成後，該選項指定的回調函數被觸發。該函數接受一個參數--"chart", 即初始化後的組織結構圖元素。</td>
+    </tr>
+    <tr>
+      <td>icons</td>
+      <td>json</td>
+      <td>否</td>
+      <td></td>
+      <td>自訂圖示的 CSS 類別名稱。部分圖示物件會逐欄位與預設值合併，父節點圖示使用 icons.parentNode 設定。
+        <pre>          <code>
+'icons': {
+  'theme': 'fa-solid fa-sm',
+  'parentNode': 'fa-user-tie',
+  'expandToUp': 'fa-angles-up',
+  'collapseToDown': 'fa-angles-down',
+  'collapseToLeft': 'fa-angles-left',
+  'expandToRight': 'fa-angles-right',
+  'collapsed': 'fa-circle-plus',
+  'expanded': 'fa-circle-minus'
+}
+          </code>
+        </pre>
+      </td>
+    </tr>
+    <tr>
+      <td>compact</td>
+      <td>布林值或函式</td>
+      <td>否</td>
+      <td></td>
+      <td>true 會將所有分支設為緊湊版面配置；接收節點資料的回呼可選擇額外的緊湊分支。節點資料中明確設定的 compact 屬性會保留。在適用的節點上，垂直或混合版面配置優先。</td>
+    </tr>
+  </tbody>
+</table></div>
+<h3 id="方法">方法</h3>
+<p>使用 <code>new OrgChart(options)</code> 建立實例。<code>chartContainer</code> 和 <code>chart</code> 屬性分別提供原生容器元素與已渲染的組織結構圖元素。</p>
+<pre><code class="language-js">const oc = new OrgChart({ chartContainer: '#chartContainerId', data: datasource });
+</code></pre>
+<p>公開方法見 <a href="#api-%E5%8F%83%E8%80%83">API 參考</a>。節點和圖表參數使用原生 <code>HTMLElement</code>；<code>updateNode</code> 依 ID 查找節點，<code>getEdges</code> 依端點 ID 或關係類型篩選匯報線。</p>
+<h4 id="資料與生命週期契約">資料與生命週期契約</h4>
+<p>初始化和編輯先複製節點記錄及子節點陣列，再加入內部版面資訊，不修改原始資料。<code>createNode</code> 接收實例擁有的資料記錄。請透過 <code>getHierarchy(true)</code> 或 <code>getFlatDatasource()</code> 取得目前編輯結果，不要依賴原始輸入物件變化。預設標題和內容按文字渲染；HTML 應放在明確可信或經過淨化的 <code>nodeTemplate</code> 中。</p>
+<p>從 v8 開始，標題欄位中的 <code>&lt;a&gt;</code> 字串會原樣顯示。若要保留預設節點版面和控制項，請將標題文字存為純文字，再用 <code>createNode</code> 建立連結：</p>
+<pre><code class="language-js">new OrgChart({
+  chartContainer: '#chart-container',
+  data: { id: 'root', name: 'some text' },
+  createNode: function (node, data) {
+    if (data.id !== 'root') return;
+    const title = node.querySelector(':scope &gt; .title');
+    const link = node.ownerDocument.createElement('a');
+    link.href = 'something.html';
+    link.textContent = data.name;
+    title.replaceChild(link, title.lastChild);
+  }
+});
+</code></pre>
+<p>連結可正常跳轉，無需自訂點擊處理函式。如果 URL 來自不受信任的資料，請先驗證再指派給 <code>href</code>。</p>
+<p>緊湊和家譜編輯盡可能只更新受影響分支，並保留選取、鍵盤焦點、展開和視口位置。重建分支中的節點可能被替換，應重新取得這些元素；子樹更新不會替換無關分支。替換根資料或修改配置仍會重建圖表。移除圖表容器前呼叫 <code>destroy()</code>，釋放全域監聽器、Observer、待完成動畫、拖曳預覽和產生的控制項。刪除樹根節點使用相同清理流程。</p>
+<p>預設情況下，根節點、其他父節點和葉節點都是白底。可在 <code>.orgchart</code> 上設定 <code>--oc-node-background</code> 統一調整底色，也可以用 <code>--oc-root-background</code> 和 <code>--oc-branch-background</code> 單獨指定根節點和分支的底色。<code>--oc-line-color</code> 同時控制樹狀圖與關係圖的連線，<code>--oc-node-shadow</code> 和 <code>--oc-node-active-shadow</code> 控制一般與反白狀態的陰影，<code>--oc-control-color</code> 和 <code>--oc-control-hover-color</code> 控制按鈕配色。</p>
+<p>所有範例預設使用 <strong>green</strong>。在範例標題列右上角的 <strong>Theme</strong> 選單可切換至 <strong>red</strong> 或 <strong>blue</strong>，不必重新載入圖表。四個方向的箭頭和展開／摺疊按鈕預設使用淺主題色，只有游標停留的按鈕會變深。主題只改變配色，不改變版面，也不會覆寫範例明確指定的部門顏色或自訂模板。</p>
+<p>滑鼠停留或鍵盤聚焦時，卡片使用淺主題色（<code>--oc-hover-color</code>）。按下和選取使用稍濃的主題色（<code>--oc-selected-color</code>），選取後移開滑鼠仍會保留。文字維持深色，不加邊框；鍵盤焦點保留獨立輪廓。</p>
+<p>OrgChart 預設在<strong>四周各預留三格（60 CSS 像素）</strong>，從卡片量到網格紙邊緣，不含容器外的白邊。四個方向的樹和關係圖均使用此規則。支援 <code>calc-size()</code> 和 <code>round()</code> 的瀏覽器還會將畫布向上取整為完整方格。<a href="../../local-datasource.html">本機資料範例</a>另外固定了完全展開時的畫布尺寸，摺疊節點或縮小視窗不會讓畫布縮小。</p>
+<p>節點卡片預設使用直角，標題與內文各為 130 × 20 CSS 像素。陰影貼著可見卡片，不包含外側為箭頭和連線預留的透明空間。可用 <code>--oc-node-divider-color</code> 調整兩列之間的細線；設為 <code>transparent</code> 即可隱藏。</p>
+<p><code>--oc-node-width</code> 和 <code>--oc-row-height</code> 控制卡片尺寸。<code>--oc-duration</code> 控制分支過渡；減少動態效果偏好會關閉過渡，且不會阻塞狀態清理。導覽和 Observer 引起的小地圖刷新按影格合併；公開 <code>updateMinimap()</code> 仍同步執行。</p>
+<p>獨立腳本內部按生命週期、小地圖、視口、資料查詢、可見性、拖曳、渲染編輯和匯出劃分職責模組。這些內部模組不是新增公開 API；載入和發佈仍使用一個腳本和一個樣式表。</p>
+<h4 id="api-參考">API 參考</h4>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>呼叫</th>
+<th>參數</th>
+<th>回傳值與呼叫行為</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>oc.init(options)</code></td>
+<td>部分選項物件；傳入 <code>data</code> 可替換資料來源。</td>
+<td>重新建立圖表並回傳 <code>oc</code>。</td>
+</tr>
+<tr>
+<td><code>oc.destroy()</code></td>
+<td>無。</td>
+<td>釋放圖表資源和產生的控制項，恢復接管的容器樣式，將 <code>chart</code> 設為 <code>null</code>，回傳 <code>oc</code>；可重複呼叫。</td>
+</tr>
+<tr>
+<td><code>oc.setOptions(options)</code><br><code>oc.setOptions(name, value)</code></td>
+<td>部分選項物件，或選項名稱及對應值。</td>
+<td>原地更新導覽與匯出設定；資料、版面配置或節點渲染設定會重建圖表；回傳 <code>oc</code>。</td>
+</tr>
+<tr>
+<td><code>oc.attachMinimap()</code><br><code>oc.detachMinimap()</code><br><code>oc.updateMinimap(forceRefresh)</code></td>
+<td><code>forceRefresh</code> 可選；傳入 <code>true</code> 會重繪節點預覽。</td>
+<td>建立、移除或刷新小地圖。一般啟用應使用 <code>setOptions('minimap', value)</code>。</td>
+</tr>
+<tr>
+<td><code>oc.addAncestors(data, parentId)</code></td>
+<td>祖先資料，以及接收原根節點的祖先節點 id。</td>
+<td>插入祖先層級；無回傳值。</td>
+</tr>
+<tr>
+<td><code>oc.addDescendants(data, parent)</code></td>
+<td>後代資料陣列和已渲染的父 <code>.node</code>。</td>
+<td>附加後代層級；無回傳值。</td>
+</tr>
+<tr>
+<td><code>oc.addParent(currentRoot, data)</code></td>
+<td>已渲染的根 <code>.node</code> 和新父節點資料。</td>
+<td>用新父節點包裹目前根；無回傳值。</td>
+</tr>
+<tr>
+<td><code>oc.setOptions('sortableSiblings', enabled)</code></td>
+<td>布林值，預設為 <code>false</code>，獨立於 <code>draggable</code>。</td>
+<td>拖到插入線即可調整同一上級下的順序，子樹隨節點移動。若同時開啟 <code>draggable</code>，拖到反白的節點中央則會變更上級。<a href="https://dabeng.github.io/OrgChart/sort-siblings.html">同層拖曳排序範例</a></td>
+</tr>
+<tr>
+<td><code>oc.addSiblings(node, data, position?)</code></td>
+<td>已渲染的參照節點、同層節點資料，以及可省略的 <code>'before'</code> 或 <code>'after'</code>。</td>
+<td>依傳入順序整批插入，不需啟用拖曳。省略 <code>position</code> 即維持原有行為，無回傳值。<a href="https://dabeng.github.io/OrgChart/insert-siblings.html">指定位置插入範例</a></td>
+</tr>
+<tr>
+<td><code>oc.addChildren(node, data)</code></td>
+<td>已渲染的父節點及子節點資料陣列。</td>
+<td>新增子節點，無回傳值。</td>
+</tr>
+<tr>
+<td><code>oc.removeNodes(node)</code></td>
+<td>要刪除的已渲染 <code>.node</code>。</td>
+<td>刪除該節點及其後代；無回傳值。</td>
+</tr>
+<tr>
+<td><code>oc.updateNode(id, patch)</code></td>
+<td>節點 ID（字串或數字）及要修改的欄位。</td>
+<td>就地更新內容，回傳原節點元素；找不到時回傳 <code>null</code>。</td>
+</tr>
+<tr>
+<td><code>oc.getHierarchy(includeNodeData)</code></td>
+<td>可選布林值，預設 <code>false</code>。</td>
+<td>樹狀資料回傳層級物件，家譜資料回傳分組陣列；圖表或必要節點 id 不可用時回傳錯誤字串。</td>
+</tr>
+<tr>
+<td><code>oc.getFlatDatasource()</code></td>
+<td>無。</td>
+<td>回傳包含節點資料和目前 parent_id 的平面記錄陣列，根節點為 null；家譜分組額外產生 family_id。錯誤回傳與 getHierarchy() 一致。</td>
+</tr>
+<tr>
+<td><code>oc.getGraph()</code></td>
+<td>僅限圖資料來源。</td>
+<td>依輸入順序回傳 <code>{ nodes, edges }</code>，包括隱藏的員工和匯報線。圖模式下 <code>getHierarchy()</code> 和 <code>getFlatDatasource()</code> 會回傳錯誤字串，不會捨棄匯報關係。</td>
+</tr>
+<tr>
+<td><code>oc.getEdges(filter?)</code></td>
+<td>僅限圖資料來源。可傳入 <code>{ from?, to?, kind? }</code>；ID 依圖端點規則比對。</td>
+<td>依輸入順序回傳同時符合所有條件的關係記錄副本，包含隱藏的關係。省略篩選即回傳全部；對樹狀資料呼叫會拋出錯誤。</td>
+</tr>
+<tr>
+<td><code>oc.getParents(node)</code></td>
+<td>已繪製的節點。</td>
+<td>回傳所有直屬主管的節點元素，包括目前隱藏的主管。沒有主管或有多位主管時，<code>getParent(node)</code> 回傳 <code>null</code>。</td>
+</tr>
+<tr>
+<td><code>oc.getNodeState(node, relation)</code></td>
+<td>已渲染 <code>.node</code>；<code>relation</code> 為 <code>parent</code>、<code>children</code> 或 <code>siblings</code>。</td>
+<td>回傳 <code>{ exist, visible }</code>。</td>
+</tr>
+<tr>
+<td><code>oc.getParent(node)</code></td>
+<td>已渲染 <code>.node</code>。</td>
+<td>回傳父 <code>.node</code>，不存在時回傳 <code>null</code>。</td>
+</tr>
+<tr>
+<td><code>oc.getChildren(node)</code><br><code>oc.getSiblings(node)</code></td>
+<td>已渲染 <code>.node</code>。</td>
+<td>回傳直接子節點或兄弟節點 <code>.node</code> 元素陣列。</td>
+</tr>
+<tr>
+<td><code>oc.getRelatedNodes(node, relation)</code></td>
+<td>已渲染 <code>.node</code>；<code>relation</code> 為 <code>parent</code>、<code>children</code> 或 <code>siblings</code>。</td>
+<td>通用關聯查詢；parent 回傳節點或 <code>null</code>，其他關係回傳陣列。</td>
+</tr>
+<tr>
+<td><code>oc.hideParent(node)</code> / <code>oc.showParent(node)</code><br><code>oc.hideChildren(node)</code> / <code>oc.showChildren(node)</code></td>
+<td>已渲染 <code>.node</code>。</td>
+<td>透過圖表過渡隱藏或顯示關聯分支；無回傳值。</td>
+</tr>
+<tr>
+<td><code>oc.hideSiblings(node, direction)</code><br><code>oc.showSiblings(node, direction)</code></td>
+<td>已渲染 <code>.node</code>；可選 <code>direction</code> 為 <code>left</code> 或 <code>right</code>。</td>
+<td>隱藏或顯示指定一側的兄弟節點；省略方向時處理全部兄弟節點；無回傳值。</td>
+</tr>
+<tr>
+<td><code>oc.setChartScale(chart, multiplier, zoomAnchor)</code></td>
+<td>通常傳入 <code>oc.chart</code>；正數的相對縮放倍數；可選視口座標 <code>{ x, y }</code>。</td>
+<td>在配置的縮放範圍內縮放，提供 <code>zoomAnchor</code> 時固定該點。</td>
+</tr>
+<tr>
+<td><code>oc.export(filename, extension)</code></td>
+<td>可選檔案名稱和 <code>png</code> 或 <code>pdf</code> 副檔名。</td>
+<td>回傳 Promise，下載後完成並提供渲染 canvas；不可用或忙碌時回傳 <code>false</code>。錯誤使 Promise 拒絕，並觸發帶 <code>detail.error</code> 的 <code>export-error.orgchart</code>；成功和失敗都會清理遮罩。需要 html2canvas；PDF 還需要 jsPDF。</td>
+</tr>
+<tr>
+<td><code>oc.exportPNG(canvas, filename)</code><br><code>oc.exportPDF(canvas, filename, exportScale)</code></td>
+<td>已準備的 canvas、檔案名稱；PDF 縮放預設 <code>1</code>。</td>
+<td>將傳入 canvas 直接下載為 PNG 或 PDF；通常應呼叫 <code>export()</code>。</td>
+</tr>
+</tbody>
+</table></div>
+<h4 id="initnewoptions">init(newOptions)</h4>
+<p>當你想基于新的options或數據源刷新組織結構圖時，這個方法就派上用場了。</p>
+<h4 id="setoptionsoptions--setoptionsname-value">setOptions(options) / setOptions(name, value)</h4>
+<p>無需重新建立圖表即可更新 <code>pan</code>、<code>zoom</code>、<code>minimap</code>、縮放上下限，以及匯出的解析度倍數、檔案名稱和副檔名。其他選項會重建圖表。可傳入部分選項物件，或選項名稱及對應值。後續 <code>init()</code> 呼叫會保留這些變更，圖示預設值逐欄位合併。重建後應重新取得節點元素。</p>
+<h4 id="attachminimap--detachminimap">attachMinimap() / detachMinimap()</h4>
+<p>建立或移除目前圖表的小地圖覆蓋層。通常應使用 <code>setOptions('minimap', true|false)</code>，以確保選項狀態和覆蓋層保持同步。</p>
+<h4 id="updateminimapforcerefresh">updateMinimap(forceRefresh)</h4>
+<p>在修改圖表變換或版面配置後重新計算小地圖視口。傳入 <code>true</code> 會重繪小地圖中的節點預覽。</p>
+<h4 id="addancestorsdata-parentid">addAncestors(data, parentId)</h4>
+<p>爲當前的組織結構圖增加祖先節點，可以不止壹個層級。</p>
+<div class="table-scroll"><table>
+  <thead>
+    <tr>
+      <th>名稱</th>
+      <th>類型</th>
+      <th>必填</th>
+      <th>默認值</th>
+      <th>描述</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>data</td>
+      <td>json</td>
+      <td>是</td>
+      <td></td>
+      <td>用于構造祖先節點的數據源</td>
+    </tr>
+    <tr>
+      <td>parentId</td>
+      <td>string</td>
+      <td>yes</td>
+      <td></td>
+      <td>將當前的組織結構圖追加到某壹個祖先節點裏，該節點的id</td>
+    </tr>
+  </tbody>
+</table></div>
+<h4 id="adddescendantsdata-parent">addDescendants(data, parent)</h4>
+<p>爲指定的父節點增加後代節點。</p>
+<div class="table-scroll"><table>
+  <thead>
+    <tr>
+      <th>名稱</th>
+      <th>類型</th>
+      <th>必填</th>
+      <th>默認值</th>
+      <th>描述</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>data</td>
+      <td>array</td>
+      <td>yes</td>
+      <td></td>
+      <td>用于構造後代節點的數據源</td>
+    </tr>
+    <tr>
+      <td>parent</td>
+      <td>HTMLElement</td>
+      <td>yes</td>
+      <td></td>
+      <td>後代節點要追加到的父節點對象</td>
+    </tr>
+  </tbody>
+</table></div>
+<h4 id="addparentcurrentroot-data">addParent(currentRoot, data)</h4>
+<p>爲當前的組織結構圖增加父節點。</p>
+<div class="table-scroll"><table>
+  <thead>
+    <tr>
+      <th>名稱</th>
+      <th>類型</th>
+      <th>必填</th>
+      <th>默認值</th>
+      <th>描述</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>currentRoot</td>
+      <td>HTMLElement</td>
+      <td>是</td>
+      <td></td>
+      <td>當前組織結構圖的根節點，新父節點會包裹這個根節點</td>
+    </tr>
+    <tr>
+      <td>data</td>
+      <td>json object</td>
+      <td>是</td>
+      <td></td>
+      <td>構造根節點的數據源</td>
+    </tr>
+  </tbody>
+</table></div>
+<h4 id="addsiblingsnode-data-position">addSiblings(node, data, position?)</h4>
+<p><code>oc.addSiblings(anchor, [x, y], 'after')</code> 的結果是 <code>anchor, x, y</code>；傳入 <code>'before'</code> 則是 <code>x, y, anchor</code>。前後是指資料順序，不是畫面上的左右。不傳第三個參數即維持原有行為。指定位置時，參照節點須屬於同層節點清單，不得為單根樹的根節點；家譜則插在整個家庭群組之前或之後。</p>
+<p><code>getHierarchy(true)</code> 與 <code>getFlatDatasource()</code> 都會反映插入後的順序。<a href="../../insert-siblings.html">試試在同一個節點前後整批插入</a>。</p>
+<div class="table-scroll"><table>
+  <thead>
+    <tr>
+    <th>名稱</th>
+    <th>類型</th>
+    <th>必填</th>
+    <th>默認值</th>
+    <th>描述</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>node</td>
+      <td>HTMLElement</td>
+      <td>是</td>
+      <td></td>
+      <td>基于該節點增加其兄弟節點</td>
+    </tr>
+    <tr>
+      <td>data</td>
+      <td>array</td>
+      <td>是</td>
+      <td></td>
+      <td>用于構造兄弟節點的數據源</td>
+    </tr>
+    <tr>
+      <td>position</td><td><code>'before'</code> 或 <code>'after'</code></td><td>否</td><td>省略</td>
+      <td>緊鄰參照節點之前或之後插入，依資料順序判斷，不受圖表方向影響。</td>
+    </tr>
+  </tbody>
+</table></div>
+<h4 id="addchildrennode-data">addChildren(node, data)</h4>
+<p>爲指定的節點增加孩子節點。</p>
+<div class="table-scroll"><table>
+  <thead>
+    <tr>
+      <th>名稱</th>
+      <th>類型</th>
+      <th>必填</th>
+      <th>默認值</th>
+      <th>描述</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>node</td>
+      <td>HTMLElement</td>
+      <td>是</td>
+      <td></td>
+      <td>基于該節點增加其孩子節點</td>
+    </tr>
+    <tr>
+      <td>data</td>
+      <td>array</td>
+      <td>是</td>
+      <td></td>
+      <td>構造孩子節點的數據源</td>
+    </tr>
+  </tbody>
+</table></div>
+<h4 id="removenodesnode">removeNodes(node)</h4>
+<p>刪除指定的節點及其後代節點。</p>
+<div class="table-scroll"><table>
+  <thead>
+    <tr>
+      <th>名稱</th>
+      <th>類型</th>
+      <th>必填</th>
+      <th>默認值</th>
+      <th>描述</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>node</td>
+      <td>HTMLElement</td>
+      <td>是</td>
+      <td></td>
+      <td>待刪除的節點。</td>
+    </tr>
+  </tbody>
+</table></div>
+<h4 id="updatenodeid-patch">updateNode(id, patch)</h4>
+<p>只傳入要變更的欄位。更新以欄位為單位淺層合併，未傳入的欄位維持不變。修改後仍是同一個節點，其他分支不會重建，已展開或收合的分支也保持原狀。</p>
+<pre><code class="language-js">// 設定 nodeContent: 'title' 後，圖中會顯示姓名和職稱，備註只儲存在資料中。
+oc.updateNode('lead', { name: '小林', title: '資深工程師', note: '團隊導師' });
+const json = JSON.stringify(oc.getHierarchy(true)); // 儲存更新後的樹
+const rows = oc.getFlatDatasource();                // 或儲存平面資料
+</code></pre>
+<p>ID 是畫面上的節點 ID，通常為 <code>nodeId</code> 設定指定的欄位值。成功時回傳原節點元素，找不到時回傳 <code>null</code>。ID 或更新物件無效，或嘗試修改識別、結構或版面欄位（如 <code>children</code>、<code>parent_id</code>、<code>collapsed</code>）時，會拋出 <code>TypeError</code>，不會套用其他欄位。</p>
+<p>預設標題和內容以純文字顯示。使用 <code>nodeTemplate</code> 時，只會重新渲染該節點的範本。<code>createNode</code> 不會再次執行；若要同步自訂控制項，可監聽向上傳遞的 <code>update.orgchart</code> 事件，從 <code>event.detail.node</code> 和 <code>event.detail.data</code> 取得節點及新資料。使用 <code>contenteditable</code> 時，請在儲存時明確呼叫 <code>updateNode</code>，圖表不會從自訂 HTML 推測要寫回的欄位。<a href="../../update-node.html">查看範例</a>。</p>
+<h4 id="gethierarchy">getHierarchy()</h4>
+<p>這個方法被設計用來提供組織結構圖的層次結構關系。舉個例子，當你采取某種手段對當前的組織結構圖的結構進行了改動後，可以調用本方法獲得最新的結構，並將其保存到後台。</p>
+<div class="table-scroll"><table>
+  <tbody><tr>
+    <th>名稱</th>
+    <th>類型</th>
+    <th>必填</th>
+    <th>默認值</th>
+    <th>描述</th>
+  </tr>
+  <tr>
+    <td>includeNodeData</td>
+    <td>Boolean</td>
+    <td>否</td>
+    <td>false</td>
+    <td>如果傳入的該參數爲true，那麽導出的層次結構對象中就加入nodeData數據。</td>
+  </tr>
+</tbody></table></div>
+<h4 id="getflatdatasource">getFlatDatasource()</h4>
+<p>按深度優先順序回傳全部已載入節點的平面陣列快照，包括已摺疊或隱藏的後代。節點欄位與 <code>getHierarchy(true)</code> 相同，根據設定的 <code>nodeId</code> 重新計算 <code>parent_id</code>，並移除 <code>children</code>、<code>level</code> 和內部欄位 <code>parentId</code>。根記錄的 <code>parent_id</code> 為 <code>null</code>，匯出不會修改圖表資料。圖表、節點或必要 ID 缺失時，回傳與 <code>getHierarchy()</code> 相同的錯誤字串。</p>
+<pre><code class="language-js">const records = oc.getFlatDatasource();
+</code></pre>
+<p>普通樹的回傳陣列可以直接作為 <code>data</code> 重新渲染。家譜資料會額外產生同組共用的 <code>family_id</code>，例如 <code>family-1</code>；它們描述本次匯出的分組，會取代原有 <code>family_id</code>，不是持久化的家庭識別碼。重建家譜時應使用<a href="../../family-tree-with-flat-datasource.html">平面家譜範例 (parent_id + family_id)</a>中的轉換程式碼，而不是把記錄直接作為單根平面資料來源傳入。參見 <a href="../../get-flat-datasource.html">getFlatDatasource 範例 (巢狀 UL)</a>，查看節點移動後的重複匯出。</p>
+<h4 id="hideparentnode">hideParent(node)</h4>
+<p>隱藏指定節點的父節點。當然其兄弟節點及祖先節點也一並隱藏了。</p>
+<div class="table-scroll"><table>
+  <tbody><tr>
+    <th>名稱</th>
+    <th>類型</th>
+    <th>必填</th>
+    <th>默認值</th>
+    <th>描述</th>
+  </tr>
+  <tr>
+    <td>node</td>
+    <td>HTMLElement</td>
+    <td>Yes</td>
+    <td>None</td>
+    <td>指定節點元素。</td>
+  </tr>
+</tbody></table></div>
+<h4 id="showparentnode">showParent(node)</h4>
+<p>顯示指定節點的父節點。但不包括更上一層的祖先節點。</p>
+<div class="table-scroll"><table>
+  <tbody><tr>
+    <th>名稱</th>
+    <th>類型</th>
+    <th>必填</th>
+    <th>默認值</th>
+    <th>描述</th>
+  </tr>
+  <tr>
+    <td>node</td>
+    <td>HTMLElement</td>
+    <td>是</td>
+    <td></td>
+    <td>指定節點元素。</td>
+  </tr>
+</tbody></table></div>
+<h4 id="hidechildrennode">hideChildren(node)</h4>
+<p>隱藏指定節點的孩子節點。當然這其中包含了所有的後代節點。</p>
+<div class="table-scroll"><table>
+  <tbody><tr>
+    <th>名稱</th>
+    <th>類型</th>
+    <th>必填</th>
+    <th>默認值</th>
+    <th>描述</th>
+  </tr>
+  <tr>
+    <td>node</td>
+    <td>HTMLElement</td>
+    <td>是</td>
+    <td></td>
+    <td>指定節點元素。</td>
+  </tr>
+</tbody></table></div>
+<h4 id="showchildrennode">showChildren(node)</h4>
+<p>顯示指定節點的孩子節點。默認只顯示緊鄰的下一個層級，並不包括所有的後代節點。</p>
+<div class="table-scroll"><table>
+  <tbody><tr>
+    <th>名稱</th>
+    <th>類型</th>
+    <th>必填</th>
+    <th>默認值</th>
+    <th>描述</th>
+  </tr>
+  <tr>
+    <td>node</td>
+    <td>HTMLElement</td>
+    <td>是</td>
+    <td></td>
+    <td>指定節點元素。</td>
+  </tr>
+</tbody></table></div>
+<h4 id="hidesiblingsnode-direction">hideSiblings(node, direction)</h4>
+<p>隱藏指定節點的兄弟節點。</p>
+<div class="table-scroll"><table>
+  <tbody><tr>
+    <th>名稱</th>
+    <th>類型</th>
+    <th>必填</th>
+    <th>默認值</th>
+    <th>描述</th>
+  </tr>
+  <tr>
+    <td>node</td>
+    <td>HTMLElement</td>
+    <td>是</td>
+    <td></td>
+    <td>指定節點元素。</td>
+  </tr>
+  <tr>
+    <td>direction</td>
+    <td>string</td>
+    <td>否</td>
+    <td></td>
+    <td>可供選擇的值有"left"和"rigth". 如果指定某一側，就只隱藏某一側的兄弟節點。如果不提供該參數，就隱藏所有的兄弟節點</td>
+  </tr>
+</tbody></table></div>
+<h4 id="showsiblingsnode-direction">showSiblings(node, direction)</h4>
+<p>顯示指定節點的兄弟節點。</p>
+<div class="table-scroll"><table>
+  <tbody><tr>
+    <th>名稱</th>
+    <th>類型</th>
+    <th>必填</th>
+    <th>默認值</th>
+    <th>描述</th>
+  </tr>
+  <tr>
+    <td>node</td>
+    <td>HTMLElement</td>
+    <td>是</td>
+    <td></td>
+    <td>指定節點元素。</td>
+  </tr>
+  <tr>
+    <td>direction</td>
+    <td>string</td>
+    <td>否</td>
+    <td></td>
+    <td>可供選擇的值有"left"和"rigth". 如果指定某一側，就只顯示某一側的兄弟節點。如果不提供該參數，就顯示所有的兄弟節點</td>
+  </tr>
+</tbody></table></div>
+<h4 id="getnodestatenode-relation">getNodeState(node, relation)</h4>
+<p>該方法幫你了解指定節點的相關節點的顯示狀況。</p>
+<div class="table-scroll"><table>
+  <tbody><tr>
+    <th>名稱</th>
+    <th>類型</th>
+    <th>必填</th>
+    <th>默認值</th>
+    <th>描述</th>
+  </tr>
+  <tr>
+    <td>node</td>
+    <td>HTMLElement</td>
+    <td>是</td>
+    <td></td>
+    <td>指定節點元素。</td>
+  </tr>
+  <tr>
+    <td>relation</td>
+    <td>String</td>
+    <td>是</td>
+    <td></td>
+    <td>可選的值有--"parent", "children" 和 "siblings"。 指定明確的關系，然後本方法返回給你相關節點的顯示狀態。</td>
+  </tr>
+</tbody></table></div>
+<p>本方法的返回對象的結構如下:</p>
+<pre><code class="language-js">{
+  "exist": true|false, // 標識你想了解的父節點，孩子節點，兄弟節點是否存在
+  "visible":true|false, // 標識相關節點當前是否可見
+}
+</code></pre>
+<h4 id="getrelatednodesnode-relation">getRelatedNodes(node, relation)</h4>
+<p>獲得指定節點的關聯節點。</p>
+<div class="table-scroll"><table>
+  <tbody><tr>
+    <th>名稱</th>
+    <th>類型</th>
+    <th>必填</th>
+    <th>默認值</th>
+    <th>描述</th>
+  </tr>
+  <tr>
+    <td>node</td>
+    <td>HTMLElement</td>
+    <td>是</td>
+    <td></td>
+    <td>指定節點元素。</td>
+  </tr>
+  <tr>
+    <td>relation</td>
+    <td>String</td>
+    <td>是</td>
+    <td></td>
+    <td>可選的值有--"parent", "children" 和 "siblings"。用來指定具體的關系。</td>
+  </tr>
+</tbody></table></div>
+<h4 id="getparentnode">getParent(node)</h4>
+<p>回傳指定節點的父節點；如果不存在父節點，則回傳 <code>null</code>。</p>
+<h4 id="getchildrennode">getChildren(node)</h4>
+<p>回傳指定節點的直接子節點陣列。回傳值中的每一項都是原生 <code>HTMLElement</code>。</p>
+<h4 id="getsiblingsnode">getSiblings(node)</h4>
+<p>回傳指定節點的兄弟節點陣列。回傳值中的每一項都是原生 <code>HTMLElement</code>。</p>
+<h4 id="setchartscalechart-newscale-zoomanchor">setChartScale(chart, newScale, zoomAnchor)</h4>
+<p>用這個方法可以幫你爲指定的組織結構圖設置新的scale系數。</p>
+<p><code>zoomAnchor</code> 為可選參數，格式為視口座標 <code>{ x, y }</code>。提供該參數後，縮放時會固定該座標點。</p>
+<div class="table-scroll"><table>
+  <tbody><tr>
+    <th>名稱</th>
+    <th>類型</th>
+    <th>必填</th>
+    <th>默認值</th>
+    <th>描述</th>
+  </tr>
+  <tr>
+    <td>chart</td>
+    <td>HTMLElement</td>
+    <td>是</td>
+    <td>None</td>
+    <td>組織結構圖容器中的某一個圖。</td>
+  </tr>
+  <tr>
+    <td>newScale</td>
+    <td>Float</td>
+    <td>是</td>
+    <td>None</td>
+    <td>用于縮放組織結構圖的縮放系數。</td>
+  </tr>
+</tbody></table></div>
+<h4 id="exportexportfilename-exportfileextension">export(exportFilename, exportFileextension)</h4>
+<p>將當前的組織結構圖導出爲png圖片或pdf文檔。</p>
+<div class="table-scroll"><table>
+  <tbody><tr>
+    <th>名稱</th>
+    <th>類型</th>
+    <th>必填</th>
+    <th>默認值</th>
+    <th>描述</th>
+  </tr>
+  <tr>
+    <td>exportFilename</td>
+    <td>String</td>
+    <td>否</td>
+    <td>'OrgChart'</td>
+    <td>導出文件的文件名。</td>
+  </tr>
+  <tr>
+    <td>exportFileextension</td>
+    <td>String</td>
+    <td>否</td>
+    <td>'png'</td>
+    <td>導出文件的擴展名</td>
+  </tr>
+</tbody></table></div>
+<p>匯出的結果仍是一張 PNG 或單頁 PDF。若依目標倍率渲染後任一邊超過 16,384 像素，或總面積超過 16,777,216 像素，圖表會在建立畫布前等比例縮小。這能保留完整配置，但超大圖中的小字清晰度會降低。是否縮小取決於尺寸，而非節點數。PDF 通常保留圖表的邏輯尺寸；超過 jsPDF 的頁面上限時，頁面與圖片會一起等比例縮小，避免裁掉末端節點。</p>
+<p>如果瀏覽器無法編碼畫布，不會啟動下載；匯出 Promise 會被拒絕，圖表會觸發 <code>export-error.orgchart</code>，可從 <code>event.detail.error</code> 取得原因。<a href="../../export-chart.html">匯出範例</a>可切換超寬圖與含 721 個節點的窄圖。</p>
+<h4 id="exportpngcanvas-exportfilename">exportPNG(canvas, exportFilename)</h4>
+<p>將準備好的 canvas 匯出為 PNG 下載。當應用程式自行提供 canvas 時可直接呼叫；大多數情境應使用 <code>export()</code>。</p>
+<h4 id="exportpdfcanvas-exportfilename-exportscale">exportPDF(canvas, exportFilename, exportScale)</h4>
+<p>將準備好的 canvas 匯出為 PDF 下載。<code>exportScale</code> 是 canvas 的渲染縮放比例，用於保持 PDF 的邏輯尺寸；大多數情境應使用 <code>export()</code>。</p>
+<h3 id="事件">事件</h3>
+<p>OrgChart 會派發可冒泡的原生 <code>CustomEvent</code>。請使用 <code>addEventListener</code> 訂閱，事件參數位於 <code>event.detail</code>。</p>
+<pre><code class="language-js">oc.chart.addEventListener('nodedrop.orgchart', function (event) {
+  const { draggedNode, dragZone, dropZone } = event.detail;
+});
+</code></pre>
+<div class="table-scroll"><table>
+  <thead>
+    <tr>
+    <th>類型</th>
+    <th>附帶參數</th>
+    <th>描述</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>nodedrop.orgchart</td>
+      <td><code>event.detail</code>：draggedNode、dragZone、dropZone；僅同層排序時含有 <code>position</code>，值為 <code>'before'</code> 或 <code>'after'</code>。</td>
+      <td>在節點移動前於圖表元素上觸發。呼叫 <code>event.preventDefault()</code> 可取消本次拖放。</td>
+    </tr>
+    <tr>
+      <td>otherdropped.orgchart</td>
+      <td><code>event.detail</code>: draggedItem, dropZone</td>
+      <td>非 OrgChart 的可拖放項目被放到節點上時，於圖表元素上觸發。</td>
+    </tr>
+    <tr>
+      <td>init.orgchart</td>
+      <td>無；<code>event.target</code> 為圖表元素</td>
+      <td>圖表渲染完成後觸發。</td>
+    </tr>
+    <tr>
+      <td>show-[relation].orgchart</td>
+      <td></td>
+      <td>關聯節點顯示時在該節點上觸發；<code>relation</code> 為 parent、children 或 siblings。</td>
+    </tr>
+    <tr>
+      <td>hide-[relation].orgchart</td>
+      <td></td>
+      <td>關聯節點隱藏時在該節點上觸發；<code>relation</code> 為 parent、children 或 siblings。</td>
+    </tr>
+  </tbody>
+</table></div>
+<h3 id="tips">Tips</h3>
+<h4 id="默認的展開折疊節點功能雖然很好但是我想禁掉它咋辦">默認的展開/折疊節點功能雖然很好，但是我想禁掉它，咋辦？</h4>
+<p>關于這個需求的展開討論可以看這個<a href="https://github.com/dabeng/OrgChart/issues/25">問題</a>。感謝<a href="https://github.com/der-robert">der-robert</a>和<a href="https://github.com/ActiveScottShaw">ActiveScottShaw</a>的非常有建設性的討論:blush:</p>
+<p>我們提供了一個CSS類"noncollapsable"，可以方便地完成這件事。</p>
+<pre><code class="language-js">oc.chart.classList.add('noncollapsable'); // 禁掉展開/折疊
+
+oc.chart.classList.remove('noncollapsable'); // 開啓展開/折疊
+</code></pre>
+<h4 id="爲啥根節點消失了看不到了">爲啥根節點消失了，看不到了？</h4>
+<p>比如說我渲染了一個非常龐大的組織結構圖，同時我啓用了“平移”特性，這時如果我隱藏掉某個節點的大量的後代節點，可能會導致上層的一些節點在當前可視區域內消失。
+跟多的細節，可以參考這個<a href="https://github.com/dabeng/OrgChart/issues/85">問題</a>的討論。感謝<a href="https://github.com/manuel-84">manuel-84</a> 的問題抛出 :blush:</p>
+<h2 id="浏覽器兼容性檢查">浏覽器兼容性檢查</h2>
+<ul>
+<li>Chrome 19+</li>
+<li>Firefox 4+</li>
+<li>Safari 6+</li>
+<li>Opera 15+</li>
+<li>IE 10+</li>
+</ul>
+</article></main>
+  </div>
+</body>
+</html>
