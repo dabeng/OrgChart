@@ -1,10 +1,10 @@
 :root {
   color-scheme: light;
-  --ink: #1b2b26;
-  --muted: #4a6057;
-  --accent: #136951;
-  --line: #d7e5df;
-  --wash: #eff7f3;
+  --ink: #242424;
+  --muted: #595959;
+  --accent: #404040;
+  --line: #d4d4d4;
+  --wash: #f5f5f5;
   --paper: #fff;
   --header-height: 5rem;
   font: 16px/1.65 system-ui, sans-serif;
