@@ -1,8 +1,8 @@
-![OrgChart](./cover.jpg)
+![OrgChart](./cover.png)
 
 # Read this in other languages: [繁體中文](https://github.com/dabeng/OrgChart/blob/master/README.zh-tw.md), [English](https://github.com/dabeng/OrgChart/blob/master/README.md)
 
-OrgChart 的节点卡片始终是 HTML 元素。传统树图用 CSS 画连线；多父节点图则增加一层内联 SVG 来画汇报线。两者都使用浏览器原生 API，不依赖 jQuery。详见[图表如何渲染](#图表如何渲染)。
+OrgChart 的节点卡片始终是 HTML 元素。传统树图用 CSS 画连线；多父节点图则增加一层内联 SVG 来画汇报线。
 
 # [ES6版](https://github.com/dabeng/orgchartjs)
 # [Web Components版](https://github.com/dabeng/webcomponents-orgchart)

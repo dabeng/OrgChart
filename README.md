@@ -1,10 +1,10 @@
-![OrgChart](./cover.jpg)
+![OrgChart](./cover.png)
 
 # OrgChart [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](./LICENSE) [![npm version](https://img.shields.io/npm/v/orgchart)](https://www.npmjs.com/package/orgchart)
 
 [简体中文](./README.zh-cn.md) | [繁體中文](./README.zh-tw.md)
 
-OrgChart uses HTML cards in every chart. Traditional trees draw their connectors with CSS; multi-parent graphs add an inline SVG layer for reporting lines. Both use native browser APIs and require no jQuery. See [How charts are rendered](#how-charts-are-rendered).
+OrgChart uses HTML cards in every chart. Traditional trees draw their connectors with CSS; multi-parent graphs add an inline SVG layer for reporting lines.
 
 **Other versions:** [Vanilla JavaScript (ES6)](https://github.com/dabeng/orgchartjs) · [Web Components](https://github.com/dabeng/webcomponents-orgchart) · [Vue.js](https://github.com/dabeng/vue-orgchart) · [Angular](https://github.com/dabeng/angular-orgchart) · [React](https://github.com/dabeng/react-orgchart)
 
