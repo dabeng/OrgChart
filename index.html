@@ -2,187 +2,145 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>OrgChart Demo Index</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart Demos</title>
   <link rel="icon" href="img/logo.png">
-  <style type="text/css">
-    body {
-      padding: 0;
-      margin: 0;
-      font-family: Arial;
-      line-height: 1.5rem;
-      background-color: #000;
-    }
-    section {
-      width: 50rem;
-      margin-top: 200px;
-      margin-left: auto;
-      margin-right: auto;
-      padding: 1.5rem;
-      border-radius: 3px;
-      margin-bottom: 3rem;
-      font-size: 1.2rem;
-    }
-    header {
-      text-align: center;
-      position: fixed;
-      top: 0;
-      width: 100%;
-      z-index: 1000;
-      background-color: #000;
-    }
-    #heading {
-      width: 800px;
-      height: 200px;
-      background-image: url(img/heading.svg);
-      background-size: 100% auto;
-      display: inline-block;
-    }
-    #logo {
-      background-image: url(img/logo.png);
-      display: inline-block;
-      position: absolute;
-      width: 108px;
-      height: 108px;
-      top: 5px;
-      left: 5px;
-    }
-    #documentation {
-      position: absolute;
-      top: 1rem;
-      right: 1rem;
-      padding: 0.35rem 0.75rem;
-      border: 1px solid #1BB287;
-      border-radius: 4px;
-      background: #000;
-    }
-    #documentation:hover { background: #16483b; }
-    h1 {
-      margin-top: -1.5rem;
-      margin-right: -1.5rem;
-      margin-bottom: 1.5rem;
-      margin-left: -1.5rem;
-      padding: 0.75rem;
-      font-size: 1.5rem;
-      text-align: center;
-      color: #1BB287;
-      background-color: #fff;
-    }
-    ol {
-      margin-left: 0;
-      list-style: none;
-      counter-reset: counter;
-      position: relative;
-      padding: 0px;
-    }
-    ol > li:before {
-      counter-increment: counter;
-      content: counter(counter);
-      position: relative;
-      display: inline-block;
-      z-index: 100;
-      width: 1.5rem;
-      height: 1.5rem;
-      margin-right: 0.75rem;
-      margin-bottom: 0.75rem;
-      border: 3px solid #fff;
-      line-height: 1.5rem;
-      text-align: center;
-      color: #fff;
-      background-color: #000;
-      border-radius: 100em;
-      counter-increment: counter;
-      content: counter(counter);
-    }
-    ol > li:hover:before {
-      color: #000;
-      background-color: #fff;
-    }
-    ol > li:after {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      z-index: 90;
-      left: 0.75rem;
-      margin-left: 1.5px;
-      border-left: 3px solid #fff;
-      content: "";
-    }
-    ol > li:last-child:before { margin-bottom: 0; }
-    a { text-decoration: none; }
-    a:link { color: #fff; }
-    a:visited { color: #fff; }
-    a:hover { color: #fff; }
-    a:active { color: #fff; }
-  </style>
-
+  <link rel="stylesheet" href="gallery.css">
+  <script defer src="gallery.js"></script>
 </head>
 <body>
-<header>
-  <a id="logo" href="http://github.com/dabeng" target="_blank"></a>
-  <a id="heading" href="http://github.com/dabeng/OrgChart" target="_blank"></a>
-  <a id="documentation" href="docs/">Documentation</a>
-</header>
-<section>
-  <ol class="custom-bullet custom-bullet--a">
-    <li><a href="ajax-datasource.html" target="_blank">load datasource through ajax</a></li>
-    <li><a href="center-on-selected-node.html" target="_blank">center on selected node</a></li>
-    <li><a href="color-coded.html" target="_blank">color-coded chart</a></li>
-    <li><a href="default-collapsed.html" target="_blank">collapse nodes by default</a></li>
-    <li><a href="expand-to-given-depth.html" target="_blank">expand descendants to a given depth</a></li>
-    <li><a href="bottom2top.html" target="_blank">bottom to top</a></li>
-    <li><a href="left2right.html" target="_blank">left to right</a></li>
-    <li><a href="right2left.html" target="_blank">right to left</a></li>
-    <li><a href="drag-drop.html" target="_blank">drag and drop</a></li>
-    <li><a href="edit-chart.html" target="_blank">edit chart</a></li>
-    <li><a href="update-node.html" target="_blank">edit node content in place and save JSON</a></li>
-    <li><a href="sort-siblings.html" target="_blank">drag to sort siblings (sortableSiblings)</a></li>
-    <li><a href="insert-siblings.html" target="_blank">insert siblings before or after a node (addSiblings)</a></li>
-    <li><a href="multi-parent.html" target="_blank">Managers at different levels (Data: nodes and reporting lines; SVG connectors)</a></li>
-    <li><a href="matrix-reporting.html" target="_blank">Matrix reporting: who manages which responsibility? (Data: functional and project reporting lines; SVG connectors)</a></li>
-    <li><a href="layered-layout.html" target="_blank">Layered layout: trace, pan and zoom shared reporting paths (Data: nodes and reporting lines; SVG connectors)</a></li>
-    <li><a href="joint-ventures.html" target="_blank">Trace direct and indirect ownership (Data: shareholdings table; SVG connectors)</a></li>
-    <li><a href="reorg-timeline.html" target="_blank">Replay a management handover (Data: assignments with start and end dates; SVG connectors)</a></li>
-    <li><a href="service-coverage.html" target="_blank">Find service owners and backups (Data: service × team matrix; SVG connectors)</a></li>
-    <li><a href="global-reporting.html" target="_blank">Switch between regional and dual reporting (Data: flat roster; SVG connectors in dual view)</a></li>
-    <li><a href="bicycle-parts.html" target="_blank">bill of materials: calculate a picking list from an assembly tree (SKU + quantity tree)</a></li>
-    <li><a href="edit-hybrid-chart.html" target="_blank">edit hybrid chart</a></li>
-    <li><a href="export-chart.html" target="_blank">export chart as a picture</a></li>
-    <li><a href="export-chart-with-pictures.html" target="_blank">export chart with pictures</a></li>
-    <li><a href="export-chart-pdf.html" target="_blank">export chart as a PDF</a></li>
-    <li><a href="filter-node.html" target="_blank">filter node</a></li>
-    <li><a href="get-hierarchy.html" target="_blank">getHierarchy() method (nested HTML list)</a></li>
-    <li><a href="get-flat-datasource.html" target="_blank">getFlatDatasource() method (nested HTML list)</a></li>
-    <li><a href="integrate-map.html" target="_blank">integrate orgchart with map info</a></li>
-    <li><a href="local-datasource.html" target="_blank">local datasource</a></li>
-    <li><a href="keyboard-navigation.html" target="_blank">keyboard-only navigation: expand and collapse branches</a></li>
-    <li><a href="flat-datasource.html" target="_blank">flat datasource with parent_id (flat parent_id rows)</a></li>
-    <li><a href="ondemand-loading-data.html" target="_blank">load data on-demand</a></li>
-    <li><a href="option-createNode.html" target="_blank">createNode callback</a></li>
-    <li><a href="pan-zoom.html" target="_blank">pan and zoom the chart</a></li>
-    <li><a href="minimap.html" target="_blank">navigate the chart with minimap</a></li>
-    <li><a href="reload-data.html" target="_blank">refresh orgchart with new options</a></li>
-    <li><a href="report-path.html" target="_blank">report path</a></li>
-    <li><a href="toggle-sibs-resp.html" target="_blank">toggle sibling nodes respectively</a></li>
-    <li><a href="ul-datasource.html" target="_blank">ul datasource (nested HTML list)</a></li>
-    <li><a href="vertical-level.html" target="_blank">hybrid(horizontal + vertical) chart</a></li>
-    <li><a href="responsive-design.html" target="_blank">responsive design</a></li>
-    <li><a href="custom-template.html" target="_blank">template for internal structure of node</a></li>
-    <li><a href="get-related-nodes.html" target="_blank">Highlight related nodes</a></li>
-    <li><a href="level-offset.html" target="_blank">position node in specific level</a></li>
-    <li><a href="nodes-of-different-widths.html" target="_blank">nodes of different widths</a></li>
-    <li><a href="10000-nodes.html" target="_blank">render 10,000 nodes</a></li>
-    <li><a href="drag-drop-hybrid-chart.html" target="_blank">drag&drop in hybrid chart</a></li>
-    <li><a href="data-prop-hybrid.html" target="_blank">create hybrid chart with data prop "hybrid"</a></li>
-    <li><a href="custom-icons.html" target="_blank">use fontawesome icons instead of built-in icons</a></li>
-    <li><a href="data-prop-compact.html" target="_blank">layout for children which is too many</a></li>
-    <li><a href="family-tree.html" target="_blank">visualize genealogy/pedigree/family tree information (grouped family arrays)</a></li>
-    <li><a href="family-tree-with-flat-datasource.html" target="_blank">family tree from flat records (parent_id + family_id)</a></li>
-    <li><a href="familytree-custom-properties.html" target="_blank">family tree with custom properties (grouped family arrays)</a></li>
-    <li><a href="options-hybrid-navigation.html" target="_blank">mixed options: hybrid layout, visible depth, sibling toggles, pan, zoom and minimap</a></li>
-    <li><a href="options-compact-drag.html" target="_blank">mixed options: compact layout, drag and drop criteria, pan and zoom</a></li>
-    <li><a href="options-horizontal-template.html" target="_blank">mixed options: horizontal layout, custom fields, template, icons and sibling toggles</a></li>
-    <li><a href="options-export-navigation.html" target="_blank">mixed options: bottom-to-top layout, custom fields, styling, pan, zoom and PDF export</a></li>
-  </ol>
-  </section>
+  <header class="site-header">
+    <a class="brand" href="./"><img src="img/logo.png" alt="">OrgChart <span>Demos</span></a>
+    <nav aria-label="Project links">
+      <a href="docs/">Docs</a>
+      <a href="https://github.com/dabeng/OrgChart">GitHub</a>
+    </nav>
+  </header>
+  <div class="gallery">
+    <aside class="catalog">
+      <button id="catalog-toggle" type="button" aria-controls="demo-list" aria-expanded="false" hidden>Browse demos</button>
+      <nav id="demo-list" aria-label="Demo catalog">
+        <p class="catalog-title">Demo catalog</p>
+        <details open>
+          <summary>Data sources</summary>
+          <ul>
+            <li><a href="local-datasource.html">Local data</a></li>
+            <li><a href="ajax-datasource.html">Load data through Ajax</a></li>
+            <li><a href="flat-datasource.html">Flat rows with parent_id</a></li>
+            <li><a href="ul-datasource.html">Nested HTML list</a></li>
+            <li><a href="ondemand-loading-data.html">Load data on demand</a></li>
+            <li><a href="reload-data.html">Reload data and options</a></li>
+          </ul>
+        </details>
+        <details>
+          <summary>Layouts</summary>
+          <ul>
+            <li><a href="bottom2top.html">Bottom to top</a></li>
+            <li><a href="left2right.html">Left to right</a></li>
+            <li><a href="right2left.html">Right to left</a></li>
+            <li><a href="vertical-level.html">Horizontal and vertical layout</a></li>
+            <li><a href="data-prop-hybrid.html">Hybrid layout by node</a></li>
+            <li><a href="data-prop-compact.html">Compact layout</a></li>
+            <li><a href="level-offset.html">Node level offset</a></li>
+            <li><a href="nodes-of-different-widths.html">Different node widths</a></li>
+            <li><a href="responsive-design.html">Responsive layout</a></li>
+            <li><a href="10000-nodes.html">Render 10,000 nodes</a></li>
+          </ul>
+        </details>
+        <details>
+          <summary>Navigation and interaction</summary>
+          <ul>
+            <li><a href="default-collapsed.html">Collapse nodes by default</a></li>
+            <li><a href="expand-to-given-depth.html">Expand to a given depth</a></li>
+            <li><a href="toggle-sibs-resp.html">Toggle siblings separately</a></li>
+            <li><a href="keyboard-navigation.html">Keyboard navigation</a></li>
+            <li><a href="pan-zoom.html">Pan and zoom</a></li>
+            <li><a href="minimap.html">Minimap</a></li>
+            <li><a href="center-on-selected-node.html">Center on the selected node</a></li>
+            <li><a href="filter-node.html">Filter nodes</a></li>
+            <li><a href="get-related-nodes.html">Highlight related nodes</a></li>
+            <li><a href="report-path.html">Report path</a></li>
+          </ul>
+        </details>
+        <details>
+          <summary>Editing and sorting</summary>
+          <ul>
+            <li><a href="drag-drop.html">Drag and drop</a></li>
+            <li><a href="drag-drop-hybrid-chart.html">Drag and drop in a hybrid chart</a></li>
+            <li><a href="edit-chart.html">Edit a chart</a></li>
+            <li><a href="edit-hybrid-chart.html">Edit a hybrid chart</a></li>
+            <li><a href="update-node.html">Edit node content and save JSON</a></li>
+            <li><a href="sort-siblings.html">Drag to sort siblings</a></li>
+            <li><a href="insert-siblings.html">Insert siblings before or after a node</a></li>
+          </ul>
+        </details>
+        <details>
+          <summary>Customization</summary>
+          <ul>
+            <li><a href="color-coded.html">Department colors</a></li>
+            <li><a href="custom-template.html">Custom node template</a></li>
+            <li><a href="custom-icons.html">Font Awesome icons</a></li>
+            <li><a href="option-createNode.html">createNode callback</a></li>
+            <li><a href="integrate-map.html">Map integration</a></li>
+          </ul>
+        </details>
+        <details>
+          <summary>Multi-parent graphs</summary>
+          <ul>
+            <li><a href="multi-parent.html">Managers at different levels</a></li>
+            <li><a href="matrix-reporting.html">Matrix reporting</a></li>
+            <li><a href="layered-layout.html">Layered graph layout</a></li>
+            <li><a href="joint-ventures.html">Joint ventures and ownership</a></li>
+            <li><a href="reorg-timeline.html">Management handover timeline</a></li>
+            <li><a href="service-coverage.html">Service owners and backups</a></li>
+            <li><a href="global-reporting.html">Regional and dual reporting</a></li>
+          </ul>
+        </details>
+        <details>
+          <summary>Family trees</summary>
+          <ul>
+            <li><a href="family-tree.html">Family tree from grouped arrays</a></li>
+            <li><a href="family-tree-with-flat-datasource.html">Family tree from flat records</a></li>
+            <li><a href="familytree-custom-properties.html">Custom family tree fields</a></li>
+          </ul>
+        </details>
+        <details>
+          <summary>Export and data retrieval</summary>
+          <ul>
+            <li><a href="export-chart.html">Export to PNG</a></li>
+            <li><a href="export-chart-with-pictures.html">Export a chart with photos</a></li>
+            <li><a href="export-chart-pdf.html">Export to PDF</a></li>
+            <li><a href="get-hierarchy.html">Get nested hierarchy data</a></li>
+            <li><a href="get-flat-datasource.html">Get flat hierarchy data</a></li>
+          </ul>
+        </details>
+        <details>
+          <summary>Combined examples</summary>
+          <ul>
+            <li><a href="bicycle-parts.html">Bicycle bill of materials</a></li>
+            <li><a href="options-hybrid-navigation.html">Hybrid layout and navigation</a></li>
+            <li><a href="options-compact-drag.html">Compact layout and drag criteria</a></li>
+            <li><a href="options-horizontal-template.html">Horizontal layout and custom templates</a></li>
+            <li><a href="options-export-navigation.html">Bottom-to-top layout and PDF export</a></li>
+          </ul>
+        </details>
+      </nav>
+    </aside>
+    <main id="viewer" hidden>
+      <div class="viewer-heading">
+        <h1 id="demo-title"></h1>
+        <a id="open-demo" target="_blank" rel="noopener">Open standalone</a>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Demo view">
+        <button id="demo-tab" type="button" role="tab" aria-selected="true" aria-controls="demo-panel">Demo</button>
+        <button id="source-tab" type="button" role="tab" aria-selected="false" aria-controls="source-panel" tabindex="-1">Source</button>
+      </div>
+      <div id="demo-panel" role="tabpanel" aria-labelledby="demo-tab" tabindex="0"></div>
+      <div id="source-panel" role="tabpanel" aria-labelledby="source-tab" tabindex="0" hidden>
+        <p id="source-status" role="status"></p>
+        <pre hidden><code id="source-code"></code></pre>
+      </div>
+    </main>
+  </div>
 </body>
 </html>
