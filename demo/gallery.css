@@ -1,10 +1,11 @@
 :root {
   color-scheme: light;
-  --ink: #1b2b26;
-  --muted: #4a6057;
-  --accent: #136951;
-  --border: #d7e5df;
-  --wash: #eff7f3;
+  --ink: #242424;
+  --muted: #595959;
+  --accent: #404040;
+  --border: #d4d4d4;
+  --wash: #f5f5f5;
+  --selected: #e5e5e5;
   --paper: #fff;
   font: 16px/1.5 system-ui, sans-serif;
 }
@@ -52,7 +53,7 @@ button { font: inherit; }
 .catalog ul { list-style: none; margin: .15rem 0 .55rem .9rem; padding: 0 0 0 .6rem; border-inline-start: 1px solid var(--border); }
 .catalog li a { display: block; padding: .3rem .55rem; font-size: .875rem; text-decoration: none; overflow-wrap: anywhere; }
 .catalog li a:hover { text-decoration: underline; }
-.catalog li a[aria-current] { border-radius: .25rem; color: var(--ink); background: #dbeee5; font-weight: 700; }
+.catalog li a[aria-current] { border-radius: .25rem; color: var(--ink); background: var(--selected); font-weight: 700; }
 #catalog-toggle { display: none; }
 
 #viewer { padding: clamp(1rem, 2.5vw, 2rem); }

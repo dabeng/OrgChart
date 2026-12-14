@@ -450,6 +450,46 @@ describe('orgchart browser option compatibility', function () {
     chai.expect(await page.evaluate(() => document.activeElement.id)).to.equal('root');
   });
 
+  it('navigates and toggles the top-down demo with one Tab stop for the chart', async function () {
+    await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo', 'keyboard-navigation.html')).href);
+    const press = async (key, selector, reverse = false) => {
+      if (reverse) await page.keyboard.down('Shift');
+      try {
+        await page.keyboard.press(key);
+      } finally {
+        if (reverse) await page.keyboard.up('Shift');
+      }
+      chai.expect(await page.$eval(selector, el => el === document.activeElement), key).to.equal(true);
+    };
+    const waitForReports = hidden => page.waitForFunction(hidden =>
+      Boolean(document.querySelector('#platform').closest('.hidden')) === hidden
+      && !document.querySelector('.orgchart .sliding'), {}, hidden);
+
+    await press('Tab', '.demo-theme-picker select');
+    await press('Tab', '#engineering');
+    await press('ArrowDown', '#engineering');
+    await press('Enter', '#engineering');
+    await waitForReports(false);
+    await press('ArrowDown', '#platform');
+    await press('ArrowLeft', '#platform');
+    await press('ArrowRight', '#product');
+    await press('ArrowDown', '#product');
+    await press('ArrowRight', '#product');
+    await page.hover('#platform');
+    await press('Tab', 'a[href="index.html"]');
+    await press('Tab', '#product', true);
+    await press('ArrowLeft', '#platform');
+    await press('ArrowUp', '#engineering');
+    await press('Space', '#engineering');
+    await waitForReports(true);
+    await press('ArrowDown', '#engineering');
+    await press('Tab', '.demo-theme-picker select', true);
+
+    await page.hover('#engineering');
+    await page.click('#engineering > .bottomEdge');
+    await waitForReports(false);
+  });
+
   it('distinguishes a gap, a vetoed sibling edge and a reparenting drop at the center', async function () {
     const results = await page.evaluate(() => {
       const oc = new OrgChart('#chart-container', { draggable: true, sortableSiblings: true,

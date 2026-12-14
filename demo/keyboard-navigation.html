@@ -12,19 +12,77 @@
 <body>
   <section class="demo-notes">
     <h1>Explore a chart without a mouse</h1>
-    <p>Press <kbd>Tab</kbd> to focus Engineering, then <kbd>Tab</kbd> again to reach its child toggle.
-      Press <kbd>Enter</kbd> to reveal the teams and <kbd>Space</kbd> to collapse them again.
-      Use <kbd>Shift</kbd> + <kbd>Tab</kbd> to move back.</p>
+    <p>Use <kbd>Tab</kbd> or <kbd>Shift</kbd> + <kbd>Tab</kbd> to enter or leave the chart.
+      Press <kbd>Enter</kbd> or <kbd>Space</kbd> on a card to expand or collapse its reports.</p>
+    <p>Use <kbd>&uarr;</kbd> to move to the manager, <kbd>&darr;</kbd> to move to the first visible report,
+      and <kbd>&larr;</kbd> / <kbd>&rarr;</kbd> to move between visible cards under the same manager.</p>
   </section>
   <div id="chart-container"></div>
   <p><a href="index.html">Back to the demo index</a></p>
   <script src="js/orgchart.js"></script>
   <script>
-    new OrgChart('#chart-container', {
+    const orgchart = new OrgChart('#chart-container', {
       visibleLevel: 1,
       data: { id: 'engineering', name: 'Engineering', children: [
         { id: 'platform', name: 'Platform' }, { id: 'product', name: 'Product' }
       ] }
+    });
+    const chart = orgchart.chart;
+    const cards = [...chart.querySelectorAll('.node')];
+    let activeCard = cards[0];
+    const isVisible = card => orgchart.getNodeState(card).visible && !card.matches('.sliding.slide-up');
+
+    function setTabStop(card) {
+      activeCard.tabIndex = -1;
+      activeCard = card;
+      activeCard.tabIndex = 0;
+    }
+
+    cards.forEach(card => { card.tabIndex = card === activeCard ? 0 : -1; });
+    chart.addEventListener('focusin', event => {
+      const card = event.target.closest('.node');
+      if (card) setTabStop(card);
+    });
+
+    // OrgChart creates its pointer controls on hover or focus; keep them out of the Tab order.
+    new MutationObserver(() => {
+      chart.querySelectorAll('.node > .edge[tabindex="0"]').forEach(edge => { edge.tabIndex = -1; });
+      if (!isVisible(activeCard)) {
+        const fallback = cards.find(isVisible);
+        if (fallback) setTabStop(fallback);
+      }
+    }).observe(chart, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+
+    chart.addEventListener('keydown', event => {
+      const card = event.target;
+      if (!card.matches('.node') || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+
+      const manager = orgchart.getParent(card);
+      let next;
+      switch (event.key) {
+        case 'ArrowUp':
+          next = manager;
+          break;
+        case 'ArrowDown':
+          next = orgchart.getChildren(card).find(isVisible);
+          break;
+        case 'ArrowLeft':
+        case 'ArrowRight':
+          if (manager) {
+            const peers = orgchart.getChildren(manager).filter(isVisible);
+            next = peers[peers.indexOf(card) + (event.key === 'ArrowLeft' ? -1 : 1)];
+          }
+          break;
+        case 'Enter':
+        case ' ':
+          event.preventDefault();
+          if (!event.repeat) card.querySelector(':scope > .bottomEdge')?.click();
+          return;
+        default:
+          return;
+      }
+      event.preventDefault();
+      if (next && isVisible(next)) next.focus();
     });
   </script>
 </body>

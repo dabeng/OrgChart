@@ -14,10 +14,10 @@ body {
 .demo-notes {
   margin: 0.5rem;
   padding: 0.75rem 1rem;
-  border: 1px solid #d5dbe3;
-  background: #f7fafc;
+  border: 1px solid #d4d4d4;
+  background: #f5f5f5;
   line-height: 1.5;
-  color: #1f2933;
+  color: #242424;
   box-sizing: border-box;
 }
 .demo-notes h1 {
@@ -33,7 +33,7 @@ body {
   left: 0.5rem;
   z-index: 2;
   max-width: 420px;
-  background: rgba(247, 250, 252, 0.96);
+  background: rgba(245, 245, 245, 0.96);
 }
 
 #chart-container {
@@ -65,9 +65,9 @@ body {
 }
 .demo-theme-picker select {
   padding: 0.25rem 0.45rem;
-  border: 1px solid #bcc6c3;
+  border: 1px solid #bfbfbf;
   border-radius: 5px;
   background-color: #fff;
-  color: #23332f;
+  color: #242424;
   font: inherit;
 }

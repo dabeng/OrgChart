@@ -86,7 +86,7 @@ FYI, [How to use jQuery Orchart in React](https://stackblitz.com/edit/vitejs-vit
 - [using ul datasource (nested HTML list)](https://dabeng.github.io/OrgChart/ul-datasource.html)(this feature comes from [Tobyee's good idea :blush:](https://github.com/dabeng/OrgChart/issues/1))
 
 - [using local datasource](https://dabeng.github.io/OrgChart/local-datasource.html)
-- [Expand and collapse branches using only the keyboard](https://dabeng.github.io/OrgChart/keyboard-navigation.html)
+- [Navigate cards with the arrow keys and expand or collapse branches](https://dabeng.github.io/OrgChart/keyboard-navigation.html)
 
 - [using flat rows with parent_id (flat parent_id rows)](https://dabeng.github.io/OrgChart/flat-datasource.html)
 - [Switch between regional and dual reporting (Data: flat roster; SVG connectors in dual view)](../demo/global-reporting.html): switch the same roster from a regional tree to a graph with functional managers, without duplicating a lab team.
@@ -370,7 +370,7 @@ Each nonempty array must have exactly one root, identified by `parent_id: null` 
 
 OrgChart copies each row and derives `children` from `parent_id`, retaining other fields for `nodeTitle`, `nodeContent` and `createNode`. The original rows are not modified. Internally the datasource becomes a nested tree; editing, option changes and `getHierarchy()` use that tree, not a synchronized flat-table export. Existing two-dimensional family-tree arrays remain supported. See the [complete demo (flat parent_id rows)](../demo/flat-datasource.html).
 
-**Keyboard navigation:** Press **Tab** to focus a node and reveal its available controls. Tab to a control, then press **Enter** or **Space** to expand or collapse that branch. **Shift+Tab** moves back. The focus ring shows where you are, and moving the mouse away does not remove a keyboard-focused control. Mouse hover and touch selection still work. [Try the keyboard-only demo](https://dabeng.github.io/OrgChart/keyboard-navigation.html).
+**Default keyboard controls:** Press **Tab** to focus a node and reveal its available controls. Tab to a control, then press **Enter** or **Space** to expand or collapse that branch. **Shift+Tab** moves back. The focus ring shows where you are, and moving the mouse away does not remove a keyboard-focused control. Mouse hover and touch selection still work. The [keyboard navigation demo](https://dabeng.github.io/OrgChart/keyboard-navigation.html) adds arrow-key movement between cards, **Enter** or **Space** to toggle reports directly, and a single Tab stop for the chart.
 
 The `createNode` callback runs without prebuilt interaction controls; customize icons through `icons` rather than querying initial arrow elements. For on-demand loading, create application-owned request buttons through `createNode` and handle requests with event delegation. Keep their behavior selectors separate from built-in controls, then insert loaded nodes with `addAncestors()`, `addChildren()`, or `addDescendants()`. `getNodeState()` describes loaded relations, not data that may exist on a server. The former relationship field and relation-preprocessing method are no longer supported.
 

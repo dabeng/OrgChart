@@ -74,7 +74,7 @@ $ npm install orgchart
 - [ul数据源 (嵌套 UL)](https://dabeng.github.io/OrgChart/ul-datasource.html)(感谢 [Tobyee的好点子 :blush:](https://github.com/dabeng/OrgChart/issues/1))
 
 - [本地数据源](https://dabeng.github.io/OrgChart/local-datasource.html)
-- [仅用键盘展开和收起分支](https://dabeng.github.io/OrgChart/keyboard-navigation.html)
+- [用方向键在卡片间移动，并用键盘展开和收起分支](https://dabeng.github.io/OrgChart/keyboard-navigation.html)
 
 - [带 parent_id 的平面数组数据源 (parent_id 平面记录)](https://dabeng.github.io/OrgChart/flat-datasource.html)
 - [全球组织：区域树与双线汇报（数据：平面名册；双线视图连线：SVG）](../demo/global-reporting.html)：从同一份名册切换视图，查看上海与柏林研发团队的区域和职能上级，无需复制团队。
@@ -350,7 +350,7 @@ const oc = new OrgChart({
 
 组件会复制每条记录，根据 `parent_id` 生成 `children`，其他字段仍可用于 `nodeTitle`、`nodeContent` 和 `createNode`，不会修改原始记录。内部数据源会归一化为嵌套树；节点编辑、选项更新和 `getHierarchy()` 都使用这棵树，不会同步回写为平面表格。原有二维家谱数组保持兼容。参见[完整示例 (parent_id 平面记录)](../demo/flat-datasource.html)。
 
-**键盘导航：** 按 **Tab** 聚焦节点即可显示它的可用控件，再按 **Tab** 移到控件，用 **Enter** 或**空格**展开、收起对应分支。**Shift+Tab** 可反向移动。焦点轮廓标明当前位置，鼠标移出不会移除正由键盘操作的控件。原有的鼠标悬停和触屏选中仍可使用。[体验纯键盘示例](https://dabeng.github.io/OrgChart/keyboard-navigation.html)。
+**默认键盘操作：** 按 **Tab** 聚焦节点即可显示它的可用控件，再按 **Tab** 移到控件，用 **Enter** 或**空格**展开、收起对应分支。**Shift+Tab** 可反向移动。焦点轮廓标明当前位置，鼠标移出不会移除正由键盘操作的控件。原有的鼠标悬停和触屏选中仍可使用。[键盘导航示例](https://dabeng.github.io/OrgChart/keyboard-navigation.html)额外支持用方向键在卡片间移动，在卡片上直接按 **Enter** 或**空格**展开或收起下属，并让整张图只占一个 Tab 停靠点。
 
 `createNode` 回调执行时没有预建的交互按钮，请通过 `icons` 定制图标，不要查询初始化时的箭头元素。按需加载由 demo 或业务层通过 `createNode` 创建独立请求按钮，并使用事件委托处理请求；请求按钮应使用与内置控件不同的行为选择器。加载后调用 `addAncestors()`、`addChildren()` 或 `addDescendants()` 加入真实节点，不需要关系元数据或新的加载回调选项。`getNodeState()` 只描述已加载的关系，不推断服务端尚未加载的数据。旧的关系属性和关系预处理方法不再支持。
 
