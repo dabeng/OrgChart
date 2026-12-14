@@ -81,8 +81,6 @@ $ npm install orgchart
 ### 天马行空的需求
 - [我想在500毫秒内渲染10,000个节点](https://dabeng.github.io/OrgChart/10000-nodes.html)
 
-![10000-nodes](https://dabeng.github.io/OrgChart/img/10000-nodes.png)
-
 - [ul数据源 (嵌套 UL)](https://dabeng.github.io/OrgChart/ul-datasource.html)(感谢 [Tobyee的好点子 :blush:](https://github.com/dabeng/OrgChart/issues/1))
 
 - [本地数据源](https://dabeng.github.io/OrgChart/local-datasource.html)
@@ -121,8 +119,6 @@ $ npm install orgchart
 - [我想通过ajax请求获得远程数据源，然后构造组织结构图](https://dabeng.github.io/OrgChart/ajax-datasource.html)
 
 - [我想按需载入数据源，进而渲染不同的组织结构图](https://dabeng.github.io/OrgChart/ondemand-loading-data.html)
-  
-![ondemand-loading-data](http://dabeng.github.io/OrgChart/img/ondemand-loading-data.gif)
 
 - [我想定制组织结构图中节点内的结构](https://dabeng.github.io/OrgChart/option-createNode.html)
 
@@ -180,27 +176,19 @@ $ npm install orgchart
 
 - [我想将节点安置在特定的层级. 咋做 ?](https://dabeng.github.io/OrgChart/level-offset.html)
 
-![level-offset](http://dabeng.github.io/OrgChart/img/level-offset.png)
-
 你需要的是一个复合的解决方案： **levelOffset data prop** + callback createNode() + CSS custom properties(variables)
 
 - [我想构造一个组织结构图，每个节点宽度都可以不同的](https://dabeng.github.io/OrgChart/nodes-of-different-widths.html)
 
-![nodes-of-different-widths](http://dabeng.github.io/OrgChart/img/nodes-of-different-widths.png)
-
 - [我想在混合布局中实现拖/放功能](https://dabeng.github.io/OrgChart/drag-drop-hybrid-chart.html)
 
 - [我想指定从某一分支开始，其下所有子节点都以垂直样式显示](https://dabeng.github.io/OrgChart/data-prop-hybrid.html)
-
-![data-prop-hybrid](http://dabeng.github.io/OrgChart/img/data-prop-hybrid.png)
 
 **hybrid data property** 就派上用场了. 在数据源的某个节点中提供"hybrid"属性，那么它的所有后代节点都会垂直布局.
 
 - [我想用Font Awesome图标代替内置的图标](https://dabeng.github.io/OrgChart/custom-icons.html)
 
 - [子节点众多的时候，我想以一种压缩起来的展示方式尽可能节省空间](https://dabeng.github.io/OrgChart/data-prop-compact.html)
-
-![data-prop-compact](http://dabeng.github.io/OrgChart/img/data-prop-compact.png)
 
 **compact data property** 就派上用场了. 在数据源的某个节点里提供了"compact"属性，并赋为真值，那么它和它的子节点就会展示为压缩模式。
 
@@ -209,8 +197,6 @@ $ npm install orgchart
 家谱分组数据中的每个成员都使用配置的 `nodeId`，层级与 JSON、UL 数据一样从第 1 层起算。紧凑家谱的子节点按家庭分组排列成网格。拖放和编辑只修改选中成员及其后代，不会误移动整个家庭；家谱修改可能重建节点元素。`getHierarchy()` 会保留家谱分组数组，关联节点查询包含同一图表父级下的全部成员。
 
 - [我想构造族谱，家谱，宗谱的关系图 (家谱分组数组)](https://dabeng.github.io/OrgChart/family-tree.html)
-
-![family-tree](http://dabeng.github.io/OrgChart/img/family-tree.png)
 
 我们使用如下的二维数组数据源来构建家谱。“outsider”代表外姓人。
 
@@ -259,8 +245,6 @@ var datascource = [
 ![familytree-custom-properties](http://dabeng.github.io/OrgChart/img/familytree-custom-properties.png)
 
 - [我想通过小地图导航组织结构图](https://dabeng.github.io/OrgChart/minimap.html)
-
-![minimap](http://dabeng.github.io/OrgChart/img/minimap.png)
 
 启用 `minimap` 选项即可显示概览导航器。拖动其中的视口可以移动组织结构图，在小地图上滚动鼠标滚轮可以缩放。
 

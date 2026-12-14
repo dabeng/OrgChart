@@ -93,8 +93,6 @@ FYI, [How to use jQuery Orchart in React](https://stackblitz.com/edit/vitejs-vit
 
 - [I want to render 10,000 nodes within 500 milliseconds](https://dabeng.github.io/OrgChart/10000-nodes.html)
 
-![10000-nodes](https://dabeng.github.io/OrgChart/img/10000-nodes.png)
-
 - [using ul datasource (nested HTML list)](https://dabeng.github.io/OrgChart/ul-datasource.html)(this feature comes from [Tobyee's good idea :blush:](https://github.com/dabeng/OrgChart/issues/1))
 
 - [using local datasource](https://dabeng.github.io/OrgChart/local-datasource.html)
@@ -134,8 +132,6 @@ FYI, [How to use jQuery Orchart in React](https://stackblitz.com/edit/vitejs-vit
 
 - [I wanna load data on-demand](https://dabeng.github.io/OrgChart/ondemand-loading-data.html)
 
-![ondemand-loading-data](http://dabeng.github.io/OrgChart/img/ondemand-loading-data.gif)
-
 **Note:** the library manages expand/collapse controls only for loaded nodes. The demo creates separate request buttons and handles loading through application code; no relationship metadata or loading callback option is required.
 
 - [I wanna customize the structure of node](https://dabeng.github.io/OrgChart/option-createNode.html)
@@ -155,8 +151,6 @@ Here, we need the help from [html2canvas](https://github.com/niklasvh/html2canva
 - [I wanna export the orgchart with nodes containing pictures](https://dabeng.github.io/OrgChart/export-chart-with-pictures.html)
 
 You need to set crossorigin to anonymous for your img tags.
-
-![export-chart-with-pictures](http://dabeng.github.io/OrgChart/img/export-chart-with-pictures.png)
 
 - [I wanna itegrate organization chart with geographic information](https://dabeng.github.io/OrgChart/integrate-map.html)
 
@@ -204,27 +198,19 @@ No problem. With the help of ES6 Template literals, we can customize the any com
 
 - [I want to position node in specific level. How can i do that ?](https://dabeng.github.io/OrgChart/level-offset.html)
 
-![level-offset](http://dabeng.github.io/OrgChart/img/level-offset.png)
-
 You need the solution based on new datasource structure with **levelOffset data prop** + callback createNode() + CSS custom properties(variables)
 
 - [I want a orgchart with nodes of different widths](https://dabeng.github.io/OrgChart/nodes-of-different-widths.html)
 
-![nodes-of-different-widths](http://dabeng.github.io/OrgChart/img/nodes-of-different-widths.png)
-
 - [I want to drag&drop in the hybrid chart](https://dabeng.github.io/OrgChart/drag-drop-hybrid-chart.html)
 
 - [ I only want specific children of a certain branch of the chart to be displayed as vertical. Is it possible to set VerticalLevel by data?](https://dabeng.github.io/OrgChart/data-prop-hybrid.html)
-
-![data-prop-hybrid](http://dabeng.github.io/OrgChart/img/data-prop-hybrid.png)
 
 **hybrid data property** is designed for your use case. Once node data includes a "hybrid" prop with truthy value, its descendant nodes will be arranged vertically.
 
 - [I want to replace built-in icons with Font Awesome icons](https://dabeng.github.io/OrgChart/custom-icons.html)
 
 - [ I want to alternate layout if children is too many](https://dabeng.github.io/OrgChart/data-prop-compact.html)
-
-![data-prop-compact](http://dabeng.github.io/OrgChart/img/data-prop-compact.png)
 
 **compact data property** is designed for your use case. Once node data includes a "compact" prop with truthy value, itself and its descendant nodes will be arranged with compact mode.
 
@@ -233,8 +219,6 @@ Compact layouts support `draggable`, `visibleLevel`, direction, pan, zoom and mi
 Grouped family sources use the configured `nodeId` for every member and the same one-based depth as JSON and UL sources. Compact family children are arranged as household grids. Drag/drop and editing modify the selected member and its descendants, not its surrounding household; family mutations may rebuild rendered nodes. `getHierarchy()` preserves grouped family arrays, and related-node queries include all members with the same chart parent.
 
 - [ I want to visualize genealogy/pedigree/family tree information (grouped family arrays)](https://dabeng.github.io/OrgChart/family-tree.html)
-
-![family-tree](http://dabeng.github.io/OrgChart/img/family-tree.png)
 
 We use the following two-dimensional array datasource to build up the Family Tree. Here, prop "gender" is optional.
 ```
@@ -282,8 +266,6 @@ This demo adds `family_id` to each flat record to identify a spouse group, while
 ![familytree-custom-properties](http://dabeng.github.io/OrgChart/img/familytree-custom-properties.png)
 
 - [I want to navigate the orgchart with a minimap](https://dabeng.github.io/OrgChart/minimap.html)
-
-![minimap](http://dabeng.github.io/OrgChart/img/minimap.png)
 
 Enable the `minimap` option to display an overview navigator. Drag its viewport to move the chart, or use the mouse wheel over the minimap to zoom.
 
