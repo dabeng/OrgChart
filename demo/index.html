@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>OrgChart Demos</title>
   <link rel="icon" href="img/logo.png">
+  <link rel="stylesheet" href="site.css">
   <link rel="stylesheet" href="gallery.css">
   <script defer src="gallery.js"></script>
 </head>
@@ -20,8 +21,7 @@
     <aside class="catalog">
       <button id="catalog-toggle" type="button" aria-controls="demo-list" aria-expanded="false" hidden>Browse demos</button>
       <nav id="demo-list" aria-label="Demo catalog">
-        <p class="catalog-title">Demo catalog</p>
-        <details open>
+        <details class="disclosure" open>
           <summary>Data sources</summary>
           <ul>
             <li><a href="local-datasource.html">Local data</a></li>
@@ -32,7 +32,7 @@
             <li><a href="reload-data.html">Reload data and options</a></li>
           </ul>
         </details>
-        <details>
+        <details class="disclosure">
           <summary>Layouts</summary>
           <ul>
             <li><a href="bottom2top.html">Bottom to top</a></li>
@@ -47,7 +47,7 @@
             <li><a href="10000-nodes.html">Render 10,000 nodes</a></li>
           </ul>
         </details>
-        <details>
+        <details class="disclosure">
           <summary>Navigation and interaction</summary>
           <ul>
             <li><a href="default-collapsed.html">Collapse nodes by default</a></li>
@@ -62,7 +62,7 @@
             <li><a href="report-path.html">Report path</a></li>
           </ul>
         </details>
-        <details>
+        <details class="disclosure">
           <summary>Editing and sorting</summary>
           <ul>
             <li><a href="drag-drop.html">Drag and drop</a></li>
@@ -74,7 +74,7 @@
             <li><a href="insert-siblings.html">Insert siblings before or after a node</a></li>
           </ul>
         </details>
-        <details>
+        <details class="disclosure">
           <summary>Customization</summary>
           <ul>
             <li><a href="color-coded.html">Department colors</a></li>
@@ -84,7 +84,7 @@
             <li><a href="integrate-map.html">Map integration</a></li>
           </ul>
         </details>
-        <details>
+        <details class="disclosure">
           <summary>Multi-parent graphs</summary>
           <ul>
             <li><a href="multi-parent.html">Managers at different levels</a></li>
@@ -96,7 +96,7 @@
             <li><a href="global-reporting.html">Regional and dual reporting</a></li>
           </ul>
         </details>
-        <details>
+        <details class="disclosure">
           <summary>Family trees</summary>
           <ul>
             <li><a href="family-tree.html">Family tree from grouped arrays</a></li>
@@ -104,7 +104,7 @@
             <li><a href="familytree-custom-properties.html">Custom family tree fields</a></li>
           </ul>
         </details>
-        <details>
+        <details class="disclosure">
           <summary>Export and data retrieval</summary>
           <ul>
             <li><a href="export-chart.html">Export to PNG</a></li>
@@ -114,7 +114,7 @@
             <li><a href="get-flat-datasource.html">Get flat hierarchy data</a></li>
           </ul>
         </details>
-        <details>
+        <details class="disclosure">
           <summary>Combined examples</summary>
           <ul>
             <li><a href="bicycle-parts.html">Bicycle bill of materials</a></li>
