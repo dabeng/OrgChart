@@ -7,14 +7,15 @@
   <link rel="icon" href="img/logo.png">
   <link rel="stylesheet" href="css/orgchart.css">
   <link rel="stylesheet" href="css/style.css">
+  <script defer src="theme-picker.js"></script>
   <style type="text/css">
     #chart-container { height: min(620px, calc(100dvh - 110px)); min-height: 320px; }
     .orgchart.delivery-chart { background: #fff; }
     .demo-notes a { color: #176b55; }
-    .delivery-chart .node[data-region="west"] .title { background-color: #176b55; }
-    .delivery-chart .node[data-region="west"] .content { border-color: #176b55; }
-    .delivery-chart .node[data-region="east"] .title { background-color: #a53f60; }
-    .delivery-chart .node[data-region="east"] .content { border-color: #a53f60; }
+    .delivery-chart .node[data-region="west"] .title { background-color: #176b55; color: #fff; }
+    .delivery-chart .node[data-region="west"] .content { --oc-node-divider-color: #176b55; }
+    .delivery-chart .node[data-region="east"] .title { background-color: #a53f60; color: #fff; }
+    .delivery-chart .node[data-region="east"] .content { --oc-node-divider-color: #a53f60; }
     .oc-export-btn { right: 1rem; bottom: 1rem; top: auto; }
   </style>
 </head>

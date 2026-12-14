@@ -79,6 +79,19 @@ article th, article td { border: 1px solid var(--line); padding: .5rem .75rem; t
 article th { background: var(--wash); }
 article td pre { max-width: min(36rem, 75vw); }
 
+:is(#options, #选项, #選項) + .table-scroll > table { min-width: 48rem; table-layout: fixed; }
+:is(#options, #选项, #選項) + .table-scroll th:nth-child(1) { width: 11rem; }
+:is(#options, #选项, #選項) + .table-scroll th:nth-child(2) { width: 9.5rem; }
+:is(#options, #选项, #選項) + .table-scroll th:nth-child(3) { width: 7rem; }
+:is(#options, #选项, #選項) + .table-scroll th:nth-child(4) { width: 9rem; }
+:is(#options, #选项, #選項) + .table-scroll :is(th, td):is(:nth-child(1), :nth-child(3)),
+:is(#options, #选项, #選項) + .table-scroll th:nth-child(4) { white-space: nowrap; }
+:is(#options, #选项, #選項) + .table-scroll td:nth-child(4) { overflow-wrap: normal; }
+
+:is(#api-reference, #api-参考, #api-參考) + .table-scroll > table { min-width: 48rem; }
+:is(#api-reference, #api-参考, #api-參考) + .table-scroll :is(th, td):first-child { min-width: 26rem; }
+:is(#api-reference, #api-参考, #api-參考) + .table-scroll td:first-child code { white-space: nowrap; }
+
 @media (max-width: 50rem) {
   .site-header { position: static; }
   .topbar { flex-wrap: wrap; padding-block: .6rem; }
