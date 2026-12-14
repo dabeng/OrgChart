@@ -4,6 +4,10 @@
 /demo/css/font-awesome.min.css
 /demo/css/orgchart.css
 /demo/fonts
+/demo/docs/index.html
+/demo/docs/zh-cn/index.html
+/demo/docs/zh-tw/index.html
+/demo/docs/cover.png
 
 # Coverage directory used by tools like istanbul
 coverage
