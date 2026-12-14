@@ -4,8 +4,6 @@
 
 [Online documentation](https://dabeng.github.io/OrgChart/docs/) | [简体中文](./README.zh-cn.md) | [繁體中文](./README.zh-tw.md)
 
-OrgChart uses HTML cards in every chart. Traditional trees draw their connectors with CSS; multi-parent graphs add an inline SVG layer for reporting lines.
-
 **Other versions:** [Vanilla JavaScript (ES6)](https://github.com/dabeng/orgchartjs) · [Web Components](https://github.com/dabeng/webcomponents-orgchart) · [Vue.js](https://github.com/dabeng/vue-orgchart) · [Angular](https://github.com/dabeng/angular-orgchart) · [React](https://github.com/dabeng/react-orgchart)
 
 ## Version Milestones
@@ -35,22 +33,14 @@ An HTML element can have only one DOM parent. Nesting a shared employee under tw
 
 **Dependencies and export.** The graph uses the browser's built-in SVG support, not an external drawing library or a canvas for live rendering. An inline SVG layer is **not** an SVG-file export: PNG/PDF capture the visible chart with `html2canvas` (PDF also needs `jsPDF`). Use `getGraph()` for the complete node and edge data, including collapsed relationships.
 
-## Features
-- Supports both local data and remote data (JSON).
-- Smooth expand/collapse effects based on CSS3 transitions.
-- Lay out tree charts in four orientations.
-- Change a tree's structure by dragging and dropping nodes.
-- Allows user to edit orgchart dynamically and save the final hierarchy as a JSON object.
-- Supports exporting chart as a picture or pdf document.
-- Supports pan and zoom.
-- Allows user to customize the internal structure for every node.
-- Users can adopt multiple solutions to build up a huge organization chart(please refer hybrid layout sections).
-- touch-enabled plugin for mobile device.
+## What it can do
 
-## CDN
-Users could find the related CDN support for OrgChart's CSS and JavaScript.
-
-[![cdnjs](https://img.shields.io/cdnjs/v/orgchart)](https://cdnjs.com/libraries/orgchart) https://cdnjs.com/libraries/orgchart
+- **Build charts from your data.** Use nested JSON, flat `parent_id` records, HTML lists, or grouped family-tree data. Load JSON locally or from a remote URL, and fetch more branches on demand through your application.
+- **Show multiple reporting lines.** In 9.0 (in development), use `{ nodes, edges }` to show matrix and cross-level reporting in a top-down chart, with one card per person.
+- **Lay out and explore large charts.** Choose from four tree directions and use vertical, compact, or hybrid tree layouts to save space. Expand or collapse branches with a mouse, touch, or keyboard, and pan and zoom to focus on an area.
+- **Edit a tree in place.** Add or remove nodes, update card content, and drag nodes to change their parent or reorder siblings. Drag-and-drop editing is not available in multi-parent charts.
+- **Customize cards and integrate with your app.** Use `nodeTemplate` or `createNode` to add content such as photos and badges. OrgChart runs without jQuery and ships with TypeScript declarations.
+- **Save data or share a snapshot.** Export tree data as a hierarchy or flat records, or use `getGraph()` to save all graph nodes and edges, including collapsed relationships. Export the visible chart as PNG or PDF with `html2canvas` (PDF also requires `jsPDF`).
 
 ## Installation
 Of course, you can directly use the standalone build by including dist/js/orgchart.js and dist/css/orgchart.css in your webapps.

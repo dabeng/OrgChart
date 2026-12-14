@@ -4,8 +4,6 @@
 
 [線上文件](https://dabeng.github.io/OrgChart/docs/zh-tw/)
 
-OrgChart 的節點卡片一律使用 HTML 元素。傳統樹狀圖用 CSS 畫連線；多父節點圖則增加一層行內 SVG 來畫匯報線。
-
 # [ES6版](https://github.com/dabeng/orgchartjs)
 # [Web Components版](https://github.com/dabeng/webcomponents-orgchart)
 # [Vue.js版](https://github.com/dabeng/vue-orgchart)
@@ -37,22 +35,14 @@ OrgChart 的節點卡片一律使用 HTML 元素。傳統樹狀圖用 CSS 畫連
 
 **相依項目與匯出。** 圖模式使用瀏覽器內建的 SVG，不需另外安裝繪圖函式庫，也不以 Canvas 繪製互動圖表。使用 SVG 畫線**不等於支援匯出 SVG 檔案**：PNG/PDF 透過 `html2canvas` 匯出目前可見的卡片和連線，PDF 另需 `jsPDF`。若要儲存完整關係（包含已收合的部分），請使用 `getGraph()` 匯出節點和邊。
 
-## 功能特性
-- 支持本地和遠程的數據源。
-- 用戶可以展開/折疊節點或子樹，方便地浏覽局部的結構圖。
-- 樹狀圖支援上、下、左、右四個方向的配置。
-- 樹狀圖支援透過拖放節點或子樹調整層級。
-- 用戶可以編輯組織結構圖的層次結構並將最終結果保存爲JSON對象。
-- 支持將組織結構圖導出爲png圖片或pdf文檔。
-- 支持對組織結構圖的縮放/平移
-- 用戶可以自行定制節點的內部結構，例如插入員工照到節點中。
-- 用戶可以采用不同的數據源構建多層級的組織結構圖（請參考多層組織結構圖和混合布局組織結構圖的實例）。
-- 支持移動設備上的多點觸控操作。
+## 能做什麼
 
-## CDN
-可以在CDN上找到本插件的對應資源。
-
-[![cdnjs](https://img.shields.io/cdnjs/v/orgchart)](https://cdnjs.com/libraries/orgchart) https://cdnjs.com/libraries/orgchart
+- **用現有資料建立圖表。** 支援巢狀 JSON、帶 `parent_id` 的平面記錄、HTML 清單和家譜分組資料。可使用本機 JSON 或從遠端 URL 載入 JSON，也可由應用程式按需載入更多分支。
+- **呈現多條匯報線。** 9.0（開發中）支援使用 `{ nodes, edges }` 在由上而下的圖中呈現矩陣匯報與跨層級匯報，每人只顯示一張卡片。
+- **配置與瀏覽大型圖表。** 樹狀圖可選擇四種配置方向，並可用垂直、緊湊或混合配置節省空間。支援以滑鼠、觸控或鍵盤展開與收合分支，也可平移和縮放以查看局部。
+- **直接編輯樹狀圖。** 可新增或移除節點、更新卡片內容，並透過拖曳更換父節點或調整同層節點的順序。多父節點圖不支援拖曳編輯。
+- **自訂卡片並整合到應用程式。** 可用 `nodeTemplate` 或 `createNode` 加入照片、徽章等內容。OrgChart 不依賴 jQuery，套件內含 TypeScript 型別宣告。
+- **儲存資料或分享快照。** 可將樹狀圖匯出為階層結構或平面記錄，或用 `getGraph()` 儲存完整的圖資料，包含已收合的匯報關係。使用 `html2canvas` 將目前可見的圖表匯出為 PNG 或 PDF（PDF 另需 `jsPDF`）。
 
 ## 安裝
 圖表渲染、編輯和節點拖曳均為內建功能，無需額外的樹處理函式庫。只有匯出圖片或 PDF 時才需要載入 `html2canvas`，匯出 PDF 還需載入 `jsPDF`。

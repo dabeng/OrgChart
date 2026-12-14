@@ -4,8 +4,6 @@
 
 [在线文档](https://dabeng.github.io/OrgChart/docs/zh-cn/)
 
-OrgChart 的节点卡片始终是 HTML 元素。传统树图用 CSS 画连线；多父节点图则增加一层内联 SVG 来画汇报线。
-
 # [ES6版](https://github.com/dabeng/orgchartjs)
 # [Web Components版](https://github.com/dabeng/webcomponents-orgchart)
 # [Vue.js版](https://github.com/dabeng/vue-orgchart)
@@ -37,22 +35,14 @@ OrgChart 的节点卡片始终是 HTML 元素。传统树图用 CSS 画连线；
 
 **依赖与导出。** 图模式使用浏览器内置的 SVG，不需要额外安装绘图库，也不靠 Canvas 渲染交互图表。使用 SVG 画线**不等于支持导出 SVG 文件**：PNG/PDF 通过 `html2canvas` 导出当前可见的卡片和连线，PDF 还需要 `jsPDF`。要保存完整关系（包括已折叠的部分），使用 `getGraph()` 导出节点和边。
 
-## 功能特性
-- 支持本地和远程的数据源。
-- 用户可以展开/折叠节点或子树，方便地浏览局部的结构图。
-- 树图支持上、下、左、右四个方向的布局。
-- 树图支持通过拖放节点或子树调整层级。
-- 用户可以编辑组织结构图的层次结构并将最终结果保存为JSON对象。
-- 支持将组织结构图导出为png图片或pdf文档。
-- 支持对组织结构图的缩放/平移
-- 用户可以自行定制节点的内部结构，例如插入员工照到节点中。
-- 用户可以采用不同的数据源构建多层级的组织结构图（请参考多层组织结构图和混合布局组织结构图的实例）。
-- 支持移动设备上的多点触控操作。
+## 能做什么
 
-## CDN
-可以在CDN上找到本插件的对应资源。
-
-[![cdnjs](https://img.shields.io/cdnjs/v/orgchart)](https://cdnjs.com/libraries/orgchart) https://cdnjs.com/libraries/orgchart
+- **用现有数据建图。** 支持嵌套 JSON、带 `parent_id` 的平面记录、HTML 列表和家谱分组数据。可使用本地 JSON 或从远程 URL 加载 JSON，也可由应用按需加载更多分支。
+- **展示多条汇报线。** 9.0（开发中）支持使用 `{ nodes, edges }` 在自上而下的图中展示矩阵汇报和跨层级汇报，每人只显示一张卡片。
+- **布局和浏览大型图表。** 树图可选择四种布局方向，并可用垂直、紧凑或混合布局节省空间。支持用鼠标、触摸或键盘展开和折叠分支，也可平移和缩放查看局部。
+- **直接编辑树图。** 可增删节点、更新卡片内容，并通过拖拽更换父节点或调整同级节点的顺序。多父节点图不支持拖拽编辑。
+- **定制卡片并集成到应用。** 可用 `nodeTemplate` 或 `createNode` 添加照片、徽标等内容。OrgChart 不依赖 jQuery，随包提供 TypeScript 类型声明。
+- **保存数据或分享快照。** 可将树图导出为层级结构或平面记录，或用 `getGraph()` 保存完整图数据，包括已折叠的汇报关系。使用 `html2canvas` 将当前可见的图表导出为 PNG 或 PDF（PDF 还需要 `jsPDF`）。
 
 ## 安装
 图表渲染、编辑和节点拖拽均为内置功能，无需额外的树处理库。只有导出图片或 PDF 时才需要加载 `html2canvas`，导出 PDF 还需加载 `jsPDF`。
