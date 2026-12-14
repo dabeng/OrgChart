@@ -10,11 +10,15 @@ OrgChart 的节点卡片始终是 HTML 元素。传统树图用 CSS 画连线；
 # [Angular版 -- 最节省空间的解决方案](https://github.com/dabeng/angular-orgchart)
 # [React版](https://github.com/dabeng/react-orgchart)
 
-## 写在前面的话
-感谢 [wesnolte](https://github.com/wesnolte) 的 [jOrgChart](https://github.com/wesnolte/jOrgChart)：它用嵌套表格表示树，用单元格边框画连线。OrgChart 沿用了这个思路，后来把嵌套表格改为嵌套列表。对于传统树图，HTML 表达层级、CSS 绘制分支，至今仍是默认做法。
+## 版本里程碑
 
 - 自 5.0 版本起，用户可以构建家谱树。
 - 自 6.0 版本起，OrgChart 组件已回归原生实现，不再依赖 jQuery。
+- 7.0 移除了 `relationship` 字段。展开和折叠按钮只反映已加载的节点，何时请求更多数据由应用决定。
+- 8.0 支持用 `parent_id` 关联的平面记录。编辑树图后，可用 `getFlatDatasource()` 按相同格式导出。
+- 8.1 改用 TypeScript 实现，npm 包自带类型声明。
+- 8.2 支持用键盘展开和折叠分支、就地更新节点内容，以及通过拖拽调整同级节点的顺序。
+- 9.0（开发中）支持用 `{ nodes, edges }` 构建多父节点图。即使一名员工向不同层级的多位主管汇报，图中也只显示一张员工卡片。
 
 ## 图表如何渲染
 

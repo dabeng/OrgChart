@@ -10,11 +10,15 @@ OrgChart 的節點卡片一律使用 HTML 元素。傳統樹狀圖用 CSS 畫連
 # [Angular版 -- 最節省空間的解決方案](https://github.com/dabeng/angular-orgchart)
 # [React版](https://github.com/dabeng/react-orgchart)
 
-## 寫在前面的話
-感謝 [wesnolte](https://github.com/wesnolte) 的 [jOrgChart](https://github.com/wesnolte/jOrgChart)：它用巢狀表格表示樹狀結構，用儲存格框線畫連線。OrgChart 沿用了這個想法，後來將巢狀表格改為巢狀清單。對傳統樹狀圖而言，以 HTML 表達層級、用 CSS 繪製分支，至今仍是預設做法。
+## 版本里程碑
 
 - 自 5.0 版本起，使用者可以建立家譜樹。
 - 自 6.0 版本起，OrgChart 元件已回歸原生實作，不再依賴 jQuery。
+- 7.0 移除了 `relationship` 欄位。展開與收合按鈕只反映已載入的節點，何時取得更多資料由應用程式決定。
+- 8.0 支援以 `parent_id` 關聯的扁平記錄。編輯樹狀圖後，可用 `getFlatDatasource()` 以相同格式匯出。
+- 8.1 改用 TypeScript 實作，npm 套件內含型別宣告。
+- 8.2 支援以鍵盤展開與收合分支、就地更新節點內容，以及拖曳調整同層級兄弟節點的順序。
+- 9.0（開發中）支援以 `{ nodes, edges }` 建立多父節點圖。即使一名員工向不同層級的多位主管匯報，圖中也只顯示一張員工卡片。
 
 ## 圖表如何繪製
 

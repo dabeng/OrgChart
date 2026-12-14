@@ -8,12 +8,17 @@ OrgChart uses HTML cards in every chart. Traditional trees draw their connectors
 
 **Other versions:** [Vanilla JavaScript (ES6)](https://github.com/dabeng/orgchartjs) · [Web Components](https://github.com/dabeng/webcomponents-orgchart) · [Vue.js](https://github.com/dabeng/vue-orgchart) · [Angular](https://github.com/dabeng/angular-orgchart) · [React](https://github.com/dabeng/react-orgchart)
 
-## Foreword
-OrgChart was inspired by [wesnolte](https://github.com/wesnolte)'s [jOrgChart](https://github.com/wesnolte/jOrgChart), which used nested tables and cell borders to draw a tree. OrgChart kept that idea: for a tree, HTML nesting can express the hierarchy and CSS can draw the branches.
+## Version Milestones
+
 - Since version 3.0, we use nested ul to construct tree-like chart instead of nested table.
 - Since version 4.0, users build up the ajax datasoure by themselves.
 - Since version 5.0, users are allowed to build up the family tree.
 - Since version 6.0, The orgchart component has been reverted to native implementation and no longer relies on jQuery.
+- Version 7.0 removed the `relationship` field. Expand/collapse controls reflect the nodes already loaded; the application decides when to fetch more.
+- Version 8.0 added support for flat records linked by `parent_id`. Use `getFlatDatasource()` to export the edited tree in the same format.
+- Version 8.1 introduced a TypeScript implementation and bundled type declarations.
+- Version 8.2 added keyboard controls for expanding and collapsing branches, in-place node updates, and drag-and-drop reordering of siblings.
+- Version 9.0 (in development) adds multi-parent charts using `{ nodes, edges }`. An employee can report to managers at different levels and still appear on a single card.
 
 ## How charts are rendered
 
