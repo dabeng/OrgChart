@@ -1,10 +1,17 @@
 const chai = require('chai');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const puppeteer = require('puppeteer');
 
 const repositoryRoot = path.resolve(__dirname, '../..');
 const directions = ['t2b', 'b2t', 'l2r', 'r2l'];
 const markerColors = [[240, 30, 30], [25, 180, 75], [250, 180, 25], [45, 90, 240], [170, 55, 210], [25, 190, 200]];
+
+function luminance(rgb) {
+  const [r, g, b] = rgb.match(/\d+/g).map(channel => Number(channel) / 255)
+    .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
 
 describe('orgchart browser option compatibility', function () {
   this.timeout(30000);
@@ -37,6 +44,162 @@ describe('orgchart browser option compatibility', function () {
   afterEach(async function () {
     if (page) {
       await page.close();
+    }
+  });
+
+  it('shadows the original card face without moving rows, icon or controls', async function () {
+    const measurements = await page.evaluate(dirs => dirs.flatMap(direction => {
+      const oc = new OrgChart('#chart-container', { direction, nodeContent: 'role',
+        data: { name: 'Root', role: 'Manager', children: [{ name: 'Child' }] } });
+      const node = oc.chart.querySelector('.node');
+      const measure = () => {
+        const card = node.getBoundingClientRect();
+        const title = node.querySelector('.title').getBoundingClientRect();
+        const content = node.querySelector('.content').getBoundingClientRect();
+        const face = node.querySelector('.node-surface').getBoundingClientRect();
+        const icon = node.querySelector('.parentNodeSymbol').getBoundingClientRect();
+        return { direction, gaps: [face.left - card.left - 5, face.top - card.top - 5,
+          title.left - face.left, title.top - face.top, face.right - title.right,
+          content.left - face.left, face.right - content.right, face.bottom - content.bottom,
+          content.top - title.bottom, title.height - 20, content.height - 20,
+          icon.left - title.left, icon.top - title.top] };
+      };
+      const results = [measure()];
+      results[0].gaps.push(node.querySelector('.node-surface').getBoundingClientRect().width - 130);
+      if (direction === 't2b') {
+        node.style.width = '200px';
+        results.push(measure());
+      }
+      oc.destroy();
+      return results;
+    }), directions);
+    for (const { direction, gaps } of measurements) {
+      for (const gap of gaps) chai.expect(gap, direction).to.be.closeTo(0, 0.05);
+    }
+  });
+
+  it('leaves three paper cells outside every visible card without an opt-in frame', async function () {
+    for (const demo of ['bottom2top', 'left2right', 'right2left', 'vertical-level', 'multi-parent']) {
+      await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo', `${demo}.html`)).href);
+      const gaps = await page.$eval('.orgchart', chart => {
+        const paper = chart.getBoundingClientRect();
+        return [...chart.querySelectorAll('.node-surface')].map(e => e.getBoundingClientRect()).filter(r => r.width)
+          .flatMap(r => [r.left - paper.left, paper.right - r.right, r.top - paper.top, paper.bottom - r.bottom]);
+      });
+      chai.expect(gaps, demo).not.to.be.empty;
+      chai.expect(Math.min(...gaps), demo).to.be.at.least(60);
+    }
+  });
+
+  it('keeps the expanded paper size and horizontally centers the tree after resizing or folding', async function () {
+    await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo', 'local-datasource.html')).href);
+    const measure = () => page.evaluate(() => {
+      const frame = document.querySelector('#chart-container');
+      const paper = frame.querySelector('.orgchart').getBoundingClientRect();
+      const faces = [...frame.querySelectorAll('.node-surface')].map(e => e.getBoundingClientRect()).filter(r => r.width);
+      const bounds = frame.getBoundingClientRect();
+      return { paper: [paper.width, paper.height], inner: [
+        Math.min(...faces.map(r => r.left)) - paper.left, paper.right - Math.max(...faces.map(r => r.right)),
+        Math.min(...faces.map(r => r.top)) - paper.top, paper.bottom - Math.max(...faces.map(r => r.bottom))
+      ], outer: [paper.left - bounds.left, bounds.right - paper.right, paper.top - bounds.top, bounds.bottom - paper.bottom],
+      scroll: frame.scrollWidth - frame.clientWidth };
+    });
+    const expanded = await measure();
+    const check = ({ paper, inner }) => {
+      chai.expect(paper).to.deep.equal(expanded.paper);
+      chai.expect(Math.min(...inner)).to.be.at.least(60);
+      chai.expect(inner[0]).to.be.closeTo(inner[1], 0.1);
+      chai.expect(inner[2]).to.be.closeTo(expanded.inner[2], 0.1);
+    };
+    for (const size of expanded.paper) chai.expect(size / 20).to.be.closeTo(Math.round(size / 20), 0.001);
+    chai.expect(expanded.outer[0]).to.be.closeTo(expanded.outer[1], 0.1);
+    check(expanded);
+    await page.setViewport({ width: 389, height: 650 });
+    const narrow = await measure();
+    check(narrow);
+    chai.expect(narrow.scroll).to.be.greaterThan(0);
+    const reachable = await page.$eval('#chart-container', frame => {
+      frame.scrollLeft = frame.scrollWidth;
+      const right = frame.getBoundingClientRect().left + frame.clientLeft + frame.clientWidth;
+      return [...frame.querySelectorAll('.node-surface')].every(e => e.getBoundingClientRect().right <= right);
+    });
+    chai.expect(reachable).to.equal(true);
+    await page.hover('.node > .title');
+    await page.click('.node > .bottomEdge');
+    await page.waitForFunction(() => [...document.querySelectorAll('.node-surface')].filter(e => e.offsetWidth).length === 1);
+    const collapsed = await measure();
+    check(collapsed);
+    chai.expect(collapsed.scroll).to.equal(narrow.scroll);
+    await page.hover('.node > .title');
+    await page.click('.node > .bottomEdge');
+    await page.waitForFunction(() => [...document.querySelectorAll('.node-surface')].filter(e => e.offsetWidth).length > 1);
+    await page.setViewport({ width: 1280, height: 800 });
+    await page.waitForFunction(() => !document.querySelector('.orgchart .sliding'));
+    check(await measure());
+  });
+
+  it('distinguishes hover and persistent pointer selection without a ring in every palette', async function () {
+    const appearance = selector => page.$eval(selector, node => {
+      const style = selector => getComputedStyle(node.querySelector(selector));
+      const face = style('.node-surface');
+      return { fill: style('.title').backgroundColor, text: style('.title').color,
+        contentFill: style('.content').backgroundColor, contentText: style('.content').color,
+        shadow: face.boxShadow, outline: getComputedStyle(node).outlineStyle };
+    });
+    await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+    await page.evaluate(() => {
+      new OrgChart('#chart-container', { nodeContent: 'role',
+        data: { id: 'root', name: 'Lao Lao', role: 'Director', children: [
+          { id: 'branch', name: 'Hei Hei', role: 'Manager', children: [{ id: 'leaf', name: 'Dan Dan', role: 'Engineer' }] }
+        ] } });
+    });
+    for (const theme of ['green', 'red', 'blue']) {
+      await page.evaluate(value => { document.documentElement.dataset.ocTheme = value; }, theme);
+      for (const card of ['#root', '#branch', '#leaf']) {
+        const rest = await appearance(card);
+        chai.expect(rest.fill, theme).to.equal('rgb(255, 255, 255)');
+        await page.hover(`${card} > .title`);
+        const hover = await appearance(card);
+        await page.mouse.down();
+        const pressed = await appearance(card);
+        await page.mouse.up();
+        await page.mouse.move(0, 0);
+        const selected = await appearance(card);
+        chai.expect(pressed.fill, theme).to.equal(selected.fill);
+        chai.expect(hover.fill, theme).not.to.equal(rest.fill);
+        chai.expect(luminance(selected.fill), theme).to.be.below(luminance(hover.fill));
+        for (const state of [rest, hover, pressed, selected]) {
+          for (const ink of [state.text, state.contentText]) {
+            chai.expect((luminance(state.fill) + 0.05) / (luminance(ink) + 0.05)).to.be.at.least(4.5);
+          }
+          chai.expect(state.contentFill).to.equal(state.fill);
+          chai.expect(state.outline).to.equal('none');
+          chai.expect(state.shadow).not.to.include('0px 0px 0px 1px');
+        }
+        await page.click('.orgchart', { offset: { x: 1, y: 1 } });
+        chai.expect((await appearance(card)).fill).to.equal(rest.fill);
+      }
+    }
+  });
+
+  it('darkens each hovered arrow and collapse button in every palette', async function () {
+    await page.evaluate(() => new OrgChart('#chart-container', { verticalLevel: 3, nodeContent: 'role',
+      data: { name: 'Root', children: [{ name: 'Left' }, { id: 'manager', name: 'Manager', children: [
+        { id: 'lead', name: 'Lead', children: [{ name: 'Engineer' }] }
+      ] }, { name: 'Right' }] } }).chart.id);
+    for (const theme of ['green', 'red', 'blue']) {
+      await page.evaluate(value => { document.documentElement.dataset.ocTheme = value; }, theme);
+      for (const control of ['topEdge', 'bottomEdge', 'leftEdge', 'rightEdge', 'toggleBtn']) {
+        const node = control === 'toggleBtn' ? '#lead' : '#manager';
+        const selector = `${node} > .${control}`;
+        const color = () => page.$eval(selector, el => el.classList.contains('edge')
+          ? getComputedStyle(el, '::before').borderTopColor : getComputedStyle(el).backgroundColor);
+        await page.hover(`${node} > .title`);
+        const idle = await color();
+        await page.hover(selector);
+        const hovered = await color();
+        chai.expect((luminance(idle) + 0.05) / (luminance(hovered) + 0.05), `${theme} ${control}`).to.be.at.least(2.5);
+      }
     }
   });
 
@@ -341,9 +504,11 @@ describe('orgchart browser option compatibility', function () {
           ]] });
           chart.chart.style.setProperty('--oc-node-width', '200px');
           chart.chart.style.setProperty('--oc-row-height', '28px');
+          chart.chart.style.setProperty('--oc-node-padding', '3px');
           chart.chart.style.setProperty('--oc-line-color', 'rgb(20, 120, 80)');
           const root = chart.chart.querySelector('#root');
           const child = chart.chart.querySelector('#child');
+          const titleBackground = getComputedStyle(root.querySelector('.title')).backgroundColor;
           root.dispatchEvent(new MouseEvent('mouseenter'));
           root.querySelector(':scope > .bottomEdge').click();
           await Promise.resolve();
@@ -356,7 +521,8 @@ describe('orgchart browser option compatibility', function () {
           const result = {
             collapsed: collapsed, restored: !child.closest('.hidden') && !child.classList.contains('sliding'),
             titleWidth: title.offsetWidth, rowHeight: title.offsetHeight,
-            color: getComputedStyle(title).backgroundColor,
+            titleBackground,
+            connectorColor: getComputedStyle(root.parentElement, '::after').borderTopColor,
             connectorTop: getComputedStyle(root.parentElement, '::after').top,
             clipped: getComputedStyle(content).overflow === 'hidden' && content.scrollWidth > content.clientWidth,
             previewNodes: container.querySelectorAll('.orgchart-minimap-node').length
@@ -365,7 +531,7 @@ describe('orgchart browser option compatibility', function () {
           return result;
         });
         chai.expect(result).to.deep.equal({ collapsed: true, restored: true, titleWidth: 200, rowHeight: 28,
-          color: 'rgb(20, 120, 80)', connectorTop: '32px', clipped: true, previewNodes: 3 });
+          titleBackground: 'rgb(255, 255, 255)', connectorColor: 'rgb(20, 120, 80)', connectorTop: '32px', clipped: true, previewNodes: 3 });
       });
 
       it('source review regressions keep touch previews compact and cancel them at width ' + width, async function () {

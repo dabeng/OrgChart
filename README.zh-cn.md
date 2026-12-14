@@ -649,7 +649,17 @@ new OrgChart({
 
 紧凑和家谱编辑尽可能只更新受影响分支，并保留选中、键盘焦点、展开和视口位置。重建分支中的节点可能被替换，应重新查询这些元素；子树更新不会替换无关分支。替换根数据或修改配置仍会重建图表。移除图表容器前调用 `destroy()`，释放全局监听器、Observer、待完成动画、拖拽预览和生成的控件。删除树根节点使用相同清理流程。
 
-可在 `.orgchart` 上覆盖 `--oc-node-width`、`--oc-row-height`、`--oc-line-color`、`--oc-hover-color`、`--oc-control-color` 和 `--oc-control-hover-color`，定制默认模板及其关联几何。`--oc-duration` 控制分支过渡；减少动态效果偏好会关闭过渡，且不会阻塞状态清理。导航和 Observer 引起的小地图刷新按帧合并；公开 `updateMinimap()` 仍同步执行。
+默认情况下，根节点、其他父节点和叶节点都是白底。可在 `.orgchart` 上设置 `--oc-node-background` 统一调整底色，也可以用 `--oc-root-background` 和 `--oc-branch-background` 单独指定根节点和分支的底色。`--oc-line-color` 同时控制树和图的连线，`--oc-node-shadow` 和 `--oc-node-active-shadow` 控制常态与高亮阴影，`--oc-control-color` 和 `--oc-control-hover-color` 控制交互按钮的配色。
+
+所有示例默认使用 **green**。在示例标题栏右上角的 **Theme** 菜单中可切换到 **red** 或 **blue**，不用重新加载图表。四个方向的箭头和展开／折叠按钮默认使用浅主题色，只有指针停留的按钮会变深。主题只改变配色，不改变布局，也不覆盖示例显式指定的部门颜色或自定义模板。
+
+悬停或键盘聚焦时，卡片使用浅主题色（`--oc-hover-color`）。按下和选中使用稍浓的主题色（`--oc-selected-color`），选中后移开鼠标仍保持。文字保持深色，不加边框；键盘焦点保留独立轮廓。
+
+OrgChart 默认在**四周各预留三格（60 CSS 像素）**，从卡片量到网格纸边缘，不含容器外的白边。四个方向的树和关系图均使用此规则。支持 `calc-size()` 和 `round()` 的浏览器还会把画布向上取整到完整方格。[本地数据示例](demo/local-datasource.html)另外固定了全部展开时的画布尺寸，折叠节点或缩小窗口不会让画布缩小。
+
+节点卡片默认使用直角，标题和正文各为 130 × 20 CSS 像素。阴影贴着可见卡片，不包含外侧为箭头和连线预留的透明空间。可用 `--oc-node-divider-color` 调整两行之间的细线；设为 `transparent` 即可隐藏。
+
+`--oc-node-width` 和 `--oc-row-height` 控制卡片尺寸。`--oc-duration` 控制分支过渡；减少动态效果偏好会关闭过渡，且不会阻塞状态清理。导航和 Observer 引起的小地图刷新按帧合并；公开 `updateMinimap()` 仍同步执行。
 
 独立脚本内部按生命周期、小地图、视口、数据查询、可见性、拖拽、渲染编辑和导出划分职责模块。这些内部模块不是新增公开 API；加载和发布仍使用一个脚本和一个样式表。
 

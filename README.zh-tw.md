@@ -649,7 +649,17 @@ new OrgChart({
 
 緊湊和家譜編輯盡可能只更新受影響分支，並保留選取、鍵盤焦點、展開和視口位置。重建分支中的節點可能被替換，應重新取得這些元素；子樹更新不會替換無關分支。替換根資料或修改配置仍會重建圖表。移除圖表容器前呼叫 `destroy()`，釋放全域監聽器、Observer、待完成動畫、拖曳預覽和產生的控制項。刪除樹根節點使用相同清理流程。
 
-可在 `.orgchart` 上覆寫 `--oc-node-width`、`--oc-row-height`、`--oc-line-color`、`--oc-hover-color`、`--oc-control-color` 和 `--oc-control-hover-color`，自訂預設模板及其關聯幾何。`--oc-duration` 控制分支過渡；減少動態效果偏好會關閉過渡，且不會阻塞狀態清理。導覽和 Observer 引起的小地圖刷新按影格合併；公開 `updateMinimap()` 仍同步執行。
+預設情況下，根節點、其他父節點和葉節點都是白底。可在 `.orgchart` 上設定 `--oc-node-background` 統一調整底色，也可以用 `--oc-root-background` 和 `--oc-branch-background` 單獨指定根節點和分支的底色。`--oc-line-color` 同時控制樹狀圖與關係圖的連線，`--oc-node-shadow` 和 `--oc-node-active-shadow` 控制一般與反白狀態的陰影，`--oc-control-color` 和 `--oc-control-hover-color` 控制按鈕配色。
+
+所有範例預設使用 **green**。在範例標題列右上角的 **Theme** 選單可切換至 **red** 或 **blue**，不必重新載入圖表。四個方向的箭頭和展開／摺疊按鈕預設使用淺主題色，只有游標停留的按鈕會變深。主題只改變配色，不改變版面，也不會覆寫範例明確指定的部門顏色或自訂模板。
+
+滑鼠停留或鍵盤聚焦時，卡片使用淺主題色（`--oc-hover-color`）。按下和選取使用稍濃的主題色（`--oc-selected-color`），選取後移開滑鼠仍會保留。文字維持深色，不加邊框；鍵盤焦點保留獨立輪廓。
+
+OrgChart 預設在**四周各預留三格（60 CSS 像素）**，從卡片量到網格紙邊緣，不含容器外的白邊。四個方向的樹和關係圖均使用此規則。支援 `calc-size()` 和 `round()` 的瀏覽器還會將畫布向上取整為完整方格。[本機資料範例](demo/local-datasource.html)另外固定了完全展開時的畫布尺寸，摺疊節點或縮小視窗不會讓畫布縮小。
+
+節點卡片預設使用直角，標題與內文各為 130 × 20 CSS 像素。陰影貼著可見卡片，不包含外側為箭頭和連線預留的透明空間。可用 `--oc-node-divider-color` 調整兩列之間的細線；設為 `transparent` 即可隱藏。
+
+`--oc-node-width` 和 `--oc-row-height` 控制卡片尺寸。`--oc-duration` 控制分支過渡；減少動態效果偏好會關閉過渡，且不會阻塞狀態清理。導覽和 Observer 引起的小地圖刷新按影格合併；公開 `updateMinimap()` 仍同步執行。
 
 獨立腳本內部按生命週期、小地圖、視口、資料查詢、可見性、拖曳、渲染編輯和匯出劃分職責模組。這些內部模組不是新增公開 API；載入和發佈仍使用一個腳本和一個樣式表。
 

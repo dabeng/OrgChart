@@ -4746,6 +4746,9 @@ function createOrgChart(window, document) {
             nodeElement.insertAdjacentHTML('beforeend', nodeMarkupParts.join(''));
             if (opts.nodeTemplate)
                 templateParts.set(nodeElement, Array.from(nodeElement.childNodes));
+            const surface = nodeElement.appendChild(getDocument().createElement('span'));
+            surface.className = 'node-surface';
+            surface.setAttribute('aria-hidden', 'true');
             if (!opts.nodeTemplate) {
                 const title = nodeElement.querySelector(':scope > .title');
                 if (!title)

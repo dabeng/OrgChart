@@ -21,6 +21,15 @@ function createElementFromHtml(html) {
   return template.content.firstElementChild;
 }
 
+function withCardSurfaces(markup) {
+  const template = document.createElement('template');
+  template.innerHTML = markup;
+  template.content.querySelectorAll('.node').forEach(node => {
+    node.insertAdjacentHTML('beforeend', '<span class="node-surface" aria-hidden="true"></span>');
+  });
+  return template.innerHTML;
+}
+
 describe('orgchart -- integration tests', function () {
   let container;
 
@@ -33,11 +42,11 @@ describe('orgchart -- integration tests', function () {
     ]
   };
 
-  const fragment = '<div class="orgchart"><ul class="nodes"><li class="hierarchy"><div id="n1" class="node" tabindex="0"><div clas' +
+  const fragment = withCardSurfaces('<div class="orgchart"><ul class="nodes"><li class="hierarchy"><div id="n1" class="node" tabindex="0"><div clas' +
     's="title"><i class="oci oci-menu parentNodeSymbol"></i>Lao Lao</div></div><ul class="nodes"><li class="hierarc' +
     'hy"><div id="n2" data-parent="n1" class="node" tabindex="0"><div class="title">Bo Miao</div></div></li><li cla' +
     'ss="hierarchy"><div id="n3" data-parent="n1" class="node" tabindex="0"><div class="title">Su Miao</div></div><' +
-    '/li></ul></li></ul></div>';
+    '/li></ul></li></ul></div>');
 
   let oc = {};
 
@@ -314,7 +323,7 @@ describe('orgchart -- integration tests', function () {
         'data': ds,
         'verticalLevel': 2
       });
-      query('.nodes', oc.chart).innerHTML.should.equal(fragment);
+      query('.nodes', oc.chart).innerHTML.should.equal(withCardSurfaces(fragment));
     });
 
     context('initialize chart with various combinations of "visibleLevel" and "verticalLevel" ', function () {
@@ -346,7 +355,7 @@ describe('orgchart -- integration tests', function () {
           'verticalLevel': 2,
           'visibleLevel': 1
         });
-        container.innerHTML.should.equal(fragment);
+        container.innerHTML.should.equal(withCardSurfaces(fragment));
       });
 
       it('verticalLevel=2 and visibleLevel=2', function () {
@@ -363,7 +372,7 @@ describe('orgchart -- integration tests', function () {
           'verticalLevel': 2,
           'visibleLevel': 2
         });
-        container.innerHTML.should.equal(fragment);
+        container.innerHTML.should.equal(withCardSurfaces(fragment));
       });
 
       it('verticalLevel=2 and visibleLevel=3', function () {
@@ -380,7 +389,7 @@ describe('orgchart -- integration tests', function () {
           'verticalLevel': 2,
           'visibleLevel': 3
         });
-        container.innerHTML.should.equal(fragment);
+        container.innerHTML.should.equal(withCardSurfaces(fragment));
       });
     });
 

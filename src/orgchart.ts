@@ -4951,6 +4951,9 @@ function createOrgChart(window: ChartWindow, document: Document) {
       nodeElement.tabIndex = 0;
       nodeElement.insertAdjacentHTML('beforeend', nodeMarkupParts.join(''));
       if (opts.nodeTemplate) templateParts.set(nodeElement, Array.from(nodeElement.childNodes));
+      const surface = nodeElement.appendChild(getDocument().createElement('span'));
+      surface.className = 'node-surface';
+      surface.setAttribute('aria-hidden', 'true');
       if (!opts.nodeTemplate) {
         const title = nodeElement.querySelector(':scope > .title');
         if (!title) throw new Error('Default node template is missing its title');

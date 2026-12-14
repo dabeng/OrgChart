@@ -7,6 +7,7 @@
   <link rel="icon" href="img/logo.png">
   <link rel="stylesheet" href="css/orgchart.css">
   <link rel="stylesheet" href="css/style.css">
+  <script defer src="theme-picker.js"></script>
   <style type="text/css">
     #chart-container { height: min(620px, calc(100dvh - 110px)); min-height: 320px; }
     .orgchart { background: #fff; }
@@ -65,6 +66,7 @@
       oc.chartContainer.addEventListener('touchmove', (event) => {
         event.preventDefault();
       }, { passive: false });
+      document.addEventListener('demo-theme-change', () => oc.updateMinimap(true));
     });
   </script>
 </body>

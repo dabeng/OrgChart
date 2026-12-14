@@ -47,3 +47,32 @@ body {
   overflow: auto;
   text-align: center;
 }
+
+.demo-heading-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+
+  h1 {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.demo-theme-picker {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+  font: 600 0.875rem/1.4 Arial, sans-serif;
+
+  select {
+    padding: 0.25rem 0.45rem;
+    border: 1px solid #bcc6c3;
+    border-radius: 5px;
+    background-color: #fff;
+    color: #23332f;
+    font: inherit;
+  }
+}

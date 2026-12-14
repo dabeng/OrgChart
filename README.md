@@ -682,7 +682,17 @@ The link navigates normally without a custom click handler. If the URL comes fro
 
 Compact and family edits update affected branches where possible, preserving selection, keyboard focus, expansion and viewport position. Nodes within a rebuilt branch can be replaced, so reacquire those elements afterward; unrelated branches remain intact during subtree updates. Root replacement and configuration changes still rebuild the chart. Call `destroy()` before removing a chart container to release global listeners, observers, pending transitions, drag previews and generated controls. Removing a tree root invokes the same cleanup.
 
-Override `--oc-node-width`, `--oc-row-height`, `--oc-line-color`, `--oc-hover-color`, `--oc-control-color` and `--oc-control-hover-color` on `.orgchart` to customize the default template and associated geometry. `--oc-duration` controls branch transitions; reduced-motion preferences disable them without blocking state cleanup. Navigation and observer-driven minimap refreshes are coalesced per frame; public `updateMinimap()` remains synchronous.
+Roots, branches and leaves all have the same white background at rest. Set `--oc-node-background` on `.orgchart` to change it for all cards, or opt into different root and branch colors with `--oc-root-background` and `--oc-branch-background`. `--oc-line-color` styles tree and graph connectors, `--oc-node-shadow` and `--oc-node-active-shadow` control elevation, and `--oc-control-color` and `--oc-control-hover-color` style the controls.
+
+Every demo opens in **green**. Use **Theme** in the upper-right corner of the demo header to switch to **red** or **blue** without resetting the chart. The four directional arrows and expand/collapse buttons use a light theme color at rest; only the control under the pointer takes on the darker shade. The palettes change colors, not layout, and preserve explicit department colors and custom templates.
+
+Hover and keyboard focus use a light theme tint (`--oc-hover-color`). Pressing or selecting a card uses a stronger tint (`--oc-selected-color`); selection persists when the pointer leaves. Text stays dark, with no added border. Keyboard focus retains a visible outline.
+
+OrgChart reserves **three grid cells (60 CSS pixels) on every side** by default, measured from the cards to the edge of the paper, not the surrounding container. This applies to every tree direction and to graph charts. Browsers supporting `calc-size()` and `round()` round the paper up to whole cells. The [local datasource demo](demo/local-datasource.html) additionally locks the expanded paper size so that folding branches or resizing the window does not shrink it.
+
+Node cards have square corners by default. The title and content each measure 130 × 20 CSS pixels. The shadow follows this visible card, not the transparent space reserved for controls and connectors. `--oc-node-divider-color` controls the thin line between the rows; set it to `transparent` to hide it.
+
+`--oc-node-width` and `--oc-row-height` control card geometry. `--oc-duration` controls branch transitions; reduced-motion preferences disable them without blocking state cleanup. Navigation and observer-driven minimap refreshes are coalesced per frame; public `updateMinimap()` remains synchronous.
 
 The standalone script groups implementation methods by lifecycle, minimap, viewport, datasource queries, visibility, drag/drop, rendering/editing and export responsibilities. These internal groups are not additional public APIs; loading and publishing still use one script and one stylesheet.
 

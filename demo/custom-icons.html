@@ -7,23 +7,15 @@
   <link rel="stylesheet" href="css/fontawesome.min.css" >
   <link rel="stylesheet" href="css/orgchart.css">
   <link rel="stylesheet" href="css/style.css">
+  <script defer src="theme-picker.js"></script>
   <style type="text/css">
     #chart-container { height:  540px; }
-    .orgchart { padding-bottom: 20px; }
 
     .orgchart .node .title .parentNodeSymbol {
       margin-top: 7px;
       margin-left: 2px;
     }
 
-    .orgchart .node .edge::before {
-      color: rgba(68, 157, 68, 0.75);
-    }
-    
-    .orgchart .edge:hover::before {
-      color: #449d44;
-    }
-    
     .orgchart .node .verticalEdge::before {
       left: calc(50% - 6px);
     }
@@ -68,11 +60,11 @@
       bottom: 7px;
       font-size: 16px;
       background-color: white;
-      color: rgb(96, 188, 96);
+      color: var(--oc-control-color);
     }
     .orgchart .node .toggleBtn:hover::before {
       background-color: white;
-      color: #1d8a1d;
+      color: var(--oc-control-hover-color);
     }
   </style>
 </head>
