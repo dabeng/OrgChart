@@ -105,10 +105,9 @@ const chart = new OrgChart&lt;Employee&gt;('#chart-container', {
 <p>FYI, <a href="https://stackblitz.com/edit/vitejs-vite-hqv4nbdt">How to use jQuery Orchart in React</a></p>
 <h2 id="demos"><a href="https://dabeng.github.io/OrgChart/">Demos</a></h2>
 <ul>
-<li><a href="https://dabeng.github.io/OrgChart/10000-nodes.html">I want to render 10,000 nodes within 500 milliseconds</a></li>
-</ul>
-<p><img src="https://dabeng.github.io/OrgChart/img/10000-nodes.png" alt="10000-nodes"></p>
-<ul>
+<li>
+<p><a href="https://dabeng.github.io/OrgChart/10000-nodes.html">I want to render 10,000 nodes within 500 milliseconds</a></p>
+</li>
 <li>
 <p><a href="https://dabeng.github.io/OrgChart/ul-datasource.html">using ul datasource (nested HTML list)</a>(this feature comes from <a href="https://github.com/dabeng/OrgChart/issues/1">Tobyee's good idea :blush:</a>)</p>
 </li>
@@ -181,7 +180,6 @@ const chart = new OrgChart&lt;Employee&gt;('#chart-container', {
 <p><a href="https://dabeng.github.io/OrgChart/ondemand-loading-data.html">I wanna load data on-demand</a></p>
 </li>
 </ul>
-<p><img src="http://dabeng.github.io/OrgChart/img/ondemand-loading-data.gif" alt="ondemand-loading-data"></p>
 <p><strong>Note:</strong> the library manages expand/collapse controls only for loaded nodes. The demo creates separate request buttons and handles loading through application code; no relationship metadata or loading callback option is required.</p>
 <ul>
 <li>
@@ -200,7 +198,6 @@ const chart = new OrgChart&lt;Employee&gt;('#chart-container', {
 <li><a href="https://dabeng.github.io/OrgChart/export-chart-with-pictures.html">I wanna export the orgchart with nodes containing pictures</a></li>
 </ul>
 <p>You need to set crossorigin to anonymous for your img tags.</p>
-<p><img src="http://dabeng.github.io/OrgChart/img/export-chart-with-pictures.png" alt="export-chart-with-pictures"></p>
 <ul>
 <li><a href="https://dabeng.github.io/OrgChart/integrate-map.html">I wanna itegrate organization chart with geographic information</a></li>
 </ul>
@@ -248,13 +245,11 @@ const chart = new OrgChart&lt;Employee&gt;('#chart-container', {
 <ul>
 <li><a href="https://dabeng.github.io/OrgChart/level-offset.html">I want to position node in specific level. How can i do that ?</a></li>
 </ul>
-<p><img src="http://dabeng.github.io/OrgChart/img/level-offset.png" alt="level-offset"></p>
 <p>You need the solution based on new datasource structure with <strong>levelOffset data prop</strong> + callback createNode() + CSS custom properties(variables)</p>
 <ul>
-<li><a href="https://dabeng.github.io/OrgChart/nodes-of-different-widths.html">I want a orgchart with nodes of different widths</a></li>
-</ul>
-<p><img src="http://dabeng.github.io/OrgChart/img/nodes-of-different-widths.png" alt="nodes-of-different-widths"></p>
-<ul>
+<li>
+<p><a href="https://dabeng.github.io/OrgChart/nodes-of-different-widths.html">I want a orgchart with nodes of different widths</a></p>
+</li>
 <li>
 <p><a href="https://dabeng.github.io/OrgChart/drag-drop-hybrid-chart.html">I want to drag&amp;drop in the hybrid chart</a></p>
 </li>
@@ -262,7 +257,6 @@ const chart = new OrgChart&lt;Employee&gt;('#chart-container', {
 <p><a href="https://dabeng.github.io/OrgChart/data-prop-hybrid.html"> I only want specific children of a certain branch of the chart to be displayed as vertical. Is it possible to set VerticalLevel by data?</a></p>
 </li>
 </ul>
-<p><img src="http://dabeng.github.io/OrgChart/img/data-prop-hybrid.png" alt="data-prop-hybrid"></p>
 <p><strong>hybrid data property</strong> is designed for your use case. Once node data includes a "hybrid" prop with truthy value, its descendant nodes will be arranged vertically.</p>
 <ul>
 <li>
@@ -272,14 +266,12 @@ const chart = new OrgChart&lt;Employee&gt;('#chart-container', {
 <p><a href="https://dabeng.github.io/OrgChart/data-prop-compact.html"> I want to alternate layout if children is too many</a></p>
 </li>
 </ul>
-<p><img src="http://dabeng.github.io/OrgChart/img/data-prop-compact.png" alt="data-prop-compact"></p>
 <p><strong>compact data property</strong> is designed for your use case. Once node data includes a "compact" prop with truthy value, itself and its descendant nodes will be arranged with compact mode.</p>
 <p>Compact layouts support <code>draggable</code>, <code>visibleLevel</code>, direction, pan, zoom and minimap together. Use <code>compact: true</code> to compact every branch, or a callback to select dense branches. <code>drag</code> is an alias for <code>draggable</code>; when both are supplied, <code>draggable</code> takes precedence. Compact drag/drop and node editing may rebuild the chart, so reacquire rendered node elements afterward.</p>
 <p>Grouped family sources use the configured <code>nodeId</code> for every member and the same one-based depth as JSON and UL sources. Compact family children are arranged as household grids. Drag/drop and editing modify the selected member and its descendants, not its surrounding household; family mutations may rebuild rendered nodes. <code>getHierarchy()</code> preserves grouped family arrays, and related-node queries include all members with the same chart parent.</p>
 <ul>
 <li><a href="https://dabeng.github.io/OrgChart/family-tree.html"> I want to visualize genealogy/pedigree/family tree information (grouped family arrays)</a></li>
 </ul>
-<p><img src="http://dabeng.github.io/OrgChart/img/family-tree.png" alt="family-tree"></p>
 <p>We use the following two-dimensional array datasource to build up the Family Tree. Here, prop "gender" is optional.</p>
 <pre><code>var datascource = [
   [
@@ -326,7 +318,6 @@ const chart = new OrgChart&lt;Employee&gt;('#chart-container', {
 <ul>
 <li><a href="https://dabeng.github.io/OrgChart/minimap.html">I want to navigate the orgchart with a minimap</a></li>
 </ul>
-<p><img src="http://dabeng.github.io/OrgChart/img/minimap.png" alt="minimap"></p>
 <p>Enable the <code>minimap</code> option to display an overview navigator. Drag its viewport to move the chart, or use the mouse wheel over the minimap to zoom.</p>
 <h3 id="how-to-start-up-demos-locally">how to start up demos locally</h3>
 <ul>

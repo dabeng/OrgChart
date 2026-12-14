@@ -98,10 +98,9 @@ $ npm install orgchart
 <h2 id="基于嵌套table的實例集合-過時"><a href="https://codepen.io/collection/AWxGVb/">基于嵌套table的實例集合</a> (過時)</h2>
 <h3 id="天馬行空的需求">天馬行空的需求</h3>
 <ul>
-<li><a href="https://dabeng.github.io/OrgChart/10000-nodes.html">我想在500毫秒內渲染10,000個節點</a></li>
-</ul>
-<p><img src="https://dabeng.github.io/OrgChart/img/10000-nodes.png" alt="10000-nodes"></p>
-<ul>
+<li>
+<p><a href="https://dabeng.github.io/OrgChart/10000-nodes.html">我想在500毫秒內渲染10,000個節點</a></p>
+</li>
 <li>
 <p><a href="https://dabeng.github.io/OrgChart/ul-datasource.html">ul數據源 (巢狀 UL)</a>(感謝 <a href="https://github.com/dabeng/OrgChart/issues/1">Tobyee的好點子:blush:</a>)</p>
 </li>
@@ -173,9 +172,6 @@ $ npm install orgchart
 <li>
 <p><a href="https://dabeng.github.io/OrgChart/ondemand-loading-data.html">我想按需載入數據源，進而渲染不同的組織結構圖</a></p>
 </li>
-</ul>
-<p><img src="http://dabeng.github.io/OrgChart/img/ondemand-loading-data.gif" alt="ondemand-loading-data"></p>
-<ul>
 <li>
 <p><a href="https://dabeng.github.io/OrgChart/option-createNode.html">我想定制組織結構圖中節點內的結構</a></p>
 </li>
@@ -233,13 +229,11 @@ $ npm install orgchart
 <ul>
 <li><a href="https://dabeng.github.io/OrgChart/level-offset.html">我想將節點安置在特定的層級。 咋做 ?</a></li>
 </ul>
-<p><img src="http://dabeng.github.io/OrgChart/img/level-offset.png" alt="level-offset"></p>
 <p>你需要的是一個復合的解決方案： <strong>levelOffset data prop</strong> + callback createNode() + CSS custom properties(variables)</p>
 <ul>
-<li><a href="https://dabeng.github.io/OrgChart/nodes-of-different-widths.html">我想構造一個組織結構圖，每個節點寬度都可以不同的</a></li>
-</ul>
-<p><img src="http://dabeng.github.io/OrgChart/img/nodes-of-different-widths.png" alt="nodes-of-different-widths"></p>
-<ul>
+<li>
+<p><a href="https://dabeng.github.io/OrgChart/nodes-of-different-widths.html">我想構造一個組織結構圖，每個節點寬度都可以不同的</a></p>
+</li>
 <li>
 <p><a href="https://dabeng.github.io/OrgChart/drag-drop-hybrid-chart.html">我想在混合布局中實現拖/放功能</a></p>
 </li>
@@ -247,7 +241,6 @@ $ npm install orgchart
 <p><a href="https://dabeng.github.io/OrgChart/data-prop-hybrid.html">我想指定從某一分支開始，其下所有子節點都以垂直樣式顯示</a></p>
 </li>
 </ul>
-<p><img src="http://dabeng.github.io/OrgChart/img/data-prop-hybrid.png" alt="data-prop-hybrid"></p>
 <p><strong>hybrid data property</strong> 就派上用場了。 在數據源的某個節點中提供"hybrid"屬性，那麽它的所有後代節點都會垂直布局。</p>
 <ul>
 <li>
@@ -257,14 +250,12 @@ $ npm install orgchart
 <p><a href="https://dabeng.github.io/OrgChart/data-prop-compact.html">子節點眾多的時候，我想以一種壓縮起來的展示方式盡可能節省空間</a></p>
 </li>
 </ul>
-<p><img src="http://dabeng.github.io/OrgChart/img/data-prop-compact.png" alt="data-prop-compact"></p>
 <p><strong>compact data property</strong> 就派上用場了。在數據源的某個節點裏提供了"compact"屬性，並賦為真值，那麽它和它的子節點就會展示為壓縮模式。</p>
 <p>緊湊版面配置可以與 <code>draggable</code>、<code>visibleLevel</code>、方向、平移、縮放和小地圖同時使用。<code>compact: true</code> 會將所有分支設為緊湊版面配置，也可以透過回呼選擇子節點較多的分支。<code>drag</code> 是 <code>draggable</code> 的別名，同時提供兩者時以 <code>draggable</code> 為準。緊湊版面配置中的拖放和節點編輯可能重建圖表，操作後應重新取得已渲染的節點元素。</p>
 <p>家譜分組資料中的每個成員都使用設定的 <code>nodeId</code>，層級與 JSON、UL 資料一樣從第 1 層起算。緊湊家譜的子節點按家庭分組排列成網格。拖放和編輯只修改選取成員及其後代，不會誤移動整個家庭；家譜修改可能重建節點元素。<code>getHierarchy()</code> 會保留家譜分組陣列，關聯節點查詢包含同一圖表父級下的全部成員。</p>
 <ul>
 <li><a href="https://dabeng.github.io/OrgChart/family-tree.html">我想構造族譜，家譜，宗譜的關系圖 (家譜分組陣列)</a></li>
 </ul>
-<p><img src="http://dabeng.github.io/OrgChart/img/family-tree.png" alt="family-tree"></p>
 <p>我們使用如下的二維數組數據源來構建家譜。“outsider”代表外姓人。</p>
 <pre><code>var datascource = [
   [
@@ -311,7 +302,6 @@ $ npm install orgchart
 <ul>
 <li><a href="https://dabeng.github.io/OrgChart/minimap.html">我想通過小地圖導航組織結構圖</a></li>
 </ul>
-<p><img src="http://dabeng.github.io/OrgChart/img/minimap.png" alt="minimap"></p>
 <p>啓用 <code>minimap</code> 選項即可顯示概覽導航器。拖動其中的視口可以移動組織結構圖，在小地圖上滾動鼠標滾輪可以縮放。</p>
 <h3 id="本地運行orgchart">本地運行orgchart</h3>
 <ul>
