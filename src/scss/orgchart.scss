@@ -169,13 +169,15 @@
 .orgchart.graph-chart .graph-muted { opacity: 0.35; }
 .orgchart.graph-chart .graph-lines { position: absolute; top: 0; left: 0; pointer-events: none; }
 .orgchart.graph-chart .graph-toggle {
+  position: relative;
+  vertical-align: middle;
+  appearance: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  font-size: 0; /* The shared icon draws the sign; keep the native button and its label. */
   cursor: pointer;
-  color: #fff;
-  border-color: transparent;
-  border-radius: 4px;
-  background-color: var(--oc-control-color);
 }
-.orgchart.graph-chart .graph-toggle:hover { background-color: var(--oc-control-hover-color); }
 .orgchart.graph-chart .graph-legend {
   display: flex;
   justify-content: center;
@@ -742,9 +744,12 @@
   position: absolute;
   left: -2px; /* -(border width of node) */
   bottom: -2px;
+  visibility: hidden;
+}
+
+.orgchart .node :is(.toggleBtn, .graph-toggle) {
   width: 16px;
   height: 16px;
-	visibility: hidden;
   background-color: var(--oc-control-color);
 }
 
@@ -753,46 +758,39 @@
 	visibility: visible;
 }
 
-.orgchart .node .toggleBtn::before {
-	content: "";
+.orgchart .node :is(.toggleBtn, .graph-toggle)::before,
+.orgchart .node :is(.toggleBtn, .graph-toggle)::after {
+  content: "";
   position: absolute;
-  left: 3px;
-  top: 7px;
+  inset: 0;
+  margin: auto;
   box-sizing: border-box;
-  width: 10px;
-  height: 2px;
   border-radius: 1px;
   background-color: #fff;
   display: none;
 }
 
-.orgchart .node .toggleBtn:hover {
+.orgchart .node :is(.toggleBtn, .graph-toggle)::before {
+  width: 50%;
+  height: 2px;
+}
+
+.orgchart .node :is(.toggleBtn, .graph-toggle):hover {
   background-color: var(--oc-control-hover-color);
 }
 
-.orgchart .node .toggleBtn::after {
-	content: "";
-	position: absolute;
-	left: 7px;
-	top: 3px;
-	width: 2px;
-	height: 10px;
-	border-radius: 1px;
-	background-color: #fff;
-  display: none;
-}
-
-.orgchart .node .toggleBtn.oci-plus-square::before,
-.orgchart .node .toggleBtn.oci-plus-square::after {
+.orgchart .node .toggleBtn.oci-minus-square::before,
+.orgchart .node .graph-toggle[aria-expanded="true"]::before {
   display: block;
 }
 
-.orgchart .node .toggleBtn.oci-minus-square::before {
+.orgchart .node .toggleBtn.oci-plus-square::after,
+.orgchart .node .graph-toggle[aria-expanded="false"]::after {
   display: block;
-}
-
-.orgchart .node .toggleBtn.oci-minus-square::after {
-  display: none;
+  width: 10px;
+  height: 10px;
+  /* Rasterize both arms on one square pixel grid, including at fractional zoom. */
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' shape-rendering='crispEdges'%3E%3Cpath fill='white' d='M4 0h2v4h4v2H6v4H4V6H0V4h4z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 .oc-export-btn {

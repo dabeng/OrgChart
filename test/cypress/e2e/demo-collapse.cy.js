@@ -230,7 +230,15 @@ const businessGraphCases = {
     cy.get('#routes').should('contain.text', 'Atlas → Harbor → Foundry → Delta: 60% × 50% × 75% = 22.5%');
     cy.get('#investor').select('Beacon');
     cy.get('#interest').should('have.text', 'Beacon owns 47.5% of Delta across 3 paths.');
-    cy.get('#Foundry .graph-toggle').click();
+    cy.get('#Foundry > button.graph-toggle').should(($button) => {
+      const el = $button[0], style = getComputedStyle(el);
+      expect([style.width, style.height, style.borderRadius]).to.deep.equal(['16px', '16px', '0px']);
+      expect(getComputedStyle(el, '::before').display).to.equal('block');
+      expect(getComputedStyle(el, '::after').display).to.equal('none');
+    }).click().should(($button) => {
+      expect($button.attr('aria-expanded')).to.equal('false');
+      expect(getComputedStyle($button[0], '::after').display).to.equal('block');
+    });
     cy.get('#Delta').should('be.visible');
     cy.get('#Harbor .graph-toggle').click();
     cy.get('#Delta').should('not.be.visible');
