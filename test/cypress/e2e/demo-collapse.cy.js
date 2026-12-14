@@ -283,10 +283,35 @@ const businessGraphCases = {
 describe('Demo inventory', () => {
   it('covers exactly the chart pages linked by the demo index', () => {
     cy.visit('demo/index.html');
-    cy.get('a[href$=".html"]').should(($links) => {
+    cy.get('#demo-list a[href$=".html"]').should(($links) => {
       const linked = [...new Set(Array.from($links, (link) => link.getAttribute('href')))];
       expect(linked.sort()).to.deep.equal(allPages);
     });
+  });
+
+  it('shows the selected example and its raw source without resetting the preview', () => {
+    cy.viewport(1280, 900);
+    cy.visit('demo/index.html?demo=vertical-level');
+    cy.get('#demo-list [aria-current="page"]').should('have.attr', 'href', 'vertical-level.html').and('be.visible');
+    cy.get('#demo-panel iframe').its('0.contentDocument.body')
+      .find('.demo-theme-picker select').select('blue');
+    cy.get('#source-tab').click().should('have.attr', 'aria-selected', 'true');
+    cy.get('#source-code').should('contain.text', "'verticalLevel': 3").and('contain.text', '<script');
+    cy.get('#source-code script').should('not.exist');
+    cy.get('#demo-tab').click();
+    cy.get('#demo-panel iframe').its('0.contentDocument.body')
+      .find('.demo-theme-picker select').should('have.value', 'blue');
+  });
+
+  it('closes the narrow-screen catalog after selecting an example', () => {
+    cy.viewport(390, 844);
+    cy.visit('demo/index.html');
+    cy.get('#demo-list').should('not.be.visible');
+    cy.get('#catalog-toggle').click();
+    cy.get('#demo-list a[href="ajax-datasource.html"]').click();
+    cy.location('search').should('eq', '?demo=ajax-datasource');
+    cy.get('#demo-list').should('not.be.visible');
+    cy.get('#demo-panel iframe').should('have.attr', 'src').and('match', /\/ajax-datasource\.html$/);
   });
 });
 
