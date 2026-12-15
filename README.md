@@ -7,7 +7,7 @@
 ## What it can do
 
 - **Build charts from your data.** Use nested JSON, flat `parent_id` records, HTML lists, or grouped family-tree data. Load JSON locally or from a remote URL, and fetch more branches on demand through your application.
-- **Show multiple reporting lines.** In 9.0 (in development), use `{ nodes, edges }` to show matrix and cross-level reporting in a top-down chart, with one card per person.
+- **Show multiple reporting lines.** Starting with 9.0.0, use `{ nodes, edges }` to show matrix and cross-level reporting in a top-down chart, with one card per person.
 - **Lay out and explore large charts.** Choose from four tree directions and use vertical, compact, or hybrid tree layouts to save space. Expand or collapse branches with a mouse, touch, or keyboard, and pan and zoom to focus on an area.
 - **Edit a tree in place.** Add or remove nodes, update card content, and drag nodes to change their parent or reorder siblings. Drag-and-drop editing is not available in multi-parent charts.
 - **Customize cards and integrate with your app.** Use `nodeTemplate` or `createNode` to add content such as photos and badges. OrgChart runs without jQuery and ships with TypeScript declarations.
