@@ -89,18 +89,20 @@ gulp.task('integration-tests', gulp.series('unit-tests', function () {
   return runMocha(['test/integration/*.js']);
 }));
 
-gulp.task('compatibility-tests', gulp.series('type-tests', compileStyles, function () {
-  return runMocha(['test/compatibility/*.tests.js']);
-}));
-
-gulp.task('addAssets', gulp.series('integration-tests', compileStyles, function () {
+function copyDemoScripts() {
   return gulp.src([
       paths.compiledJS,
       'node_modules/html2canvas/dist/html2canvas.min.js',
       'node_modules/jspdf/dist/jspdf.umd.min.js'
     ])
     .pipe(gulp.dest(paths.demoJSFolder));
+}
+
+gulp.task('compatibility-tests', gulp.series('type-tests', compileStyles, copyDemoScripts, function () {
+  return runMocha(['test/compatibility/*.tests.js']);
 }));
+
+gulp.task('addAssets', gulp.series('integration-tests', compileStyles, copyDemoScripts));
 
 gulp.task('visual-regression', function () {
   return gulp.src('test').pipe(jest({
