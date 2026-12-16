@@ -1,0 +1,25 @@
+.site-header { background: #000; border-bottom: 1px solid #333; }
+.site-header a { color: #e5e5e5; }
+.site-header .brand, .site-header a:hover, .site-header a[aria-current] { color: #fff; }
+.site-header .brand span { color: #c7c7c7; }
+.site-header :focus-visible { outline-color: #fff; }
+
+.disclosure > summary {
+  display: flex;
+  align-items: baseline;
+  gap: .45rem;
+  list-style: none;
+  cursor: pointer;
+}
+.disclosure > summary::-webkit-details-marker { display: none; }
+.disclosure > summary::before {
+  content: "";
+  flex: none;
+  width: .75rem;
+  height: .75rem;
+  align-self: center;
+  background: currentColor;
+  forced-color-adjust: none;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M4 3l4 3-4 3z' fill='black' stroke='black' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.disclosure[open] > summary::before { transform: rotate(90deg); }

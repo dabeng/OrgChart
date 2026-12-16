@@ -3,28 +3,80 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>OrgChart: Replay a reorganization</title>
+  <title>OrgChart: Review a management handover</title>
   <link rel="icon" href="img/logo.png">
   <link rel="stylesheet" href="css/orgchart.css">
   <link rel="stylesheet" href="css/style.css">
   <script defer src="theme-picker.js"></script>
-  <style>#assignments { white-space: pre-wrap; overflow-wrap: anywhere; }</style>
+  <style>
+    #assignments { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .review-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+    .review-controls label { display: grid; }
+    .review-controls select, .review-controls button { padding: .35rem; font: inherit; }
+    #review { max-width: 52rem; background: white; }
+    #review h2, #review h3 { margin: .4em 0; }
+    #review-scroll { overflow: auto; }
+    #review-diagram .graph-toggle { display: none; }
+    #review-diagram .orgchart { background: white; }
+    #review-diagram [data-status="Started"] { stroke: #006447; stroke-width: 4; }
+    #review-diagram [data-status="Ended"] { stroke: #943d20; stroke-dasharray: 6 3; }
+    #review-diagram [data-status="Continuing"] { stroke: #586574; }
+    #review-diagram [data-status="Absent"] { visibility: hidden; }
+    #review table { width: 100%; border-collapse: collapse; }
+    #review th, #review td { padding: .25em .4em; border-bottom: 1px solid #ccd3d9; text-align: left; }
+    @page { size: A4 portrait; margin: 14mm; }
+    @media print {
+      html, body { height: auto; margin: 0; padding: 0; }
+      body > :not(#review) { display: none; }
+      #review { border: 0; padding: 0; margin: 0; font-size: 10pt; max-width: none; color: black; }
+      #review-scroll { overflow: visible; break-inside: avoid; }
+      #review tr { break-inside: avoid; }
+    }
+  </style>
 </head>
 <body>
   <section class="demo-notes">
-    <h1>Replay the Studio handover</h1>
-    <p>Studio moves from Product to Design. During the handover both directors manage the
-      same team. Its research group moves with it, without anyone being duplicated.</p>
-    <label>Organization as of
-      <select id="as-of">
-        <option value="2025-03-31">March 31 · Before handover</option>
-        <option value="2025-04-01" selected>April 1 · Joint management begins</option>
-        <option value="2025-07-01">July 1 · Handover complete</option>
-      </select>
-    </label>
-    <p><output id="managers" aria-live="polite"></output></p>
+    <h1>Review the Studio handover</h1>
+    <p>Product hands line management of Studio to Design. Does that also change who oversees project delivery?</p>
+    <p><a href="review/snapshots.html">Review two local JSON snapshots instead</a></p>
+    <details>
+      <summary>How to read this handover</summary>
+      <p>Compare March 31 with April 1 to see Design join Product during the overlap. Compare April 1 with July 1 to see Product leave. Programs remains responsible for project delivery throughout. Keeping the same cards in the same positions makes line changes easier to spot.</p>
+      <p>Use this approach for phased reorganizations or temporary joint reporting with known effective dates. The separate explorer shows the comparison date only; collapsing a branch there does not change the report or its printout.</p>
+    </details>
+    <div class="review-controls">
+      <label>Baseline <select id="baseline"></select></label>
+      <label>Compare to
+        <select id="as-of">
+          <option value="2025-03-31">March 31 · Before handover</option>
+          <option value="2025-04-01">April 1 · Joint management begins</option>
+          <option value="2025-07-01" selected>July 1 · Handover complete</option>
+        </select>
+      </label>
+      <button id="print-review" type="button">Print A4 review / Save PDF</button>
+    </div>
   </section>
-  <div id="chart-container"></div>
+  <article id="review" class="demo-notes">
+    <h2>Studio handover review</h2>
+    <p id="period"></p>
+    <p>Scope: all units in the sample roster and all reporting lines active on either selected date.</p>
+    <p id="studio-duties"></p>
+    <p><strong><output id="review-summary" aria-live="polite"></output></strong></p>
+    <p>Bold line: started. Dashed line: ended. Thin solid line: continuing.</p>
+    <div id="review-scroll" tabindex="0" role="region" aria-label="Handover diagram; reporting lines also listed below">
+      <div id="review-diagram" inert aria-hidden="true"></div>
+    </div>
+    <h3 id="ledger-heading">Reporting lines</h3>
+    <table aria-labelledby="ledger-heading">
+      <thead><tr><th>Status</th><th>Manager</th><th>Team</th><th>Responsibility</th></tr></thead>
+      <tbody id="ledger"></tbody>
+    </table>
+  </article>
+  <details class="demo-notes" id="explorer">
+    <summary>Explore reporting paths on the comparison date</summary>
+    <p><output id="managers"></output> Collapse branches here without changing the review.</p>
+    <div id="chart-container"></div>
+  </details>
   <details class="demo-notes">
     <summary>Source: effective-dated management assignments</summary>
     <p>An assignment starts on its first date and stops <em>before</em> its end date.
@@ -33,31 +85,80 @@
   </details>
   <script src="js/orgchart.js"></script>
   <script>
-    const nodes = ['Board', 'Product', 'Design', 'Studio', 'Research'].map(id => ({ id, name: id }));
+    const nodes = ['Board', 'Product', 'Design', 'Programs', 'Studio', 'Research'].map(id => ({ id, name: id }));
+    const duties = {
+      line: { label: 'Line management', lineStyle: 'solid' },
+      project: { label: 'Project delivery', lineStyle: 'dashed' }
+    };
     const assignments = [
-      { manager: 'Board', team: 'Product', start: '2025-01-01' },
-      { manager: 'Board', team: 'Design', start: '2025-01-01' },
-      { manager: 'Product', team: 'Studio', start: '2025-01-01', end: '2025-07-01' },
-      { manager: 'Design', team: 'Studio', start: '2025-04-01' },
-      { manager: 'Studio', team: 'Research', start: '2025-01-01' }
+      { manager: 'Board', team: 'Product', kind: 'line', start: '2025-01-01' },
+      { manager: 'Board', team: 'Design', kind: 'line', start: '2025-01-01' },
+      { manager: 'Board', team: 'Programs', kind: 'line', start: '2025-01-01' },
+      { manager: 'Product', team: 'Studio', kind: 'line', start: '2025-01-01', end: '2025-07-01' },
+      { manager: 'Design', team: 'Studio', kind: 'line', start: '2025-04-01' },
+      { manager: 'Programs', team: 'Studio', kind: 'project', start: '2025-01-01' },
+      { manager: 'Studio', team: 'Research', kind: 'line', start: '2025-01-01' }
     ];
     function snapshot(date) {
-      const edges = assignments.filter(a => a.start <= date && (!a.end || date < a.end))
-        .map(a => ({ from: a.manager, to: a.team }));
-      return { nodes, edges };
+      return assignments.filter(a => a.start <= date && (!a.end || date < a.end))
+        .map(a => ({ from: a.manager, to: a.team, kind: a.kind }));
     }
+    const baseline = document.getElementById('baseline');
     const asOf = document.getElementById('as-of');
-    const chart = new OrgChart('#chart-container', { data: snapshot(asOf.value) });
-    function describe() {
-      const managers = chart.getEdges({ to: 'Studio' }).map(e => e.from);
-      document.getElementById('managers').textContent = `Studio reports to ${managers.join(' and ')}.`;
+    for (const option of asOf.options) baseline.add(new Option(option.text, option.value));
+    const explorer = document.getElementById('explorer');
+    let chart, displayedDate;
+    function showSnapshot() {
+      if (!explorer.open || displayedDate === asOf.value) return;
+      const data = { nodes, edges: snapshot(asOf.value) };
+      if (chart) chart.init({ data });
+      else chart = new OrgChart('#chart-container', { data, edgeTypes: duties });
+      const managers = chart.getEdges({ to: 'Studio' }).map(e => `${e.from} (${duties[e.kind].label})`);
+      document.getElementById('managers').textContent = `Studio reports to: ${managers.join('; ')}.`;
+      displayedDate = asOf.value;
+    }
+
+    // Lay out this handover's known reporting paths once. Changing dates changes ink, not positions.
+    const reviewId = id => `review-${id}`;
+    new OrgChart('#review-diagram', { data: {
+      nodes: nodes.map(n => ({ ...n, id: reviewId(n.id) })),
+      edges: assignments.map(a => ({ from: reviewId(a.manager), to: reviewId(a.team) }))
+    } });
+    const reviewPaths = new Map(Array.from(document.querySelectorAll('#review-diagram path[data-from]'),
+      path => [JSON.stringify([path.dataset.from, path.dataset.to]), path]));
+    const names = new Map(nodes.map(n => [n.id, n.name]));
+    function updateReview() {
+      for (const option of baseline.options) option.disabled = option.value > asOf.value;
+      for (const option of asOf.options) option.disabled = option.value < baseline.value;
+      const before = snapshot(baseline.value), after = snapshot(asOf.value);
+      const { started, ended, continuing } = OrgChart.compareGraphs({ nodes, edges: before }, { nodes, edges: after }).edges;
+      const ledger = document.getElementById('ledger');
+      ledger.replaceChildren();
+      for (const path of reviewPaths.values()) path.dataset.status = 'Absent';
+      for (const [status, lines] of [['Ended', ended], ['Started', started], ['Continuing', continuing]]) {
+        for (const { from, to, kind } of lines) {
+          reviewPaths.get(JSON.stringify([reviewId(from), reviewId(to)])).dataset.status = status;
+          const row = ledger.insertRow();
+          for (const text of [status, names.get(from), names.get(to), duties[kind].label]) row.insertCell().textContent = text;
+        }
+      }
+      document.getElementById('period').textContent = `Baseline: ${baseline.value} · Comparison: ${asOf.value}`;
+      const owners = (edges, kind) => edges.filter(e => e.to === 'Studio' && e.kind === kind)
+        .map(e => names.get(e.from)).sort().join(' and ');
+      document.getElementById('studio-duties').textContent = Object.entries(duties).map(([kind, { label }]) => {
+        const was = owners(before, kind), now = owners(after, kind);
+        return `${label}: ${was === now ? `${now} (unchanged)` : `${was} → ${now}`}.`;
+      }).join(' ');
+      document.getElementById('review-summary').textContent = !started.length && !ended.length
+        ? `No reporting changes. ${continuing.length} continuing.`
+        : `${ended.length} ended, ${started.length} started, ${continuing.length} continuing.`;
     }
     document.getElementById('assignments').textContent = assignments.map(a => JSON.stringify(a)).join('\n');
-    describe();
-    asOf.addEventListener('change', () => {
-      chart.init({ data: snapshot(asOf.value) });
-      describe();
-    });
+    baseline.addEventListener('change', updateReview);
+    asOf.addEventListener('change', () => { updateReview(); showSnapshot(); });
+    explorer.addEventListener('toggle', showSnapshot);
+    document.getElementById('print-review').addEventListener('click', () => window.print());
+    updateReview();
   </script>
 </body>
 </html>

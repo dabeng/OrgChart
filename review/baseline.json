@@ -1,0 +1,12 @@
+{
+  "nodes": [
+    { "id": "p", "name": "Product" },
+    { "id": "d", "name": "Design" },
+    { "id": "ops", "name": "Programs" },
+    { "id": "s", "name": "Studio" }
+  ],
+  "edges": [
+    { "from": "p", "to": "s", "kind": "Line management" },
+    { "from": "ops", "to": "s", "kind": "Project delivery" }
+  ]
+}

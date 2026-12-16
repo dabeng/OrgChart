@@ -12,7 +12,7 @@
   const sourceCode = document.querySelector('#source-code');
   const sourceBlock = sourceCode.parentElement;
   const links = [...catalog.querySelectorAll('li > a')];
-  const demos = new Map(links.map(link => [link.getAttribute('href').slice(0, -5), link]));
+  const demos = new Map(links.map(link => [link.getAttribute('href').split('#')[0].slice(0, -5), link]));
   let current;
   let sourceRequest;
 

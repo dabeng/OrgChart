@@ -16,13 +16,14 @@
       Follow A's line past the middle row.
       A break at a crossing is not a junction.</p>
     <p>Focus Z to see its three managers; press Escape to clear. Collapse B and notice that
-      X and Y stay in place. Drag the background to pan; use the wheel or pinch to zoom.</p>
+      X and Y stay in place. Drag a card across another relationship to see the line detour;
+      drag the background to pan or use the wheel to zoom.</p>
   </section>
   <div id="chart-container"></div>
   <script src="js/orgchart.js"></script>
   <script>
     new OrgChart('#chart-container', {
-      pan: true, zoom: true,
+      pan: true, zoom: true, graphDraggable: true,
       data: {
         nodes: ['A', 'B', 'C', 'X', 'Y', 'Z'].map(id => ({ id, name: id })),
         edges: [{ from: 'A', to: 'X' }, { from: 'B', to: 'X' }, { from: 'B', to: 'Y' },

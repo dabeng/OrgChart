@@ -27,13 +27,11 @@ button { font: inherit; }
   gap: 1rem;
   min-height: 4rem;
   padding-inline: clamp(1rem, 3vw, 2.5rem);
-  border-bottom: 1px solid var(--border);
-  background: var(--paper);
 }
 .brand, .site-header nav { display: flex; align-items: center; gap: .75rem; }
-.brand { color: var(--ink); font-weight: 750; text-decoration: none; }
+.brand { font-weight: 750; text-decoration: none; }
 .brand img { width: 1.75rem; height: 1.75rem; }
-.brand span { color: var(--muted); font-weight: 500; }
+.brand span { font-weight: 500; }
 .site-header nav { font-size: .9rem; }
 
 .gallery { display: grid; grid-template-columns: minmax(13rem, 18rem) minmax(0, 1fr); min-height: calc(100dvh - 4rem); }
@@ -47,9 +45,8 @@ button { font: inherit; }
   border-inline-end: 1px solid var(--border);
   background: var(--wash);
 }
-.catalog-title { margin: 0 0 .65rem; padding-inline: .5rem; font-weight: 750; }
 .catalog details + details { margin-top: .2rem; }
-.catalog summary { cursor: pointer; padding: .4rem .5rem; font-size: .9rem; font-weight: 650; }
+.catalog summary { padding: .4rem .5rem; font-size: .9rem; font-weight: 650; }
 .catalog ul { list-style: none; margin: .15rem 0 .55rem .9rem; padding: 0 0 0 .6rem; border-inline-start: 1px solid var(--border); }
 .catalog li a { display: block; padding: .3rem .55rem; font-size: .875rem; text-decoration: none; overflow-wrap: anywhere; }
 .catalog li a:hover { text-decoration: underline; }
@@ -95,7 +92,6 @@ button { font: inherit; }
   .site-header, .catalog { position: static; }
   .gallery { grid-template-columns: minmax(0, 1fr); }
   .catalog { padding: .65rem 1rem; border-inline-end: 0; border-bottom: 1px solid var(--border); max-height: min(60dvh, 30rem); }
-  .catalog-title { display: none; }
   #catalog-toggle { display: block; cursor: pointer; color: var(--ink); padding: .35rem .7rem; border: 1px solid var(--border); border-radius: .3rem; background: var(--paper); }
   #catalog-toggle:not([hidden])[aria-expanded="false"] + nav { display: none; }
   #demo-list { margin-top: .45rem; }
