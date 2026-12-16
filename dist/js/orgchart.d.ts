@@ -136,7 +136,7 @@ declare namespace OrgChart {
         pan?: boolean;
         zoom?: boolean;
         minimap?: boolean;
-        graphDraggable?: boolean;
+        graphDraggable?: boolean | 'horizontal';
         zoominLimit?: number;
         zoomoutLimit?: number;
         draggable?: boolean;

@@ -638,7 +638,8 @@ function createOrgChart(window: ChartWindow, document: Document) {
         const saved = v.data.graphPosition;
         const point = preview?.vertex === v ? preview.point : saved && [saved.x, saved.y];
         if (!point || (point[0] === l && point[1] === t)) continue;
-        const [x, y] = point;
+        const [x, y] = movable === 'horizontal' ? [point[0], t] : point;
+        if (x === l && y === t) continue;
         layout.set(v, [x, y, x + r - l, y + b - t]);
         moved.add(v);
       }
@@ -665,12 +666,30 @@ function createOrgChart(window: ChartWindow, document: Document) {
         const a: GraphPoint = [start[0] + from[0] - baseRects.get(entry.from)![0], from[3]];
         const b: GraphPoint = [end[0] + to[0] - baseRects.get(entry.to)![0], to[1]];
         const out: GraphPoint = [a[0], a[1] + graphClearance], into: GraphPoint = [b[0], b[1] - graphClearance];
-        // The short port stubs must clear other cards, even when padded obstacles touch.
-        if ([...layout].some(([v, rect]) => v !== entry.from && graphBlocked([a, out], rect) ||
-          v !== entry.to && graphBlocked([into, b], rect))) return false;
-        const middle = routeMovedGraphEdge(out, into, obstacles, occupied);
-        if (!middle) return false;
-        const nextRoute = simplifyGraphRoute([a, ...middle, b]);
+        const exits: [GraphPoint, GraphPoint][] = [[a, out]];
+        const entries: [GraphPoint, GraphPoint][] = [[b, into]];
+        if (movable !== 'horizontal') {
+          const sides = ([l, t, r, b]: GraphRect, other: GraphRect): [GraphPoint, GraphPoint][] => {
+            const y = Math.round((t + b) / 2);
+            const candidates: [GraphPoint, GraphPoint][] = [[[r, y], [r + graphClearance, y]], [[l, y], [l - graphClearance, y]]];
+            return other[2] <= l ? candidates.reverse() : candidates;
+          };
+          exits.push(...sides(from, to));
+          entries.push(...sides(to, from), [[b[0], to[3]], [b[0], to[3] + graphClearance]]);
+        }
+        let nextRoute: GraphPoint[] | undefined;
+        for (const [port, stub] of exits) {
+          if ([...layout].some(([v, rect]) => v !== entry.from && graphBlocked([port, stub], rect))) continue;
+          for (const [destination, approach] of entries) {
+            if ([...layout].some(([v, rect]) => v !== entry.to && graphBlocked([approach, destination], rect))) continue;
+            const middle = routeMovedGraphEdge(stub, approach, obstacles, occupied);
+            if (!middle) continue;
+            nextRoute = simplifyGraphRoute([port, ...middle, destination]);
+            break;
+          }
+          if (nextRoute) break;
+        }
+        if (!nextRoute) return false;
         routes.set(entry, nextRoute);
         occupied.push(...graphSegments(nextRoute));
       }
@@ -864,7 +883,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
       const update = (current: Move, point: GraphPoint) => {
         const [x, y] = current.origin, [sx, sy] = current.point;
         const next: GraphPoint = [Math.max(0, Math.round(x + point[0] - sx)),
-          Math.max(current.vertex.parents.size ? graphClearance : 0, Math.round(y + point[1] - sy))];
+          movable === 'horizontal' ? y : Math.max(0, Math.round(y + point[1] - sy))];
         current.blocked = !applyPositions({ vertex: current.vertex, point: next });
         if (!current.blocked) current.last = next;
         stage.classList.toggle('graph-drop-blocked', current.blocked);
@@ -6170,7 +6189,7 @@ declare namespace OrgChart {
     chartContainer?: Container;
     container?: Container;
     direction?: 't2b' | 'b2t' | 'l2r' | 'r2l';
-    pan?: boolean; zoom?: boolean; minimap?: boolean; graphDraggable?: boolean;
+    pan?: boolean; zoom?: boolean; minimap?: boolean; graphDraggable?: boolean | 'horizontal';
     zoominLimit?: number; zoomoutLimit?: number;
     draggable?: boolean; drag?: boolean; sortableSiblings?: boolean; toggleSiblingsResp?: boolean;
     visibleLevel?: number | boolean; verticalLevel?: number;

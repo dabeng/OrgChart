@@ -54,7 +54,7 @@
 <body>
   <main class="demo-notes lab">
     <h1>Relationship editor and routing lab</h1>
-    <p><strong>Try a cross-level connection:</strong> turn on <b>Connect on chart</b>, then hold the left mouse button on C and drag toward Z. Over empty space the preview is a straight dashed line; over eligible Z it becomes a dashed orthogonal route. Release over Z to create a solid line, or press Escape to cancel. You can also pick C and Z individually by clicking, tapping, or focusing each card and pressing Enter.</p>
+    <p><strong>Try a cross-level connection:</strong> turn on <b>Connect on chart</b>, then hold the left mouse button on C and drag toward Z. Over empty space the preview is a straight dashed line; over eligible Z it becomes a dashed orthogonal route. Release over Z to create a solid line, or press Escape to cancel. The arrow points from C (manager) to Z (report), even if you later move Z above C in free layout.</p>
     <ol>
       <li><strong>Move a card:</strong> in <a href="#placement">Placement</a>, choose <b>Drag cards and reroute live</b>. With <b>Connect on chart</b> off, move Z slightly to the right in <b>Working chart</b>. Watch the incoming lines follow, then try <b>Undo</b> and <b>Redo</b>. For a marked obstacle to drag across an unrelated line, open the <a href="../live-svg-routing.html">live routing demo</a>.</li>
       <li><strong>Add a note:</strong> right-click the desired point on one line, type in <b>New annotation at …% along the line</b>, then click <b>Save</b>. Repeat at another point for a second note. If several lines are hit, choose one first; the batch editor for multiple selected lines does not edit notes.</li>
@@ -152,12 +152,13 @@
       </section>
       <section aria-labelledby="working-title">
         <h2 id="working-title">Working chart</h2>
+        <p id="view-legend"></p>
         <div id="working" class="lab-chart"></div>
       </section>
     </div>
     <h2>Routing impact</h2>
     <div class="lab-row">
-      <label>Placement <select id="placement"><option value="manual">Drag cards and reroute live</option><option value="stable">Keep sample layout when possible</option><option value="auto" selected>Recalculate layout</option></select></label>
+      <label>Placement <select id="placement"><option value="manual">Free layout — drag cards and reroute live</option><option value="stable">Keep sample layout when possible</option><option value="auto" selected>Layered layout — drag within a layer</option></select></label>
       <label>Line shape <select id="shape"><option value="orthogonal">Orthogonal</option><option value="rounded">Rounded orthogonal</option><option value="curve">Bézier bends</option></select></label>
     </div>
     <p id="routing-status" aria-live="polite"></p>

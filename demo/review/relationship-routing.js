@@ -148,10 +148,29 @@ window.relationshipRouting = (() => {
 
     const { cards } = base;
     const source = cards.find(card => card.id === edge.from), target = cards.find(card => card.id === edge.to);
-    const center = card => card.x + card.w / 2;
-    const from = [center(source), source.y + source.h], to = [center(target), target.y];
     const clearance = 6;
-    const start = [from[0], from[1] + clearance], end = [to[0], to[1] - clearance];
+    const ports = ({ x, y, w, h }, preferred) => {
+      const positions = {
+        bottom: [[x + w / 2, y + h], [0, clearance]], top: [[x + w / 2, y], [0, -clearance]],
+        left: [[x, y + h / 2], [-clearance, 0]], right: [[x + w, y + h / 2], [clearance, 0]]
+      };
+      return [...new Set([preferred, 'right', 'left', 'bottom', 'top'])].map(side => {
+        const [p, [dx, dy]] = positions[side];
+        return [p, [p[0] + dx, p[1] + dy]];
+      });
+    };
+    const down = source.y + source.h + clearance <= target.y;
+    for (const [from, start] of ports(source, down ? 'bottom' : source.x <= target.x ? 'right' : 'left')) {
+      for (const [to, end] of ports(target, down ? 'top' : source.x <= target.x ? 'left' : 'right')) {
+        const route = previewBetween(base, source, target, from, start, to, end, clearance);
+        if (route) return route;
+      }
+    }
+    return null;
+  }
+  function previewBetween(base, source, target, from, start, to, end, clearance) {
+    if ([...start, ...end].some(n => n < 0)) return null;
+    const { cards } = base;
     const obstacles = cards.map(({ x, y, w, h }) => [x - clearance, y - clearance, x + w + clearance, y + h + clearance]);
     const blocked = ([a, b], [l, t, r, d]) => a[0] === b[0] ?
       span(a[0], l, r) && Math.max(a[1], b[1]) > t && Math.min(a[1], b[1]) < d :
@@ -169,7 +188,7 @@ window.relationshipRouting = (() => {
       costs.set(state, cost);
       pending.push({ x, y, direction, cost, route, state });
     }
-    queue(xs.indexOf(start[0]), ys.indexOf(start[1]), 1, 0, [from, start]);
+    queue(xs.indexOf(start[0]), ys.indexOf(start[1]), from[0] === start[0] ? 1 : 0, 0, [from, start]);
     while (pending.length) {
       pending.sort((a, b) => b.cost - a.cost);
       const { x, y, direction, cost, route, state } = pending.pop();
@@ -275,5 +294,17 @@ window.relationshipRouting = (() => {
         return group;
       });
   }
-  return { capture, stable, connectionPreview, pathData, segments, svgNode, edgeKey, canonical, strokePattern, annotationAnchor, annotationSymbols, endpointSymbols };
+  function directionSymbol(parts, color, top = -Infinity, bottom = Infinity) {
+    const { spans } = annotationRoute(parts);
+    const run = [...spans].reverse().find(span => span.length >= 24) ??
+      spans.reduce((best, span) => !best || span.length > best.length ? span : best, null);
+    if (!run) return [];
+    const { a, dx, dy, length } = run;
+    const distance = length >= 24 ? length - 13 : length / 2;
+    const x = a[0] + distance * dx, y = a[1] + distance * dy;
+    if (y < top || y >= bottom) return [];
+    return [svgNode('path', { class: 'lab-direction', d: 'M -5 -4 L 4 0 L -5 4 Z', fill: color,
+      'pointer-events': 'none', transform: `translate(${x} ${y}) rotate(${Math.atan2(dy, dx) * 180 / Math.PI})` })];
+  }
+  return { capture, stable, connectionPreview, pathData, segments, svgNode, edgeKey, canonical, strokePattern, annotationAnchor, annotationSymbols, endpointSymbols, directionSymbol };
 })();

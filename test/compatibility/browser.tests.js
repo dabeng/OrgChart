@@ -482,7 +482,8 @@ describe('orgchart browser option compatibility', function () {
   it('picks an SVG relationship with the mouse and creates a new one with the keyboard in the routing lab', async function () {
     await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo/review/relationship-editor.html')).href);
     const pickablePoint = (reverse = false) => page.evaluate(reverse => {
-      const path = document.querySelector('#working path[data-from="A"][data-to="X"]');
+      const path = document.querySelector('#working [data-decoration-for="A:X"]') ??
+        document.querySelector('#working path[data-from="A"][data-to="X"]');
       path.closest('.lab-chart').scrollIntoView();
       const length = path.getTotalLength();
       for (let step = 4; step < length - 4; step += 4) {
@@ -561,10 +562,13 @@ describe('orgchart browser option compatibility', function () {
     await page.type('#line-annotation', 'Interim <coverage>');
     await page.click('#properties-form button:not([type])');
     const edge = '#working path[data-from="A"][data-to="X"]';
-    const style = () => page.$eval(edge, el => ({
+    const style = () => page.$eval(edge, raw => {
+      const el = raw.closest('svg').querySelector('[data-decoration-for="A:X"]') ?? raw;
+      return {
       pattern: el.getAttribute('stroke-dasharray'), width: getComputedStyle(el).strokeWidth,
       color: getComputedStyle(el).stroke, curve: /\bC\b/.test(el.getAttribute('d')), duty: el.dataset.kind
-    }));
+      };
+    });
     const custom = { pattern: '1 4', width: '5.5px', color: 'rgb(23, 92, 164)', curve: true, duty: 'Owner' };
     chai.expect(await style()).to.deep.equal(custom);
     const markers = () => page.$$eval('#working [data-endpoint]', symbols => symbols.map(symbol => [
@@ -863,7 +867,7 @@ describe('orgchart browser option compatibility', function () {
       if (cmd === 'L') chai.expect(x === route.segments[i - 1][1] || y === route.segments[i - 1][2]).to.equal(true);
     }
     chai.expect(await page.$(edge)).to.equal(null);
-    await page.mouse.move(points.A.x, points.A.y);
+    await page.mouse.move(points.C.x, points.C.y);
     chai.expect(await page.$('#working .lab-connect-target')).to.equal(null);
     await page.mouse.up();
     chai.expect(await page.$(preview)).to.equal(null);
@@ -887,6 +891,60 @@ describe('orgchart browser option compatibility', function () {
       .to.deep.equal(['Owner', null]);
     await page.click('#undo');
     chai.expect(await page.$(edge)).to.equal(null);
+  });
+
+  it('creates an upward reporting line in free layout and keeps its meaning when switching views', async function () {
+    await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo/review/relationship-editor.html')).href);
+    await page.$eval('#json', field => {
+      field.value = JSON.stringify({
+        nodes: [{ id: 'A', graphPosition: { x: 0, y: 120 } }, { id: 'X', graphPosition: { x: 180, y: 120 } },
+          { id: 'Z', graphPosition: { x: 180, y: 0 } }],
+        edges: [{ from: 'A', to: 'X', kind: 'Owner' }, { from: 'X', to: 'Z', kind: 'Owner' }]
+      });
+    });
+    await page.click('#load');
+    const position = () => page.$$eval('#working .node', cards =>
+      Object.fromEntries(cards.map(card => [card.id, [card.offsetLeft, card.offsetTop]])));
+    const free = await position();
+    chai.expect(free.Z[1]).to.be.lessThan(free.A[1]);
+    await page.click('#connect');
+    const [from, to] = await page.evaluate(() => {
+      document.querySelector('#working').scrollIntoView();
+      return ['A', 'Z'].map(id => {
+        const { x, y, width, height } = document.querySelector(`#working #${id}`).getBoundingClientRect();
+        return { x: x + width / 2, y: y + height / 2 };
+      });
+    });
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y);
+    await page.waitForSelector('#working #Z.lab-connect-target');
+    await page.mouse.up();
+    await page.waitForSelector('#working [data-direction-for="A:Z"]');
+    chai.expect(await position()).to.deep.equal(free);
+    await page.click('#open-properties');
+    await page.select('#line-end-marker', 'circle');
+    await page.click('#apply-properties');
+    chai.expect(await page.$('#working [data-direction-for="A:Z"]')).not.to.equal(null);
+    chai.expect(await page.$('#working [data-endpoint="end"][data-marker="circle"]')).not.to.equal(null);
+    await page.click('#preview-print');
+    chai.expect(await page.$eval('#print-sheets', el => el.textContent)).to.include('position does not indicate rank');
+    chai.expect(await page.$$('#print-sheets .lab-direction')).to.have.length(3);
+    await page.select('#placement', 'auto');
+    const layered = await position();
+    chai.expect(layered.A[1]).to.be.lessThan(layered.X[1]);
+    chai.expect(layered.X[1]).to.be.lessThan(layered.Z[1]);
+    const card = await page.$('#working #Z');
+    await card.scrollIntoView();
+    const box = await card.boundingBox();
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 54, y - 25);
+    await page.mouse.up();
+    chai.expect((await position()).Z).to.deep.equal([layered.Z[0] + 54, layered.Z[1]]);
+    await page.select('#placement', 'manual');
+    chai.expect(await position()).to.deep.equal(free);
   });
 
   it('retains existing routes during a dragged connection and prints three linked vector A4 sheets', async function () {
