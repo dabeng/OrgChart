@@ -141,6 +141,63 @@ window.relationshipRouting = (() => {
     }
     return { cards, routes, width, height: Math.max(0, ...cards.map(card => card.y + card.h)) };
   }
+  function connectionPreview(base, graph, edge) {
+    const key = edgeKey(edge);
+    const retained = stable(base, { ...graph, edges: [...graph.edges, edge] });
+    if (retained) return retained.routes.get(key);
+
+    const { cards } = base;
+    const source = cards.find(card => card.id === edge.from), target = cards.find(card => card.id === edge.to);
+    const center = card => card.x + card.w / 2;
+    const from = [center(source), source.y + source.h], to = [center(target), target.y];
+    const clearance = 6;
+    const start = [from[0], from[1] + clearance], end = [to[0], to[1] - clearance];
+    const obstacles = cards.map(({ x, y, w, h }) => [x - clearance, y - clearance, x + w + clearance, y + h + clearance]);
+    const blocked = ([a, b], [l, t, r, d]) => a[0] === b[0] ?
+      span(a[0], l, r) && Math.max(a[1], b[1]) > t && Math.min(a[1], b[1]) < d :
+      span(a[1], t, d) && Math.max(a[0], b[0]) > l && Math.min(a[0], b[0]) < r;
+    const portBlocked = (line, card) => cards.some(other => other !== card && blocked(line,
+      [other.x, other.y, other.x + other.w, other.y + other.h]));
+    if (portBlocked([from, start], source) || portBlocked([end, to], target)) return null;
+    const xs = [...new Set([0, start[0], end[0], ...obstacles.flatMap(r => [r[0], r[2]])])].filter(x => x >= 0).sort((a, b) => a - b);
+    const ys = [...new Set([0, start[1], end[1], ...obstacles.flatMap(r => [r[1], r[3]])])].filter(y => y >= 0).sort((a, b) => a - b);
+    const occupied = [...base.routes.values()].flatMap(segments);
+    const pending = [], costs = new Map();
+    function queue(x, y, direction, cost, route) {
+      const state = `${x}:${y}:${direction}`;
+      if (cost >= (costs.get(state) ?? Infinity)) return;
+      costs.set(state, cost);
+      pending.push({ x, y, direction, cost, route, state });
+    }
+    queue(xs.indexOf(start[0]), ys.indexOf(start[1]), 1, 0, [from, start]);
+    while (pending.length) {
+      pending.sort((a, b) => b.cost - a.cost);
+      const { x, y, direction, cost, route, state } = pending.pop();
+      if (cost !== costs.get(state)) continue;
+      const a = [xs[x], ys[y]];
+      if (a[0] === end[0] && a[1] === end[1]) {
+        const points = [...route, to].reduce((result, point) => {
+          const a = result.at(-2), b = result.at(-1);
+          if (a && (a[0] === b[0] && b[0] === point[0] || a[1] === b[1] && b[1] === point[1])) result.pop();
+          result.push(point);
+          return result;
+        }, []);
+        return gapCrossings(points, segments([points]).map(line => occupied.map(other => crossing(line, other))
+          .filter(point => point && line.every(p => Math.abs(p[0] - point[0]) + Math.abs(p[1] - point[1]) > 4))));
+      }
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || nx >= xs.length || ny < 0 || ny >= ys.length) continue;
+        const b = [xs[nx], ys[ny]], line = [a, b];
+        if (obstacles.some(rect => blocked(line, rect))) continue;
+        const dist = Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]);
+        const axis = dx ? 0 : 1;
+        queue(nx, ny, axis, cost + dist * (occupied.some(other => tooClose(line, other)) ? 3 : 1) +
+          (axis === direction ? 0 : 16), [...route, b]);
+      }
+    }
+    return null;
+  }
   function strokePattern(edge) {
     const pattern = edge.appearance?.pattern ?? (edge.kind === 'Backup' ? 'dashed' : 'solid');
     return pattern === 'dashed' ? '6 4' : pattern === 'dotted' ? '1 4' : 'none';
@@ -218,5 +275,5 @@ window.relationshipRouting = (() => {
         return group;
       });
   }
-  return { capture, stable, pathData, segments, svgNode, edgeKey, canonical, strokePattern, annotationAnchor, annotationSymbols, endpointSymbols };
+  return { capture, stable, connectionPreview, pathData, segments, svgNode, edgeKey, canonical, strokePattern, annotationAnchor, annotationSymbols, endpointSymbols };
 })();

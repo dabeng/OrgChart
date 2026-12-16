@@ -827,6 +827,68 @@ describe('orgchart browser option compatibility', function () {
     chai.expect(await snapshot()).to.deep.equal(after);
   });
 
+  it('previews a straight dash in empty space and an orthogonal dash over a valid cross-level target', async function () {
+    await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo', 'review', 'relationship-editor.html')).href);
+    await page.click('#connect');
+    const getPoints = () => page.evaluate(() => {
+      document.querySelector('#working').scrollIntoView();
+      return Object.fromEntries(['A', 'C', 'Y', 'Z'].map(id => {
+        const { x, y, width, height } = document.querySelector(`#working #${id}`).getBoundingClientRect();
+        return [id, { x: x + width / 2, y: y + height / 2, bottom: y + height }];
+      }));
+    });
+    let points = await getPoints();
+    const preview = '#working .lab-connect-preview';
+    const edge = '#working path[data-from="C"][data-to="Z"]';
+    await page.mouse.move(points.C.x, points.C.y);
+    await page.mouse.down();
+    await page.mouse.move(points.C.x, points.C.bottom + 5);
+    chai.expect(await page.$eval(preview, path => path.getAttribute('d'))).to.match(/^M [^ML]+ L [^ML]+$/);
+    await page.mouse.move(points.Y.x, points.Y.y); // Already connected.
+    chai.expect(await page.$('#working .lab-connect-target')).to.equal(null);
+    await page.mouse.move(points.Z.x, points.Z.y);
+    await page.waitForSelector('#working #Z.lab-connect-target');
+    const route = await page.$eval(preview, path => ({
+      dash: path.getAttribute('stroke-dasharray'),
+      segments: [...path.getAttribute('d').matchAll(/([ML]) ([\d.]+) ([\d.]+)/g)].map(([, cmd, x, y]) => [cmd, +x, +y]),
+      intersectsCard: Array.from({ length: Math.floor(path.getTotalLength()) }, (_, i) => path.getPointAtLength(i))
+        .some(({ x, y }) => [...document.querySelectorAll('#working .node')].some(card =>
+          x > card.offsetLeft && x < card.offsetLeft + card.offsetWidth &&
+          y > card.offsetTop && y < card.offsetTop + card.offsetHeight))
+    }));
+    chai.expect(route.dash).to.equal('4 3');
+    chai.expect(route.intersectsCard).to.equal(false);
+    chai.expect(route.segments.length).to.be.greaterThan(2);
+    for (const [i, [cmd, x, y]] of route.segments.entries()) {
+      if (cmd === 'L') chai.expect(x === route.segments[i - 1][1] || y === route.segments[i - 1][2]).to.equal(true);
+    }
+    chai.expect(await page.$(edge)).to.equal(null);
+    await page.mouse.move(points.A.x, points.A.y);
+    chai.expect(await page.$('#working .lab-connect-target')).to.equal(null);
+    await page.mouse.up();
+    chai.expect(await page.$(preview)).to.equal(null);
+    chai.expect(await page.$(edge)).to.equal(null);
+    await page.mouse.move(points.C.x, points.C.y);
+    await page.mouse.down();
+    await page.mouse.move(points.Z.x, points.Z.y);
+    await page.waitForSelector('#working #Z.lab-connect-target');
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    chai.expect(await page.$(preview)).to.equal(null);
+    chai.expect(await page.$(edge)).to.equal(null);
+    await page.click('#connect');
+    points = await getPoints();
+    await page.mouse.move(points.C.x, points.C.y);
+    await page.mouse.down();
+    await page.mouse.move(points.Z.x, points.Z.y);
+    await page.mouse.up();
+    chai.expect(await page.$(preview)).to.equal(null);
+    chai.expect(await page.$eval(edge, path => [path.dataset.kind, path.getAttribute('stroke-dasharray')]))
+      .to.deep.equal(['Owner', null]);
+    await page.click('#undo');
+    chai.expect(await page.$(edge)).to.equal(null);
+  });
+
   it('retains existing routes during a dragged connection and prints three linked vector A4 sheets', async function () {
     await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo', 'review', 'relationship-editor.html')).href);
     await page.select('#placement', 'stable');

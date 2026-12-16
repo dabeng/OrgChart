@@ -77,6 +77,8 @@ To see live avoidance, [drag Park onto the dashed circle without releasing](../d
 
 Click a line to select it, or Ctrl-click or ⌘-click to build a highlighted selection. Press **Delete** or use the delete button to remove only those lines. Right-click a selected line to edit the whole selection, or right-click an unselected line to edit it alone. Batch edits apply only the checked properties and preserve each line's annotations and duty. Undo reverses the whole batch.
 
+To connect across levels, enable **Connect on chart** and hold the left button on **C**. Drag toward **Z**: the dashed preview is straight over empty space, then takes an orthogonal route around cards over the valid target. Release on the highlighted target to create a solid line. Release elsewhere or press Esc to cancel. Duplicate edges and cycles are not allowed.
+
 Deleting a line also removes its annotations from the working graph, JSON exports, and print previews. Undo restores the line and its annotations together.
 
 To delete cards in the SVG editor, click one card, Ctrl-click or ⌘-click others, then press **Delete**. This removes only the selected cards and their incoming/outgoing lines and annotations in one undoable step. Card and line selections are separate; keep at least one card.

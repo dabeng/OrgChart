@@ -566,35 +566,71 @@
     working.setPointerCapture(event.pointerId);
   });
   function clearDrag() {
-    drag?.guide?.remove();
+    const active = drag;
     drag = undefined;
+    active?.guide?.remove();
+    active?.target?.classList.remove('lab-connect-target');
+    active?.card.classList.remove('lab-connect-source');
+    if (active && working.hasPointerCapture(active.id)) working.releasePointerCapture(active.id);
   }
+
+  function connectionTarget(active, event) {
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('#working .node');
+    if (active.candidate && active.candidate.target === target) return active.candidate;
+    const result = { target };
+    active.candidate = result;
+    if (!target || target === active.card) return result;
+    const from = active.card.id, to = target.id;
+    if (target.offsetTop <= active.card.offsetTop) {
+      result.error = 'Choose a destination below the source card.';
+      return result;
+    }
+    const edge = { from, to, kind: 'Owner' };
+    const next = { nodes: graph.nodes, edges: [...graph.edges, edge] };
+    try {
+      OrgChart.compareGraphs(next, next);
+    } catch (error) {
+      result.error = error.message;
+      return result;
+    }
+    result.route = routing.connectionPreview(currentGeometry, graph, edge);
+    if (!result.route) result.error = 'No clear orthogonal route. Move a card to make room.';
+    return result;
+  }
+
   working.addEventListener('pointermove', event => {
-    if (drag?.id !== event.pointerId || Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 8) return;
+    if (drag?.id !== event.pointerId) return;
+    if (!drag.guide && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 8) return;
     const svg = working.querySelector('.graph-lines');
     const inverse = svg.getScreenCTM().inverse();
     const a = new DOMPoint(drag.x, drag.y).matrixTransform(inverse);
     const b = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
+    const { target, route } = connectionTarget(drag, event);
+    drag.target?.classList.remove('lab-connect-target');
+    drag.target = route ? target : undefined;
+    drag.target?.classList.add('lab-connect-target');
     if (!drag.guide) {
-      drag.guide = routing.svgNode('path', { stroke: '#1460a2', 'stroke-width': 2, 'stroke-dasharray': '4 3', fill: 'none' });
+      drag.card.classList.add('lab-connect-source');
+      drag.guide = routing.svgNode('path', { class: 'lab-connect-preview', stroke: '#1460a2',
+        'stroke-width': 2, 'stroke-dasharray': '4 3', fill: 'none', 'pointer-events': 'none' });
       svg.append(drag.guide);
     }
-    drag.guide.setAttribute('d', `M ${a.x} ${a.y} V ${(a.y + b.y) / 2} H ${b.x} V ${b.y}`);
+    drag.guide.setAttribute('d', route ? routing.pathData(route) : `M ${a.x} ${a.y} L ${b.x} ${b.y}`);
   });
   working.addEventListener('pointercancel', clearDrag);
   working.addEventListener('lostpointercapture', clearDrag);
   working.addEventListener('pointerup', event => {
     if (drag?.id !== event.pointerId) return;
     const from = drag;
+    const destination = connectionTarget(from, event);
     clearDrag();
-    const destination = document.elementFromPoint(event.clientX, event.clientY)?.closest('#working .node');
-    if (Math.hypot(event.clientX - from.x, event.clientY - from.y) < 8) {
+    if (!from.guide && Math.hypot(event.clientX - from.x, event.clientY - from.y) < 8) {
       // Capture retargets the ensuing click to the host instead of the card.
       pickCard(from.card);
-    } else if (destination && destination !== from.card) {
-      add(from.card.id, destination.id);
+    } else if (destination.route) {
+      add(from.card.id, destination.target.id);
     } else {
-      announce('No destination card. Choose or drag to a different card.');
+      announce(destination.error ?? 'No destination card. Drag to a card below the source.', true);
     }
     suppressClick = true;
     setTimeout(() => { suppressClick = false; }, 0);

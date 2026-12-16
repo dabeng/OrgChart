@@ -46,6 +46,8 @@ OrgChart is a browser component for building, exploring and maintaining organiza
 
 **Experimental SVG workflow:** The [relationship editor and routing lab](./demo/review/relationship-editor.html) brings manual connections, per-line styling and annotations, batch edits, layout comparison, and a vector A4 map together on a six-card sample. Choose **Drag cards and reroute live** under **Placement** to try moving cards with undo and redo. Right-click a line or open **Line properties** after selecting it; set start and end symbols independently.
 
+Turn on **Connect on chart**, hold the left button on **C**, and drag to **Z** to skip a level. The preview is straight and dashed over empty space, then orthogonal and dashed over a valid lower card. Release there to create a solid line. Press Esc or release elsewhere to cancel.
+
 To add an annotation, right-click the desired point on one line, enter text in **New annotation at …% along the line**, and click **Save**. Repeat at another point to add a second note. Use **Load JSON** to reopen a saved layout, or **Preview A4 map** to see it on one vector A4 sheet in manual mode. Line editing, annotations and custom menus are lab features, not default interactions in every SVG demo.
 
 Click a line to select it, or Ctrl-click or ⌘-click to build a highlighted selection. Press **Delete** or use the delete button to remove only those lines. Right-click a selected line to edit the whole selection, or right-click an unselected line to edit it alone. Batch edits apply only the checked properties and preserve each line's annotations and duty. Undo reverses the whole batch.

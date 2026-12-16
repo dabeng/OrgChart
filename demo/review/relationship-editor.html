@@ -22,6 +22,8 @@
     #working[data-connecting] .graph-hit { pointer-events: none; }
     #working[data-connecting] .node { cursor: crosshair; }
     #working[data-connecting] .node { touch-action: none; user-select: none; }
+    #working .graph-lines:has(.lab-connect-preview) { overflow: visible; }
+    #working .orgchart .node:is(.lab-connect-source, .lab-connect-target) { outline: 2px solid #1460a2; outline-offset: 3px; opacity: 1; }
     #working .orgchart .node.lab-endpoint { outline: 2px solid #1460a2; outline-offset: 2px; opacity: 1; }
     #working .orgchart .node.lab-card-selected { outline: 3px solid #1460a2; outline-offset: 3px; opacity: 1; }
     #working .graph-lines .lab-selected { filter: drop-shadow(0 0 2px #1460a2) drop-shadow(0 0 2px #1460a2); opacity: 1; }
@@ -52,7 +54,7 @@
 <body>
   <main class="demo-notes lab">
     <h1>Relationship editor and routing lab</h1>
-    <p><strong>Try it:</strong> choose <b>Connect on chart</b>, then pick A and Y (click, tap, or focus each card and press Enter). Right-click a line to edit its properties. Choose <b>Save</b> to apply your changes, or <b>Cancel</b>, Escape, or click outside to discard them. Change its duty separately in the relationship form.</p>
+    <p><strong>Try a cross-level connection:</strong> turn on <b>Connect on chart</b>, then hold the left mouse button on C and drag toward Z. Over empty space the preview is a straight dashed line; over eligible Z it becomes a dashed orthogonal route. Release over Z to create a solid line, or press Escape to cancel. You can also pick C and Z individually by clicking, tapping, or focusing each card and pressing Enter.</p>
     <ol>
       <li><strong>Move a card:</strong> in <a href="#placement">Placement</a>, choose <b>Drag cards and reroute live</b>. With <b>Connect on chart</b> off, move Z slightly to the right in <b>Working chart</b>. Watch the incoming lines follow, then try <b>Undo</b> and <b>Redo</b>. For a marked obstacle to drag across an unrelated line, open the <a href="../live-svg-routing.html">live routing demo</a>.</li>
       <li><strong>Add a note:</strong> right-click the desired point on one line, type in <b>New annotation at …% along the line</b>, then click <b>Save</b>. Repeat at another point for a second note. If several lines are hit, choose one first; the batch editor for multiple selected lines does not edit notes.</li>
