@@ -103,6 +103,8 @@
 <p><strong>SVG 實驗流程：</strong> <a href="../../review/relationship-editor.html">關係編輯與布線實驗台</a>用六節點範例圖串接手動連線、單線樣式和註記、批次編輯、布線比較及帶有雙向續接編號的 A4 向量圖。在連線上按右鍵，或選取後開啟 <strong>Line properties</strong>，即可編輯單線外觀，並分別設定起點和終點符號。不改變預設圖表或匯出 API。</p>
 <p>在<a href="../../live-svg-routing.html">即時布線範例</a>中，把 <strong>Park</strong> 拖到虛線圓圈上但先別放開：<strong>A → B</strong> 會繞開，<strong>C → D</strong> 不變。節點移動是 SVG 圖模式的選項；互動式連線編輯、註記與自訂選單由實驗台展示。CSS 連線範例維持原有行為。在實驗台，於單條連線的目標位置按右鍵，填寫 <strong>New annotation at …% along the line</strong>，再按 <strong>Save</strong>；換個位置重複即可新增註記。要移動節點，請選擇 <strong>Placement → Drag cards and reroute live</strong> 並關閉 <strong>Connect on chart</strong>。可用 <strong>Load JSON</strong> 重新載入已儲存的配置，或用 <strong>Preview A4 map</strong> 檢視手動配置的單頁 A4 向量圖。</p>
 <p>按一下選取一條線，按住 Ctrl 或 ⌘ 點選可複選，所選連線會醒目標示。按 <strong>Delete</strong> 或點選刪除按鈕只刪除選取的線，不刪除節點。在已選取的線上按右鍵可編輯整個選取範圍；在未選取的線上按右鍵則只編輯該線。批次編輯只套用勾選的屬性，保留各線的註記與職責；整批操作可一次復原。</p>
+<p>實驗台的 <strong>Layered layout（分層配置）</strong> 保持主管在下屬上方，只允許同層橫向拖曳（<code>graphDraggable: 'horizontal'</code>）；<strong>Free layout（自由配置）</strong> 使用 <code>graphDraggable: true</code>，不以卡片位置表達層級。兩種檢視和列印圖的箭頭都從主管指向下屬，不受自訂端點符號影響。</p>
+<p>要跨層連線，開啟 <strong>Connect on chart</strong>，從 <strong>C</strong> 拖向 <strong>Z</strong>。經過空白時顯示虛直線，停在可用目標上時切換為正交虛線；在目標上放開才建立實線，按 Esc 可取消。不允許重複或形成迴圈，但不限制目標在畫面上的位置。若目前配置無法清楚布線，編輯器會提示先騰出空間。</p>
 <p>刪除連線時，其註記也會從目前圖表、JSON 匯出和列印預覽中移除。復原時，連線與註記會一起恢復。</p>
 <p>在 SVG 實驗台中，先點選一張卡片，再按住 Ctrl 或 ⌘ 點選其他卡片，最後按 <strong>Delete</strong>。只刪除選取的卡片、它們的入線和出線，以及這些線上的註記；可一次復原。卡片和連線分開選取，圖中至少須保留一張卡片。</p>
 <p>實驗台的 <code>window.relationshipEditor.setLineMenu(render)</code> 將選單 <code>div</code>、連線資訊以及關閉／開啟預設屬性面板的函式交給應用程式。應用程式可以加入任意 DOM 並綁定自己的事件，不受選單項目結構限制。留空不彈出，傳入 <code>null</code> 可恢復預設。參見<a href="../#custom-line-menu">介面與範例</a>。

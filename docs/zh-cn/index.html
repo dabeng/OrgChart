@@ -103,6 +103,8 @@
 <p><strong>SVG 实验流程：</strong> <a href="../../review/relationship-editor.html">关系编辑与布线实验台</a>用六节点样图串起手动连线、单线样式和标注、批量编辑、布线对比及带双向续接编号的 A4 矢量图。右击连线，或选中后打开 <strong>Line properties</strong>，即可编辑单线外观，并分别设置起点和终点符号。不改变默认图表或导出 API。</p>
 <p>在<a href="../../live-svg-routing.html">实时布线示例</a>中，把 <strong>Park</strong> 拖到虚线圆圈上但先别松手：<strong>A → B</strong> 会绕开，<strong>C → D</strong> 不变。节点移动是 SVG 图模式的选项；交互式连线编辑、标注和自定义菜单由实验台展示。CSS 连线示例维持原有行为。在实验台中，右击单条连线的目标位置，填写 <strong>New annotation at …% along the line</strong>，再点 <strong>Save</strong>；换个位置重复即可追加标注。要移动节点，请选择 <strong>Placement → Drag cards and reroute live</strong> 并关闭 <strong>Connect on chart</strong>。可用 <strong>Load JSON</strong> 重载已保存的布局，或用 <strong>Preview A4 map</strong> 查看手动布局的单页 A4 矢量图。</p>
 <p>单击选中一条线，按住 Ctrl 或 ⌘ 点击可多选，选中的线会高亮。按 <strong>Delete</strong> 或点击删除按钮只删除选中的线，不删除节点。右击已选中的线可编辑整个选区；右击未选中的线则只编辑该线。批量编辑只应用勾选的属性，保留各线的标注和职责；整批操作可一次撤销。</p>
+<p>实验台的 <strong>Layered layout（分层布局）</strong> 保持主管在下属上方，只允许同层横向拖动（<code>graphDraggable: 'horizontal'</code>）；<strong>Free layout（自由布局）</strong> 使用 <code>graphDraggable: true</code>，不以卡片位置表达层级。两种视图和打印图的箭头都从主管指向下属，不受自定义端点符号影响。</p>
+<p>要跨层连线，开启 <strong>Connect on chart</strong>，从 <strong>C</strong> 拖向 <strong>Z</strong>。经过空白时显示虚直线，移到可用目标时切换为正交虚线；在目标上松手创建实线，按 Esc 可取消。不允许重复或成环，但不限制目标在屏幕上的位置。若当前位置无法清楚布线，编辑器会提示先腾出空间。</p>
 <p>删除连线时，其标注也会从当前图、JSON 导出和打印预览中移除。撤销时，连线和标注会一起恢复。</p>
 <p>在 SVG 实验台中，先单击一张卡片，再按住 Ctrl 或 ⌘ 点击其他卡片，最后按 <strong>Delete</strong>。只删除选中的卡片、它们的入线和出线，以及这些线上的标注；可一次撤销。卡片和连线分开选中，图中至少要保留一张卡片。</p>
 <p>实验台的 <code>window.relationshipEditor.setLineMenu(render)</code> 把菜单 <code>div</code>、连线上下文及关闭／打开默认属性面板的函数交给接入方。接入方可放入任意 DOM 并绑定自己的事件，不受菜单项结构限制。留空不弹出，传入 <code>null</code> 恢复默认。参见<a href="../#custom-line-menu">接口与示例</a>。

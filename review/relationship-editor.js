@@ -54,6 +54,9 @@
   };
   const propertyChecks = [...$('property-changes').querySelectorAll('input')];
   const manualPlacement = () => $('placement').value === 'manual';
+  const dragOption = () => manualPlacement() ? true : $('placement').value === 'auto' ? 'horizontal' : false;
+  const layoutData = data => manualPlacement() ? data : { ...data, nodes: data.nodes.map(({ graphPosition, layeredX, ...node }) =>
+    layeredX === undefined ? node : { ...node, graphPosition: { x: layeredX, y: 0 } }) };
   const singleEdge = () => selected.size === 1 ? graph.edges.find(edge => selected.has(key(edge))) : undefined;
   const lineMenu = $('line-menu');
   const propertiesForm = $('properties-form');
@@ -139,7 +142,8 @@
     hits = new Map();
     const svg = working.querySelector('.graph-lines');
     const sync = (path, hit) => {
-      const d = path.getAttribute('d');
+      const decoration = svg.querySelector(`[data-decoration-for="${key(path.dataset)}"]`);
+      const d = (decoration ?? path).getAttribute('d');
       if (d) hit.setAttribute('d', d);
       else hit.removeAttribute('d');
     };
@@ -189,13 +193,13 @@
 
   function applyGeometry(instance, data, prefix = '') {
     const automatic = routing.capture(instance.chart);
-    const manual = manualPlacement();
+    const live = !!dragOption();
     const wantsStable = $('placement').value === 'stable';
     const stable = wantsStable ? routing.stable(baseline, data) : null;
     const geometry = stable || automatic;
     const defaultShape = $('shape').value;
     const stage = instance.chart.querySelector('.graph-stage');
-    const fixed = !manual && (stable || defaultShape !== 'orthogonal' || data.edges.some(edge => edge.appearance?.shape));
+    const fixed = !live && (stable || defaultShape !== 'orthogonal' || data.edges.some(edge => edge.appearance?.shape));
     if (fixed) {
       stage.classList.add('lab-fixed');
       stage.style.setProperty('--lab-width', `${geometry.width}px`);
@@ -220,7 +224,7 @@
       const visual = replacePath ? original.cloneNode() : original;
       if (replacePath) {
         visual.setAttribute('d', routing.pathData(route, shape === 'curve' ? 6 : shape === 'rounded' ? 4 : 0, shape === 'curve'));
-        if (manual) {
+        if (live) {
           original.style.visibility = 'hidden';
           visual.style.visibility = '';
           visual.removeAttribute('data-from');
@@ -236,6 +240,9 @@
       if (appearance?.startMarker || appearance?.endMarker) {
         endpoints.append(...routing.endpointSymbols(route, appearance, getComputedStyle(visual).stroke));
       }
+      const direction = routing.directionSymbol(route, getComputedStyle(visual).stroke);
+      for (const arrow of direction) arrow.setAttribute('data-direction-for', id);
+      endpoints.append(...direction);
       annotations.append(...routing.annotationSymbols(route, appearance?.annotations, geometry.width, 0, geometry.height));
     }
     if (endpoints.childElementCount) decoration.append(endpoints);
@@ -311,8 +318,11 @@
     observation?.disconnect();
     prior = before;
     graph = next;
-    previous.init({ data: previewData(before), graphDraggable: manualPlacement() });
-    chart.init({ data: next, graphDraggable: manualPlacement(), pan: manualPlacement() });
+    const mode = dragOption();
+    previous.init({ data: previewData(layoutData(before)), graphDraggable: mode });
+    chart.init({ data: layoutData(next), graphDraggable: mode, pan: manualPlacement() });
+    const legend = manualPlacement() ? 'Free layout: position does not indicate rank.' : 'Layered layout: managers above their reports.';
+    $('view-legend').textContent = `${legend} Arrows point from manager to report. Crossing gaps are not connections.`;
     applyGeometry(previous, before, 'before-');
     const { geometry, stable } = applyGeometry(chart, next);
     currentGeometry = geometry;
@@ -321,7 +331,7 @@
       manualPlacement() ? 'Drag a card to move it, or drag empty space to pan. Connect mode still creates relationships.' :
       stable ? 'Sample card positions retained. New lines use reserved lanes when needed.' :
       $('placement').value === 'stable' ? 'Cannot retain the sample layout for this graph; recalculated without changing the relationships.' :
-        'Using the original automatic layout.';
+        'Using the original automatic layout. Drag cards horizontally within their layer.';
     setupHits();
     const requested = typeof selection === 'string' ? new Set([selection]) : selection;
     selected = new Set(next.edges.map(key).filter(id => requested.has(id)));
@@ -349,8 +359,9 @@
     past.push({ graph, selected, selectedCards });
     future.length = 0;
     prior = before;
-    graph = { ...graph, nodes: graph.nodes.map(node => node.id === id ? { ...node, graphPosition: { x, y } } : node) };
-    previous.init({ data: previewData(before), graphDraggable: true });
+    const position = manualPlacement() ? { graphPosition: { x, y } } : { layeredX: x };
+    graph = { ...graph, nodes: graph.nodes.map(node => node.id === id ? { ...node, ...position } : node) };
+    previous.init({ data: previewData(layoutData(before)), graphDraggable: dragOption() });
     applyGeometry(previous, before, 'before-');
     $('undo').disabled = false;
     $('redo').disabled = true;
@@ -382,7 +393,11 @@
 
   function add(from, to) {
     const edge = { from, to, kind: 'Owner' };
-    commit({ nodes: graph.nodes, edges: [...graph.edges, edge] }, key(edge), `Added ${label(edge)}.`);
+    const nodes = manualPlacement() ? graph.nodes.map(node => {
+      const card = currentGeometry.cards.find(card => card.id === node.id);
+      return card ? { ...node, graphPosition: { x: card.x, y: card.y } } : node;
+    }) : graph.nodes;
+    commit({ nodes, edges: [...graph.edges, edge] }, key(edge), `Added ${label(edge)}.`);
   }
 
   function pickCard(card) {
@@ -566,35 +581,67 @@
     working.setPointerCapture(event.pointerId);
   });
   function clearDrag() {
-    drag?.guide?.remove();
+    const active = drag;
     drag = undefined;
+    active?.guide?.remove();
+    active?.target?.classList.remove('lab-connect-target');
+    active?.card.classList.remove('lab-connect-source');
+    if (active && working.hasPointerCapture(active.id)) working.releasePointerCapture(active.id);
   }
+
+  function connectionTarget(active, event) {
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('#working .node');
+    if (active.candidate && active.candidate.target === target) return active.candidate;
+    const result = { target };
+    active.candidate = result;
+    if (!target || target === active.card) return result;
+    const from = active.card.id, to = target.id;
+    const edge = { from, to, kind: 'Owner' };
+    const next = { nodes: graph.nodes, edges: [...graph.edges, edge] };
+    try {
+      OrgChart.compareGraphs(next, next);
+    } catch (error) {
+      result.error = error.message;
+      return result;
+    }
+    result.route = routing.connectionPreview(currentGeometry, graph, edge);
+    if (!result.route) result.error = 'No clear orthogonal route. Move a card to make room.';
+    return result;
+  }
+
   working.addEventListener('pointermove', event => {
-    if (drag?.id !== event.pointerId || Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 8) return;
+    if (drag?.id !== event.pointerId) return;
+    if (!drag.guide && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 8) return;
     const svg = working.querySelector('.graph-lines');
     const inverse = svg.getScreenCTM().inverse();
     const a = new DOMPoint(drag.x, drag.y).matrixTransform(inverse);
     const b = new DOMPoint(event.clientX, event.clientY).matrixTransform(inverse);
+    const { target, route } = connectionTarget(drag, event);
+    drag.target?.classList.remove('lab-connect-target');
+    drag.target = route ? target : undefined;
+    drag.target?.classList.add('lab-connect-target');
     if (!drag.guide) {
-      drag.guide = routing.svgNode('path', { stroke: '#1460a2', 'stroke-width': 2, 'stroke-dasharray': '4 3', fill: 'none' });
+      drag.card.classList.add('lab-connect-source');
+      drag.guide = routing.svgNode('path', { class: 'lab-connect-preview', stroke: '#1460a2',
+        'stroke-width': 2, 'stroke-dasharray': '4 3', fill: 'none', 'pointer-events': 'none' });
       svg.append(drag.guide);
     }
-    drag.guide.setAttribute('d', `M ${a.x} ${a.y} V ${(a.y + b.y) / 2} H ${b.x} V ${b.y}`);
+    drag.guide.setAttribute('d', route ? routing.pathData(route) : `M ${a.x} ${a.y} L ${b.x} ${b.y}`);
   });
   working.addEventListener('pointercancel', clearDrag);
   working.addEventListener('lostpointercapture', clearDrag);
   working.addEventListener('pointerup', event => {
     if (drag?.id !== event.pointerId) return;
     const from = drag;
+    const destination = connectionTarget(from, event);
     clearDrag();
-    const destination = document.elementFromPoint(event.clientX, event.clientY)?.closest('#working .node');
-    if (Math.hypot(event.clientX - from.x, event.clientY - from.y) < 8) {
+    if (!from.guide && Math.hypot(event.clientX - from.x, event.clientY - from.y) < 8) {
       // Capture retargets the ensuing click to the host instead of the card.
       pickCard(from.card);
-    } else if (destination && destination !== from.card) {
-      add(from.card.id, destination.id);
+    } else if (destination.route) {
+      add(from.card.id, destination.target.id);
     } else {
-      announce('No destination card. Choose or drag to a different card.');
+      announce(destination.error ?? 'No destination card. Drag to another card.', true);
     }
     suppressClick = true;
     setTimeout(() => { suppressClick = false; }, 0);
@@ -744,8 +791,9 @@
         const normalized = readAppearance(appearance);
         return { from, to, kind, ...(normalized ? { appearance: normalized } : {}) };
       });
-      data.nodes = data.nodes.map(({ id, graphPosition }) => {
-        const node = nodes.find(item => item.id === id);
+      data.nodes = data.nodes.map(({ id, graphPosition, layeredX }) => {
+        if (layeredX !== undefined && (!Number.isFinite(layeredX) || layeredX < 0)) throw new Error('Layered positions must be nonnegative.');
+        const node = { ...nodes.find(item => item.id === id), ...(layeredX === undefined ? {} : { layeredX: Math.round(layeredX) }) };
         if (graphPosition === undefined) return node;
         const { x, y } = graphPosition ?? {};
         if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0) throw new Error('Card positions must be nonnegative coordinates.');

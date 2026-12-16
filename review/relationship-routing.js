@@ -141,6 +141,82 @@ window.relationshipRouting = (() => {
     }
     return { cards, routes, width, height: Math.max(0, ...cards.map(card => card.y + card.h)) };
   }
+  function connectionPreview(base, graph, edge) {
+    const key = edgeKey(edge);
+    const retained = stable(base, { ...graph, edges: [...graph.edges, edge] });
+    if (retained) return retained.routes.get(key);
+
+    const { cards } = base;
+    const source = cards.find(card => card.id === edge.from), target = cards.find(card => card.id === edge.to);
+    const clearance = 6;
+    const ports = ({ x, y, w, h }, preferred) => {
+      const positions = {
+        bottom: [[x + w / 2, y + h], [0, clearance]], top: [[x + w / 2, y], [0, -clearance]],
+        left: [[x, y + h / 2], [-clearance, 0]], right: [[x + w, y + h / 2], [clearance, 0]]
+      };
+      return [...new Set([preferred, 'right', 'left', 'bottom', 'top'])].map(side => {
+        const [p, [dx, dy]] = positions[side];
+        return [p, [p[0] + dx, p[1] + dy]];
+      });
+    };
+    const down = source.y + source.h + clearance <= target.y;
+    for (const [from, start] of ports(source, down ? 'bottom' : source.x <= target.x ? 'right' : 'left')) {
+      for (const [to, end] of ports(target, down ? 'top' : source.x <= target.x ? 'left' : 'right')) {
+        const route = previewBetween(base, source, target, from, start, to, end, clearance);
+        if (route) return route;
+      }
+    }
+    return null;
+  }
+  function previewBetween(base, source, target, from, start, to, end, clearance) {
+    if ([...start, ...end].some(n => n < 0)) return null;
+    const { cards } = base;
+    const obstacles = cards.map(({ x, y, w, h }) => [x - clearance, y - clearance, x + w + clearance, y + h + clearance]);
+    const blocked = ([a, b], [l, t, r, d]) => a[0] === b[0] ?
+      span(a[0], l, r) && Math.max(a[1], b[1]) > t && Math.min(a[1], b[1]) < d :
+      span(a[1], t, d) && Math.max(a[0], b[0]) > l && Math.min(a[0], b[0]) < r;
+    const portBlocked = (line, card) => cards.some(other => other !== card && blocked(line,
+      [other.x, other.y, other.x + other.w, other.y + other.h]));
+    if (portBlocked([from, start], source) || portBlocked([end, to], target)) return null;
+    const xs = [...new Set([0, start[0], end[0], ...obstacles.flatMap(r => [r[0], r[2]])])].filter(x => x >= 0).sort((a, b) => a - b);
+    const ys = [...new Set([0, start[1], end[1], ...obstacles.flatMap(r => [r[1], r[3]])])].filter(y => y >= 0).sort((a, b) => a - b);
+    const occupied = [...base.routes.values()].flatMap(segments);
+    const pending = [], costs = new Map();
+    function queue(x, y, direction, cost, route) {
+      const state = `${x}:${y}:${direction}`;
+      if (cost >= (costs.get(state) ?? Infinity)) return;
+      costs.set(state, cost);
+      pending.push({ x, y, direction, cost, route, state });
+    }
+    queue(xs.indexOf(start[0]), ys.indexOf(start[1]), from[0] === start[0] ? 1 : 0, 0, [from, start]);
+    while (pending.length) {
+      pending.sort((a, b) => b.cost - a.cost);
+      const { x, y, direction, cost, route, state } = pending.pop();
+      if (cost !== costs.get(state)) continue;
+      const a = [xs[x], ys[y]];
+      if (a[0] === end[0] && a[1] === end[1]) {
+        const points = [...route, to].reduce((result, point) => {
+          const a = result.at(-2), b = result.at(-1);
+          if (a && (a[0] === b[0] && b[0] === point[0] || a[1] === b[1] && b[1] === point[1])) result.pop();
+          result.push(point);
+          return result;
+        }, []);
+        return gapCrossings(points, segments([points]).map(line => occupied.map(other => crossing(line, other))
+          .filter(point => point && line.every(p => Math.abs(p[0] - point[0]) + Math.abs(p[1] - point[1]) > 4))));
+      }
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || nx >= xs.length || ny < 0 || ny >= ys.length) continue;
+        const b = [xs[nx], ys[ny]], line = [a, b];
+        if (obstacles.some(rect => blocked(line, rect))) continue;
+        const dist = Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]);
+        const axis = dx ? 0 : 1;
+        queue(nx, ny, axis, cost + dist * (occupied.some(other => tooClose(line, other)) ? 3 : 1) +
+          (axis === direction ? 0 : 16), [...route, b]);
+      }
+    }
+    return null;
+  }
   function strokePattern(edge) {
     const pattern = edge.appearance?.pattern ?? (edge.kind === 'Backup' ? 'dashed' : 'solid');
     return pattern === 'dashed' ? '6 4' : pattern === 'dotted' ? '1 4' : 'none';
@@ -218,5 +294,17 @@ window.relationshipRouting = (() => {
         return group;
       });
   }
-  return { capture, stable, pathData, segments, svgNode, edgeKey, canonical, strokePattern, annotationAnchor, annotationSymbols, endpointSymbols };
+  function directionSymbol(parts, color, top = -Infinity, bottom = Infinity) {
+    const { spans } = annotationRoute(parts);
+    const run = [...spans].reverse().find(span => span.length >= 24) ??
+      spans.reduce((best, span) => !best || span.length > best.length ? span : best, null);
+    if (!run) return [];
+    const { a, dx, dy, length } = run;
+    const distance = length >= 24 ? length - 13 : length / 2;
+    const x = a[0] + distance * dx, y = a[1] + distance * dy;
+    if (y < top || y >= bottom) return [];
+    return [svgNode('path', { class: 'lab-direction', d: 'M -5 -4 L 4 0 L -5 4 Z', fill: color,
+      'pointer-events': 'none', transform: `translate(${x} ${y}) rotate(${Math.atan2(dy, dx) * 180 / Math.PI})` })];
+  }
+  return { capture, stable, connectionPreview, pathData, segments, svgNode, edgeKey, canonical, strokePattern, annotationAnchor, annotationSymbols, endpointSymbols, directionSymbol };
 })();

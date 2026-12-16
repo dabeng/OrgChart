@@ -31,6 +31,7 @@ window.relationshipMapSheets = (graph, geometry, freePlacement = false) => {
     section.className = 'lab-sheet';
     section.id = `map-page-${page}`;
     text(section, 'h3', `Relationship map — page ${page} of ${rows.length}`);
+    text(section, 'p', `${freePlacement ? 'Free layout: position does not indicate rank.' : 'Layered layout: managers above their reports.'} Arrows point from manager to report.`);
     text(section, 'p', 'Default styles: solid for Owner, dashed for Backup. Custom styles can override these. A gap at a crossing is not a connection.');
     const markers = (rail, destination, side) => rail.crossings.map(({ edge, number, x }) => ({
       edge, number, x, destination, side
@@ -49,6 +50,7 @@ window.relationshipMapSheets = (graph, geometry, freePlacement = false) => {
     }
     for (const { edge, parts } of routes) {
       band.append(...endpointSymbols(parts, edge.appearance, edge.appearance?.color ?? '#171717', top.y, bottom.y));
+      band.append(...window.relationshipRouting.directionSymbol(parts, edge.appearance?.color ?? '#171717', top.y, bottom.y));
       band.append(...annotationSymbols(parts, edge.appearance?.annotations, geometry.width, top.y, bottom.y));
     }
     for (const { id, x, y, w, h } of geometry.cards.filter(card => freePlacement || card.y === row)) {
