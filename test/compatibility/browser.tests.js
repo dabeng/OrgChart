@@ -47,6 +47,244 @@ describe('orgchart browser option compatibility', function () {
     }
   });
 
+  it('reroutes an unrelated SVG edge around a card before the pointer is released', async function () {
+    await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo/live-svg-routing.html')).href);
+    const setup = await page.evaluate(() => {
+      window.dragSnapshot = () => {
+        const svg = document.querySelector('.graph-lines');
+        return {
+          transform: svg.getScreenCTM().toString(),
+          cards: Object.fromEntries([...document.querySelectorAll('.graph-stage .node')].map(card =>
+            [card.id, [card.offsetLeft, card.offsetTop, card.offsetWidth, card.offsetHeight]])),
+          paths: [...svg.querySelectorAll('path')].map(path => path.getAttribute('d'))
+        };
+      };
+      const start = document.querySelector('#park').getBoundingClientRect();
+      const end = document.querySelector('.routing-target').getBoundingClientRect();
+      return { x: start.x + start.width / 2, y: start.y + start.height / 2,
+        endX: end.x + end.width / 2, endY: end.y + end.height / 2 };
+    });
+    const original = await page.evaluate(() => window.dragSnapshot());
+    await page.mouse.move(setup.x, setup.y);
+    await page.mouse.down();
+    await page.mouse.move(setup.endX, setup.endY);
+    await page.waitForFunction(d => window.dragSnapshot().paths[0] !== d, { timeout: 5000 }, original.paths[0]);
+    const preview = await page.evaluate(() => {
+      const result = window.dragSnapshot();
+      const line = document.querySelector('.graph-lines [data-from="a"]');
+      const [x, y, w, h] = result.cards.park;
+      result.samples = Array.from({ length: Math.ceil(line.getTotalLength()) }, (_, i) => line.getPointAtLength(i))
+        .some(p => p.x > x && p.x < x + w && p.y > y && p.y < y + h);
+      return result;
+    });
+    chai.expect(preview.samples).to.equal(false);
+    chai.expect(preview.paths[0]).to.match(/^M [\d ]+(?: [HVM] [\d ]+)+$/);
+    chai.expect(preview.paths[1]).to.equal(original.paths[1]);
+    chai.expect(preview.transform).to.equal(original.transform);
+    for (const id of ['a', 'b', 'c', 'd']) chai.expect(preview.cards[id]).to.deep.equal(original.cards[id]);
+    const ancestor = await page.$('#a');
+    const { x, y, width, height } = await ancestor.boundingBox();
+    await page.mouse.move(x + width / 2, y + height / 2);
+    await page.waitForSelector('.graph-drop-blocked');
+    chai.expect((await page.evaluate(() => window.dragSnapshot())).cards.park).to.deep.equal(preview.cards.park);
+    await page.mouse.up();
+    const reloaded = await page.evaluate(() => {
+      const saved = chart.getGraph();
+      const position = saved.nodes.find(node => node.id === 'park').graphPosition;
+      chart.init({ data: JSON.parse(JSON.stringify(saved)) });
+      return { ...window.dragSnapshot(), position, edges: saved.edges };
+    });
+    chai.expect(reloaded.position).to.deep.equal({ x: preview.cards.park[0], y: preview.cards.park[1] });
+    chai.expect(reloaded.cards).to.deep.equal(preview.cards);
+    chai.expect(reloaded.paths).to.deep.equal(preview.paths);
+    chai.expect(reloaded.edges).to.deep.equal([{ from: 'a', to: 'b' }, { from: 'c', to: 'd', kind: 'backup' }]);
+  });
+
+  it('previews a touch drag on a zoomed SVG chart and restores it on touch cancellation', async function () {
+    await page.setViewport({ width: 900, height: 800, hasTouch: true });
+    await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo/live-svg-routing.html')).href);
+    const position = () => page.$eval('#park', el => [el.offsetLeft, el.offsetTop]);
+    const before = await position();
+    const start = await page.$eval('.routing-target', el => {
+      const r = el.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.wheel({ deltaY: 100 });
+    await page.waitForFunction(() => document.querySelector('.graph-lines').getScreenCTM().a !== 1);
+    const { card, target, original } = await page.evaluate(() => {
+      const center = selector => {
+        const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect();
+        return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
+      };
+      return { card: center('#park'), target: center('.routing-target'),
+        original: document.querySelector('[data-from="a"]').getAttribute('d') };
+    });
+    const client = await page.createCDPSession();
+    try {
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [card] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [target] });
+      await page.waitForFunction(d => document.querySelector('[data-from="a"]').getAttribute('d') !== d, {}, original);
+      chai.expect(await position()).to.not.deep.equal(before);
+      await client.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+      await page.waitForFunction(() => !document.querySelector('.graph-dragging'));
+      chai.expect(await position()).to.deep.equal(before);
+      chai.expect(await page.$eval('[data-from="a"]', el => el.getAttribute('d'))).to.equal(original);
+      chai.expect(await page.evaluate(() => chart.getGraph().nodes.find(node => node.id === 'park').graphPosition))
+        .to.deep.equal({ x: before[0], y: before[1] });
+    } finally {
+      await client.detach();
+    }
+  });
+
+  it('moves an SVG card with its styled endpoints and note, then undoes, reloads and prints the placement', async function () {
+    await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo/review/relationship-editor.html')).href);
+    await page.select('#placement', 'manual');
+    await page.select('#relationship', 'X:Z');
+    await page.click('#open-properties');
+    await page.select('#line-shape', 'curve');
+    await page.select('#line-end-marker', 'triangle');
+    await page.type('#line-annotation', 'Coverage note');
+    await page.click('#apply-properties');
+    const position = () => page.$eval('#working #Z', card => [card.offsetLeft, card.offsetTop]);
+    const before = await position();
+    const card = await page.$('#working #Z');
+    await card.scrollIntoView();
+    const rect = await card.boundingBox();
+    const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 54, y - 5);
+    await page.waitForFunction(([x, y]) => {
+      const card = document.querySelector('#working #Z');
+      const path = document.querySelector('#working [data-decoration-for="X:Z"]');
+      if (!path) return false;
+      const end = path.getPointAtLength(path.getTotalLength());
+      return card.offsetLeft === x + 54 && card.offsetTop === y - 5 &&
+        end.y === card.offsetTop && end.x >= card.offsetLeft && end.x <= card.offsetLeft + card.offsetWidth &&
+        document.querySelector('#working svg').textContent.includes('Coverage note');
+    }, { timeout: 5000 }, before);
+    await page.mouse.up();
+    const moved = await position();
+    await page.click('#undo');
+    chai.expect(await position()).to.deep.equal(before);
+    await page.click('#redo');
+    chai.expect(await position()).to.deep.equal(moved);
+    await page.click('#save');
+    const saved = await page.$eval('#json', field => JSON.parse(field.value));
+    chai.expect(saved.nodes.find(node => node.id === 'Z').graphPosition).to.deep.equal({ x: moved[0], y: moved[1] });
+    chai.expect(saved.edges.find(edge => edge.from === 'X' && edge.to === 'Z').appearance).to.include({ shape: 'curve', endMarker: 'triangle' });
+    await page.click('#load');
+    chai.expect(await position()).to.deep.equal(moved);
+    await page.click('#preview-print');
+    const sheets = await page.$$eval('#print-sheets .lab-sheet', list => list.map(el => el.querySelector('svg').textContent));
+    chai.expect(sheets).to.have.length(1);
+    chai.expect(sheets[0]).to.include('Coverage note');
+  });
+
+  it('takes the selected service proposal into a printable cross-referenced booklet without a file round trip', async function () {
+    await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo/service-coverage.html')).href);
+    await page.select('#transfer-service', 'service-Expenses');
+    await page.click('#backups'); // Display filters must not drop backup assignments from the draft.
+    const targetPromise = browser.waitForTarget(t => t.opener() === page.target() && t.url().endsWith('#service-transfer'));
+    await page.click('#review-transfer');
+    const reviewer = await (await targetPromise).page();
+    try {
+      await reviewer.waitForSelector('.book-sheet');
+      await reviewer.emulateMediaType('print');
+      const result = await reviewer.evaluate(() => {
+        const sheets = [...document.querySelectorAll('.book-sheet')];
+        const service = sheets.find(s => s.querySelector('h3').textContent.startsWith('Expenses ['));
+        return { count: sheets.length, sources: service.innerText, rows: [...service.querySelectorAll('tbody tr')].map(tr => {
+          const link = tr.querySelector('a');
+          const target = document.querySelector(link.hash);
+          const ref = tr.querySelector('span').textContent;
+          const back = [...target.querySelectorAll('tbody tr')].find(row => row.querySelector('span').textContent === ref);
+          return [tr.cells[1].textContent, tr.cells[3].textContent, back.querySelector('a').hash === '#' + service.id];
+        }) };
+      });
+      chai.expect(result.sources).to.include('Proposed service coverage');
+      chai.expect(result.rows).to.have.deep.members([['IT [team-IT]', 'Backup → Owner', true],
+        ['Payroll [team-Payroll]', 'Owner → Backup', true]]);
+      const pdf = Buffer.from(await reviewer.pdf({ preferCSSPageSize: true })).toString('latin1');
+      chai.expect(pdf.match(/\/Type\s*\/Page\b/g)).to.have.length(result.count);
+      chai.expect(pdf.match(/\/Subtype\s*\/Link\b/g)).to.have.length(12);
+    } finally { await reviewer.close(); }
+  });
+
+  it('excludes unrelated units from the team printout and restores that scope after an oversized booklet row', async function () {
+    await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo/review/snapshots.html')).href);
+    await page.evaluate(() => {
+      const nodes = [{ id: 'm', name: 'Design' }, { id: 's', name: 'Studio' }, { id: 'x', name: 'Unrelated payroll group' }];
+      const data = { nodes, edges: [{ from: 'm', to: 's', kind: 'Delivery' }, { from: 'm', to: 'x', kind: 'Long printed duty. '.repeat(700) }] };
+      for (const id of ['before', 'after']) {
+        const dt = new DataTransfer();
+        dt.items.add(new File([JSON.stringify(data)], id + '.json'));
+        document.getElementById(id).files = dt.files;
+      }
+      document.getElementById('files').requestSubmit();
+    });
+    await page.waitForSelector('#report:not([hidden])');
+    await page.select('#scope', 's');
+    await page.click('#book-open');
+    chai.expect(await page.$eval('#message', el => el.textContent)).to.include('too large for an A4 sheet');
+    chai.expect(await page.$eval('#sheets', el => el.childElementCount)).to.equal(0);
+    await page.emulateMediaType('print');
+    const printed = () => page.evaluate(() => document.body.innerText);
+    chai.expect(await printed()).to.include('Studio [s]').and.include('Delivery').and.not.include('Unrelated payroll group');
+    const teamPdf = Buffer.from(await page.pdf({ preferCSSPageSize: true })).toString('latin1');
+    chai.expect(teamPdf.match(/\/Type\s*\/Page\b/g)).to.have.length(1);
+    await page.emulateMediaType('screen');
+    await page.select('#scope', '');
+    await page.emulateMediaType('print');
+    chai.expect(await printed()).to.include('Unrelated payroll group');
+  });
+
+  it('prints one physical A4 page per review sheet with reciprocal references across continuations', async function () {
+    await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo/review/snapshots.html')).href);
+    await page.evaluate(() => {
+      const nodes = Array.from({ length: 10 }, (_, n) => ({ id: String(n), name: `Unit ${n}` }));
+      const data = { nodes, edges: nodes.slice(1).map(n => ({
+        from: '0', to: n.id, kind: 'Responsible for service planning and delivery. '.repeat(10)
+      })) };
+      for (const id of ['before', 'after']) {
+        const dt = new DataTransfer();
+        dt.items.add(new File([JSON.stringify(data)], `${id}.json`, { type: 'application/json' }));
+        document.getElementById(id).files = dt.files;
+      }
+      document.getElementById('files').requestSubmit();
+    });
+    await page.waitForSelector('#report:not([hidden])');
+    await page.click('#book-open');
+    await page.waitForSelector('.book-sheet');
+    await page.emulateMediaType('print');
+    const book = await page.evaluate(() => {
+      const sheets = [...document.querySelectorAll('.book-sheet')];
+      const ends = new Map();
+      for (const [i, sheet] of sheets.entries()) {
+        for (const row of sheet.querySelectorAll('tbody tr')) {
+          const label = row.querySelector('span').textContent, link = row.querySelector('a');
+          if (!ends.has(label)) ends.set(label, []);
+          ends.get(label).push({ sheet: i + 1, target: Number(link.textContent.slice(3)), hash: link.hash });
+        }
+      }
+      return { pages: sheets.length, refs: [...ends.values()], fits: sheets.every(s => s.scrollHeight <= s.clientHeight) };
+    });
+    chai.expect(book.pages).to.be.greaterThan(10);
+    chai.expect(book.fits).to.equal(true);
+    chai.expect(book.refs).to.have.length(9);
+    for (const pair of book.refs) {
+      chai.expect(pair).to.have.length(2);
+      for (const [a, b] of [pair, [...pair].reverse()]) {
+        chai.expect(a.target).to.equal(b.sheet);
+        chai.expect(a.hash).to.equal(`#review-sheet-${b.sheet}`);
+      }
+    }
+    const pdf = Buffer.from(await page.pdf({ preferCSSPageSize: true, displayHeaderFooter: false })).toString('latin1');
+    chai.expect(pdf.match(/\/Type\s*\/Page\b/g)).to.have.length(book.pages);
+    chai.expect(pdf).to.match(/\/MediaBox\s*\[0 0 59[45]\.\d+ 84[12]\.\d+\]/);
+  });
+
   it('shadows the original card face without moving rows, icon or controls', async function () {
     const measurements = await page.evaluate(dirs => dirs.flatMap(direction => {
       const oc = new OrgChart('#chart-container', { direction, nodeContent: 'role',
@@ -241,6 +479,410 @@ describe('orgchart browser option compatibility', function () {
     chai.expect(result).to.deep.equal({ inside: true, gapAtCrossing: true, hits: [], shifted: [] });
   });
 
+  it('picks an SVG relationship with the mouse and creates a new one with the keyboard in the routing lab', async function () {
+    await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo/review/relationship-editor.html')).href);
+    const pickablePoint = (reverse = false) => page.evaluate(reverse => {
+      const path = document.querySelector('#working path[data-from="A"][data-to="X"]');
+      path.closest('.lab-chart').scrollIntoView();
+      const length = path.getTotalLength();
+      for (let step = 4; step < length - 4; step += 4) {
+        const distance = reverse ? length - step : step;
+        const { x, y } = path.getPointAtLength(distance).matrixTransform(path.getScreenCTM());
+        const target = document.elementFromPoint(x, y);
+        if (!target?.matches('.graph-hit')) continue;
+        const local = new DOMPoint(x, y).matrixTransform(target.getScreenCTM().inverse());
+        const matches = [...document.querySelectorAll('#working .graph-hit')].filter(hit => hit.isPointInStroke(local));
+        if (matches.length === 1 && target.getAttribute('d') === path.getAttribute('d')) return { x, y };
+      }
+      return null;
+    }, reverse);
+    const point = await pickablePoint();
+    chai.expect(point).to.not.equal(null);
+    await page.mouse.click(point.x, point.y);
+    chai.expect(await page.$eval('#relationship', el => el.value)).to.equal('A:X');
+    chai.expect(await page.$eval('#working .lab-selected', el => el.dataset.to)).to.equal('X');
+    const crossing = await page.evaluate(() => {
+      const hits = [...document.querySelectorAll('#working .graph-hit')];
+      for (const hit of hits) {
+        const matrix = hit.getScreenCTM();
+        for (let distance = 5; distance < hit.getTotalLength() - 5; distance += 3) {
+          const local = hit.getPointAtLength(distance);
+          const { x, y } = local.matrixTransform(matrix);
+          if (!document.elementFromPoint(x, y)?.matches('.graph-hit')) continue;
+          const count = hits.filter(candidate => candidate.isPointInStroke(local)).length;
+          if (count > 1) return { x, y, count };
+        }
+      }
+      return null;
+    });
+    chai.expect(crossing).to.not.equal(null);
+    await page.mouse.click(crossing.x, crossing.y);
+    chai.expect(await page.$$eval('#candidates button', buttons => buttons.length)).to.equal(crossing.count);
+    chai.expect(await page.$eval('#relationship', el => el.value)).to.equal('A:X');
+    await page.keyboard.press('Escape');
+    chai.expect(await page.$eval('#candidates', el => el.hidden)).to.equal(true);
+    await page.click('#connect');
+    await page.focus('#working .node[id="A"]');
+    await page.keyboard.press('Enter');
+    await page.focus('#working .node[id="Y"]');
+    await page.keyboard.press('Enter');
+    chai.expect(await page.$eval('#relationship', el => el.value)).to.equal('A:Y');
+    chai.expect(await page.$eval('#connect', el => el.getAttribute('aria-pressed'))).to.equal('false');
+    await page.reload();
+    await page.$eval('#working', el => el.scrollIntoView());
+    const openFromLine = async () => {
+      await page.mouse.click(point.x, point.y, { button: 'right' });
+      await page.waitForSelector('#line-menu:popover-open #properties-form');
+    };
+    for (const dismiss of [
+      () => page.click('#properties-cancel'),
+      () => page.keyboard.press('Escape'),
+      () => page.mouse.click(2, 2)
+    ]) {
+      await openFromLine();
+      await page.select('#line-pattern', 'dotted');
+      await page.type('#line-annotation', 'Unsaved');
+      await dismiss();
+      await page.waitForSelector('#line-menu:popover-open', { hidden: true });
+      chai.expect(await page.$eval('#undo', el => el.disabled)).to.equal(true);
+      chai.expect(await page.$('#working .lab-annotation')).to.equal(null);
+    }
+    await openFromLine();
+    chai.expect(await page.$eval('#line-pattern', el => el.value)).to.equal('');
+    chai.expect(await page.$eval('#line-annotation', el => el.value)).to.equal('');
+    chai.expect(await page.$eval('#properties-title', el => el.textContent)).to.equal('Line properties: A → X');
+    await page.select('#line-shape', 'curve');
+    await page.select('#line-pattern', 'dotted');
+    await page.select('#line-start-marker', 'arrow');
+    await page.select('#line-end-marker', 'triangle');
+    await page.click('#line-default-color');
+    await page.$eval('#line-color', el => { el.value = '#175ca4'; });
+    await page.type('#line-width', '5.5');
+    await page.type('#line-annotation', 'Interim <coverage>');
+    await page.click('#properties-form button:not([type])');
+    const edge = '#working path[data-from="A"][data-to="X"]';
+    const style = () => page.$eval(edge, el => ({
+      pattern: el.getAttribute('stroke-dasharray'), width: getComputedStyle(el).strokeWidth,
+      color: getComputedStyle(el).stroke, curve: /\bC\b/.test(el.getAttribute('d')), duty: el.dataset.kind
+    }));
+    const custom = { pattern: '1 4', width: '5.5px', color: 'rgb(23, 92, 164)', curve: true, duty: 'Owner' };
+    chai.expect(await style()).to.deep.equal(custom);
+    const markers = () => page.$$eval('#working [data-endpoint]', symbols => symbols.map(symbol => [
+      symbol.dataset.endpoint, symbol.dataset.marker, symbol.getAttribute('transform').match(/rotate\(([^)]+)\)/)[1]
+    ]));
+    chai.expect(await markers()).to.deep.equal([['start', 'arrow', '-90'], ['end', 'triangle', '90']]);
+    chai.expect(await page.$eval('#working .lab-annotation', el => el.textContent)).to.equal('Interim <coverage>');
+    const later = await pickablePoint(true);
+    chai.expect(later).not.to.equal(null);
+    await page.mouse.click(later.x, later.y, { button: 'right' });
+    await page.waitForSelector('#line-menu:popover-open #properties-form');
+    await page.type('#line-annotation', 'Review in June');
+    await page.click('#properties-form button:not([type])');
+    const notes = () => page.$$eval('#working .lab-annotation', items => items.map(el => [el.textContent, el.getAttribute('x'), el.getAttribute('y')]));
+    const onChart = await notes();
+    chai.expect(onChart.map(item => item[0])).to.deep.equal(['Interim <coverage>', 'Review in June']);
+    chai.expect(onChart[0].slice(1)).not.to.deep.equal(onChart[1].slice(1));
+    await page.click('#save');
+    const serialized = await page.$eval('#json', el => el.value);
+    const { annotations, ...properties } = JSON.parse(serialized).edges.find(item => item.from === 'A' && item.to === 'X').appearance;
+    chai.expect(properties).to.deep.equal({
+      shape: 'curve', pattern: 'dotted', color: '#175ca4', width: 5.5,
+      startMarker: 'arrow', endMarker: 'triangle'
+    });
+    chai.expect(annotations[0].position).to.be.below(0.35);
+    chai.expect(annotations[1].position).to.be.above(0.65);
+    await page.click('#undo');
+    chai.expect(await notes()).to.deep.equal(onChart.slice(0, 1));
+    await page.click('#undo');
+    chai.expect((await style()).curve).to.equal(false);
+    chai.expect(await markers()).to.be.empty;
+    await page.click('#redo');
+    chai.expect(await style()).to.deep.equal(custom);
+    await page.click('#redo');
+    chai.expect(await notes()).to.deep.equal(onChart);
+    await page.reload();
+    await page.$eval('#json', (el, json) => { el.value = json; }, serialized);
+    await page.click('#load');
+    chai.expect(await style()).to.deep.equal(custom);
+    chai.expect(await markers()).to.have.length(2);
+    await page.select('#relationship', 'A:X');
+    await page.focus('#open-properties');
+    await page.keyboard.press('Enter');
+    chai.expect(await page.$$eval('#line-annotations input', fields => fields.map(el => el.value)))
+      .to.deep.equal(['Interim <coverage>', 'Review in June']);
+    await page.click('#line-annotations button');
+    await page.click('#properties-form button:not([type])');
+    chai.expect(await notes()).to.deep.equal(onChart.slice(1));
+    await page.click('#undo');
+    chai.expect(await notes()).to.deep.equal(onChart);
+    await page.click('#open-properties');
+    await page.keyboard.press('Escape');
+    await page.click('#preview-print');
+    chai.expect(await page.$$eval('#print-sheets .lab-annotation', items => items.map(el => el.textContent)))
+      .to.deep.equal(['Interim <coverage>', 'Review in June']);
+    chai.expect(await page.$('#print-sheets path[stroke="#175ca4"][stroke-width="5.5"][stroke-dasharray="1 4"]')).not.to.equal(null);
+    chai.expect(await page.$$eval('#print-sheets [data-endpoint]', symbols => symbols.map(item => [
+      item.closest('.lab-sheet').id, item.dataset.endpoint, item.dataset.marker
+    ]))).to.deep.equal([['map-page-1', 'start', 'arrow'], ['map-page-2', 'end', 'triangle']]);
+    await page.$eval('#json', (el, json) => {
+      const data = JSON.parse(json);
+      data.edges[0].appearance.annotations[0].position = 2;
+      el.value = JSON.stringify(data);
+    }, serialized);
+    await page.click('#load');
+    chai.expect(await page.$eval('#status', el => el.textContent)).to.include('Invalid line appearance');
+    chai.expect(await style()).to.deep.equal(custom);
+    chai.expect(await markers()).to.have.length(2);
+    await page.$eval('#json', (el, json) => {
+      const data = JSON.parse(json);
+      delete data.edges[0].appearance.annotations;
+      data.edges[0].appearance.annotation = 'Legacy annotation';
+      el.value = JSON.stringify(data);
+    }, serialized);
+    await page.click('#load');
+    chai.expect((await notes()).map(item => item[0])).to.deep.equal(['Legacy annotation']);
+  });
+
+  it('toggles lines with Ctrl and Meta and applies only checked properties in one undoable edit', async function () {
+    await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo/review/relationship-editor.html')).href);
+    const selector = (from, to) => `#working path[data-from="${from}"][data-to="${to}"]`;
+    const clickLine = async (from, to, modifier, button = 'left') => {
+      const point = await page.$eval(selector(from, to), path => {
+        path.closest('.lab-chart').scrollIntoView();
+        const hits = [...document.querySelectorAll('#working .graph-hit')];
+        const expected = hits.find(hit => hit.getAttribute('d') === path.getAttribute('d'));
+        for (let distance = 4; distance < path.getTotalLength() - 4; distance += 2) {
+          const local = path.getPointAtLength(distance);
+          const { x, y } = local.matrixTransform(path.getScreenCTM());
+          if (document.elementFromPoint(x, y) === expected && hits.filter(hit => hit.isPointInStroke(local)).length === 1) return { x, y };
+        }
+        return null;
+      });
+      chai.expect(point).not.to.equal(null);
+      if (modifier) await page.keyboard.down(modifier);
+      await page.mouse.click(point.x, point.y, { button });
+      if (modifier) await page.keyboard.up(modifier);
+    };
+    const selection = () => page.$$eval('#working .lab-selected', paths => paths.map(path => `${path.dataset.from}:${path.dataset.to}`).sort());
+    await clickLine('A', 'X');
+    await page.click('#open-properties');
+    await page.select('#line-pattern', 'dotted');
+    await page.type('#line-annotation', 'Keep this note');
+    await page.click('#apply-properties');
+    await clickLine('B', 'X', 'Control');
+    chai.expect(await selection()).to.deep.equal(['A:X', 'B:X']);
+    await clickLine('B', 'X', 'Meta');
+    chai.expect(await selection()).to.deep.equal(['A:X']);
+    await clickLine('C', 'Y', 'Meta');
+    chai.expect(await selection()).to.deep.equal(['A:X', 'C:Y']);
+    await page.evaluate(() => {
+      window.relationshipEditor.setLineMenu((container, context, { openProperties, close }) => {
+        const form = document.createElement('form');
+        const input = document.createElement('input');
+        input.autofocus = true;
+        const submit = document.createElement('button');
+        submit.textContent = `Inspect ${context.selectedEdges.length} selected lines`;
+        form.append(input, submit);
+        form.addEventListener('submit', event => {
+          event.preventDefault();
+          window.inspected = context;
+          window.inspectionText = input.value;
+          context.edge.kind = 'Backup';
+          close();
+        });
+        const properties = document.createElement('button');
+        properties.textContent = 'Line properties';
+        properties.addEventListener('click', openProperties);
+        container.append(form, properties);
+      });
+    });
+    const actions = () => page.$$eval('#line-menu button', buttons => buttons.map(button => button.textContent));
+    await page.focus('#open-line-menu');
+    await page.keyboard.press('Enter');
+    chai.expect(await actions()).to.deep.equal(['Inspect 2 selected lines', 'Line properties']);
+    await page.keyboard.type('Custom input');
+    chai.expect(await page.$eval('#line-menu', el => el.matches(':popover-open'))).to.equal(true);
+    await page.keyboard.press('Enter');
+    chai.expect(await page.evaluate(() => window.inspectionText)).to.equal('Custom input');
+    chai.expect(await page.$eval('#line-menu', el => el.matches(':popover-open'))).to.equal(false);
+    const inspected = await page.evaluate(() => window.inspected);
+    chai.expect(inspected.point).to.equal(null);
+    chai.expect(inspected.selectedEdges.map(edge => `${edge.from}:${edge.to}`).sort()).to.deep.equal(['A:X', 'C:Y']);
+    chai.expect(await page.$eval(selector('A', 'X'), path => path.dataset.kind)).to.equal('Owner');
+    await page.evaluate(() => window.relationshipEditor.setLineMenu(container => {
+      const details = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = 'Only custom';
+      details.append(summary);
+      container.append(details);
+    }));
+    await page.click('#open-line-menu');
+    await page.click('#line-menu summary');
+    chai.expect(await page.$eval('#line-menu details', el => el.open)).to.equal(true);
+    chai.expect(await actions()).to.be.empty;
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.relationshipEditor.setLineMenu(null));
+    await clickLine('C', 'Y', undefined, 'right');
+    await page.waitForSelector('#line-menu:popover-open #properties-form');
+    chai.expect(await selection()).to.deep.equal(['A:X', 'C:Y']);
+    chai.expect(await page.$eval('#properties-title', el => el.textContent)).to.include('2 selected lines');
+    chai.expect(await page.$eval('#line-menu #apply-properties', el => el.textContent)).to.equal('Save');
+    await page.keyboard.press('Delete');
+    chai.expect(await selection()).to.deep.equal(['A:X', 'C:Y']);
+    chai.expect(await page.$eval('#apply-properties', button => button.disabled)).to.equal(true);
+    await page.click('#property-changes input[value="width"]');
+    await page.type('#line-width', '5');
+    await page.click('#apply-properties');
+    const width = (from, to) => page.$eval(selector(from, to), path => path.style.strokeWidth);
+    chai.expect(await width('A', 'X')).to.equal('5px');
+    chai.expect(await width('C', 'Y')).to.equal('5px');
+    chai.expect(await width('B', 'X')).to.equal('');
+    chai.expect(await page.$eval(selector('A', 'X'), path => path.getAttribute('stroke-dasharray'))).to.equal('1 4');
+    chai.expect(await page.$eval('#working .lab-annotation', el => el.textContent)).to.equal('Keep this note');
+    await page.click('#undo');
+    chai.expect(await width('A', 'X')).to.equal('');
+    chai.expect(await width('C', 'Y')).to.equal('');
+    await page.click('#redo');
+    chai.expect(await width('A', 'X')).to.equal('5px');
+    chai.expect(await width('C', 'Y')).to.equal('5px');
+    await page.click('#save');
+    await page.keyboard.press('Delete');
+    chai.expect(await selection()).to.deep.equal(['A:X', 'C:Y']);
+    await clickLine('B', 'X', undefined, 'right');
+    chai.expect(await page.$eval('#properties-title', el => el.textContent)).to.equal('Line properties: B → X');
+    chai.expect(await selection()).to.deep.equal(['B:X']);
+    await page.keyboard.press('Escape');
+    await clickLine('A', 'X');
+    await clickLine('C', 'Y', 'Control');
+    await page.keyboard.press('Delete');
+    chai.expect(await selection()).to.be.empty;
+    chai.expect(await page.$(selector('A', 'X'))).to.equal(null);
+    chai.expect(await page.$(selector('C', 'Y'))).to.equal(null);
+    chai.expect(await page.$(selector('B', 'X'))).not.to.equal(null);
+    chai.expect(await page.$$eval('#working .node', cards => cards.length)).to.equal(6);
+    chai.expect(await page.$('#working .lab-annotation')).to.equal(null);
+    await page.click('#save');
+    const snapshot = await page.$eval('#json', field => field.value);
+    chai.expect(snapshot).not.to.include('Keep this note');
+    chai.expect(JSON.parse(snapshot).edges.some(edge => edge.from === 'A' && edge.to === 'X')).to.equal(false);
+    await page.click('#preview-print');
+    chai.expect(await page.$('#print-sheets .lab-sheet')).not.to.equal(null);
+    chai.expect(await page.$('#print-sheets .lab-annotation')).to.equal(null);
+    await page.click('#undo');
+    chai.expect(await selection()).to.deep.equal(['A:X', 'C:Y']);
+    chai.expect(await page.$eval('#working .lab-annotation', el => el.textContent)).to.equal('Keep this note');
+    await page.click('#remove');
+    chai.expect(await page.$(selector('A', 'X'))).to.equal(null);
+    chai.expect(await page.$(selector('C', 'Y'))).to.equal(null);
+    chai.expect(await page.$('#working .lab-annotation')).to.equal(null);
+  });
+
+  it('deletes multiple selected SVG cards, their incident lines and notes in one undoable edit', async function () {
+    await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo/review/relationship-editor.html')).href);
+    await page.select('#relationship', 'B:X');
+    await page.click('#open-properties');
+    await page.type('#line-annotation', 'Incident line note');
+    await page.click('#apply-properties');
+    const snapshot = async () => {
+      await page.click('#save');
+      return page.$eval('#json', field => JSON.parse(field.value));
+    };
+    const selection = () => page.$$eval('#working .lab-card-selected', cards => cards.map(card => card.id).sort());
+    const before = await snapshot();
+    await page.click('#working #B .title');
+    await page.keyboard.down('Control');
+    await page.click('#working #X .title');
+    await page.keyboard.up('Control');
+    await page.keyboard.down('Meta');
+    await page.click('#working #Y .title');
+    chai.expect(await selection()).to.deep.equal(['B', 'X', 'Y']);
+    await page.click('#working #Y .title');
+    await page.keyboard.up('Meta');
+    chai.expect(await selection()).to.deep.equal(['B', 'X']);
+    chai.expect(await page.$('#working .lab-selected')).to.equal(null);
+    await page.focus('#json');
+    await page.keyboard.press('Delete');
+    chai.expect(await selection()).to.deep.equal(['B', 'X']);
+    await page.focus('#working #X');
+    await page.keyboard.press('Delete');
+    const after = await snapshot();
+    chai.expect(after.nodes.map(node => node.id)).to.deep.equal(['A', 'C', 'Y', 'Z']);
+    chai.expect(after.edges).to.deep.equal(before.edges.filter(edge =>
+      !['B', 'X'].includes(edge.from) && !['B', 'X'].includes(edge.to)));
+    chai.expect(await page.$('#working #B, #working #X, #working [data-from="B"], #working [data-to="X"]')).to.equal(null);
+    await page.click('#preview-print');
+    chai.expect(await page.$eval('#print-sheets', el => el.textContent)).not.to.include('Incident line note');
+    await page.click('#undo');
+    chai.expect(await selection()).to.deep.equal(['B', 'X']);
+    chai.expect(await snapshot()).to.deep.equal(before);
+    chai.expect(await page.$eval('#working .graph-lines', el => el.textContent)).to.include('Incident line note');
+    await page.click('#redo');
+    chai.expect(await snapshot()).to.deep.equal(after);
+    await page.click('#working #A .title');
+    await page.keyboard.down('Control');
+    for (const id of ['C', 'Y', 'Z']) await page.click(`#working #${id} .title`);
+    await page.keyboard.up('Control');
+    await page.keyboard.press('Delete');
+    chai.expect(await page.$eval('#status', el => el.textContent)).to.equal('Keep at least one card.');
+    chai.expect(await snapshot()).to.deep.equal(after);
+  });
+
+  it('retains existing routes during a dragged connection and prints three linked vector A4 sheets', async function () {
+    await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo', 'review', 'relationship-editor.html')).href);
+    await page.select('#placement', 'stable');
+    await page.click('#connect');
+    const [from, to] = await page.evaluate(() => {
+      document.querySelector('#working').scrollIntoView();
+      return ['A', 'Y'].map(id => {
+        const { x, y, width, height } = document.querySelector(`#working .node[id="${id}"]`).getBoundingClientRect();
+        return { x: x + width / 2, y: y + height / 2 };
+      });
+    });
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await page.mouse.up();
+    chai.expect(await page.$eval('#impact', el => el.textContent)).to.equal(
+      'Moved cards: 0. Changed existing paths: 0. Added: 1. Removed: 0.'
+    );
+    const intrusions = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('#working .node')].map(card => [
+        card.offsetLeft, card.offsetTop, card.offsetLeft + card.offsetWidth, card.offsetTop + card.offsetHeight
+      ]);
+      const path = document.querySelector('#working path[data-from="A"][data-to="Y"]');
+      for (let distance = 1; distance < path.getTotalLength(); distance += 1) {
+        const { x, y } = path.getPointAtLength(distance);
+        if (cards.some(([left, top, right, bottom]) => x > left && x < right && y > top && y < bottom)) return true;
+      }
+      return false;
+    });
+    chai.expect(intrusions).to.equal(false);
+    await page.click('#preview-print');
+    const sheets = await page.$$eval('.lab-sheet', pages => pages.map(sheet => ({
+      id: sheet.id,
+      refs: [...sheet.querySelectorAll('a[data-ref]')].map(a => [a.dataset.ref, a.hash.slice(1)])
+    })));
+    chai.expect(sheets).to.have.length(3);
+    chai.expect(sheets[0].refs).not.to.be.empty;
+    for (const sheet of sheets) for (const [ref, target] of sheet.refs) {
+      chai.expect(sheets.find(page => page.id === target).refs).to.deep.include([ref, sheet.id]);
+    }
+    await page.evaluate(() => { window.print = () => { window.printReady = document.body.classList.contains('print-routing-lab'); }; });
+    await page.click('#print-map');
+    chai.expect(await page.evaluate(() => window.printReady)).to.equal(true);
+    await page.evaluate(() => document.body.classList.add('print-routing-lab'));
+    const pdf = Buffer.from(await page.pdf({ preferCSSPageSize: true })).toString('latin1');
+    chai.expect([...pdf.matchAll(/\/Type\s*\/Page\b/g)]).to.have.length(3);
+    chai.expect([...pdf.matchAll(/\/Subtype\s*\/Link\b/g)]).to.have.length(sheets.flatMap(sheet => sheet.refs).length);
+    chai.expect(pdf).not.to.match(/\/Subtype\s*\/Image\b/);
+    const sizes = [...pdf.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/g)];
+    chai.expect(sizes).to.have.length(3);
+    for (const [, width, height] of sizes) {
+      chai.expect(Number(width)).to.be.closeTo(595.28, 1);
+      chai.expect(Number(height)).to.be.closeTo(841.89, 1);
+    }
+  });
+
   it('exports actual graph connectors, including a cross-rank route, and omits collapsed routes', async function () {
     await page.addScriptTag({ path: require.resolve('html2canvas/dist/html2canvas.min.js') });
     await page.addScriptTag({ path: require.resolve('jspdf/dist/jspdf.umd.min.js') });
@@ -321,23 +963,25 @@ describe('orgchart browser option compatibility', function () {
       };
       oc.chart.style.setProperty('--oc-line-color', '#136af7');
       oc.showChildren(document.getElementById('b'));
-      const canvas = await oc.export('matrix', 'png');
-      const bounds = oc.chart.getBoundingClientRect(), ctx = canvas.getContext('2d');
-      const ink = Array.from(oc.chart.querySelectorAll('path'), path => {
-        const samples = [];
-        for (let d = 2; d < path.getTotalLength() - 2; d++) {
-          const p = path.getPointAtLength(d).matrixTransform(path.getScreenCTM());
-          const rgba = ctx.getImageData((p.x - bounds.left) * 2, (p.y - bounds.top) * 2, 1, 1).data;
-          samples.push(rgba[0] < 80 && rgba[2] > 195);
-        }
-        return samples;
-      });
-      await oc.export('matrix', 'pdf');
-      return { solid: ink[0].length > 0 && ink[0].every(Boolean),
-        dashed: ink[1].includes(true) && ink[1].includes(false),
-        sameImage: embedded === canvas.toDataURL(), pdfBytes };
+      const readLines = canvas => {
+        const bounds = oc.chart.getBoundingClientRect(), ctx = canvas.getContext('2d');
+        const ink = Array.from(oc.chart.querySelectorAll('path'), path => {
+          const samples = [];
+          for (let d = 2; d < path.getTotalLength() - 2; d++) {
+            const p = path.getPointAtLength(d).matrixTransform(path.getScreenCTM());
+            const rgba = ctx.getImageData((p.x - bounds.left) * 2, (p.y - bounds.top) * 2, 1, 1).data;
+            samples.push(rgba[0] < 80 && rgba[2] > 195);
+          }
+          return samples;
+        });
+        return { solid: ink[0].length > 0 && ink[0].every(Boolean), dashed: ink[1].includes(true) && ink[1].includes(false) };
+      };
+      const png = readLines(await oc.export('matrix', 'png'));
+      const pdfCanvas = await oc.export('matrix', 'pdf');
+      return { png, pdf: readLines(pdfCanvas), sameImage: embedded === pdfCanvas.toDataURL(), pdfBytes };
     });
-    chai.expect(result).to.include({ solid: true, dashed: true, sameImage: true });
+    for (const lines of [result.png, result.pdf]) chai.expect(lines).to.deep.equal({ solid: true, dashed: true });
+    chai.expect(result.sameImage).to.equal(true);
     chai.expect(result.pdfBytes).to.be.greaterThan(500);
   });
 
@@ -355,44 +999,54 @@ describe('orgchart browser option compatibility', function () {
         const bounds = chart.chart.getBoundingClientRect();
         let url;
         HTMLAnchorElement.prototype.click = function () { url = this.href; };
-        await chart.export('large', 'png');
-        // Decode the bytes offered for download, not the canvas returned by the renderer.
-        const image = new Image();
-        image.src = url;
-        await image.decode();
-        const copy = document.createElement('canvas');
-        copy.width = image.naturalWidth;
-        copy.height = image.naturalHeight;
-        const ctx = copy.getContext('2d', { willReadFrequently: true });
-        ctx.drawImage(image, 0, 0);
-        const scale = wide ? copy.width / bounds.width : copy.height / bounds.height;
-        const missing = Array.from(chart.chart.querySelectorAll('.title')).flatMap((title, index) => {
-          const r = title.getBoundingClientRect();
-          const pixel = ctx.getImageData((r.left - bounds.left + 20) * scale, (r.top - bounds.top + 10) * scale, 1, 1).data;
-          return pixel[0] === 19 && pixel[1] === 177 && pixel[2] === 73 ? [] : [index];
-        });
+        async function inspectImage(source, canvas) {
+          const image = new Image();
+          image.src = source;
+          await image.decode();
+          const copy = document.createElement('canvas');
+          copy.width = image.naturalWidth;
+          copy.height = image.naturalHeight;
+          const ctx = copy.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(image, 0, 0);
+          const scale = wide ? copy.width / bounds.width : copy.height / bounds.height;
+          const missing = Array.from(chart.chart.querySelectorAll('.title')).flatMap((title, index) => {
+            const r = title.getBoundingClientRect();
+            const pixel = ctx.getImageData((r.left - bounds.left + 20) * scale, (r.top - bounds.top + 10) * scale, 1, 1).data;
+            return pixel[0] === 19 && pixel[1] === 177 && pixel[2] === 73 ? [] : [index];
+          });
+          return { sameImage: source === canvas.toDataURL(), missing, size: [copy.width, copy.height] };
+        }
+        const pngCanvas = await chart.export('large', 'png');
+        const png = await inspectImage(url, pngCanvas);
         // jsPDF used to truncate oversized pages even when the PNG itself was valid.
-        let pdf;
+        let pdf, embedded;
         window.jsPDF = function (options) {
           const doc = new window.jspdf.jsPDF(options);
           const add = doc.addImage.bind(doc);
           doc.addImage = function (png, format, x, y, w, h) {
-            pdf = { fits: w <= doc.internal.pageSize.getWidth() + 0.01 && h <= doc.internal.pageSize.getHeight() + 0.01,
-              sameImage: png === url };
+            embedded = png;
+            pdf = { fillsPage: x === 0 && y === 0 && Math.abs(w - doc.internal.pageSize.getWidth()) < 0.01
+              && Math.abs(h - doc.internal.pageSize.getHeight()) < 0.01, aspect: w / h };
             return add(png, format, x, y, w, h);
           };
           doc.save = function () { pdf.bytes = doc.output('arraybuffer').byteLength; };
           return doc;
         };
-        await chart.export('large', 'pdf');
-        return { nodes: chart.chart.querySelectorAll('.node').length, width: bounds.width, height: bounds.height, missing, pdf };
+        const pdfCanvas = await chart.export('large', 'pdf');
+        pdf.image = await inspectImage(embedded, pdfCanvas);
+        return { nodes: chart.chart.querySelectorAll('.node').length, width: bounds.width, height: bounds.height, png, pdf };
       }, shape.startsWith('five'));
       const wide = shape.startsWith('five');
       chai.expect(result.nodes).to.equal(wide ? 5 : 721);
       chai.expect(wide ? result.width : result.height).to.be.greaterThan(wide ? 72000 : 20000);
       if (!wide) chai.expect(result.width).to.be.lessThan(300);
-      chai.expect(result.missing).to.deep.equal([]);
-      chai.expect(result.pdf).to.include({ fits: true, sameImage: true });
+      for (const image of [result.png, result.pdf.image]) {
+        chai.expect(image.sameImage).to.equal(true);
+        chai.expect(image.missing).to.deep.equal([]);
+      }
+      chai.expect(result.pdf.image.size).to.deep.equal(result.png.size);
+      chai.expect(result.pdf.fillsPage).to.equal(true);
+      chai.expect(result.pdf.aspect).to.be.closeTo(result.png.size[0] / result.png.size[1], 0.000001);
       chai.expect(result.pdf.bytes).to.be.greaterThan(500);
     });
   }

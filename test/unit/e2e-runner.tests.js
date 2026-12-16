@@ -11,8 +11,14 @@ describe('E2E build gate', function () {
       series: (...steps) => steps
     };
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../../gulpfile.js'), 'utf8'), {
-      require: (name) => name === 'gulp' ? gulp
-        : name === 'cypress' ? { run: async () => result } : require(name),
+      // Exercise the real gate callback without cold-starting unrelated build plugins.
+      require(name) {
+        if (name === 'gulp') return gulp;
+        if (name === 'cypress') return { run: async () => result };
+        if (name === 'browser-sync') return { create: () => ({}) };
+        if (['gulp-uglify', 'gulp-rename', 'eslint', 'sass', 'gulp-clean-css', 'gulp-jest'].includes(name)) return {};
+        return require(name);
+      },
       process, console
     });
     return tasks['e2e-tests'][1];

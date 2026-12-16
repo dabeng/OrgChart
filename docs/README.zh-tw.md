@@ -37,12 +37,54 @@
 
 ## 能做什麼
 
-- **用現有資料建立圖表。** 支援巢狀 JSON、帶 `parent_id` 的平面記錄、HTML 清單和家譜分組資料。可使用本機 JSON 或從遠端 URL 載入 JSON，也可由應用程式按需載入更多分支。
-- **呈現多條匯報線。** 自 9.0.0 起，支援使用 `{ nodes, edges }` 在由上而下的圖中呈現矩陣匯報與跨層級匯報，每人只顯示一張卡片。
-- **配置與瀏覽大型圖表。** 樹狀圖可選擇四種配置方向，並可用垂直、緊湊或混合配置節省空間。支援以滑鼠、觸控或鍵盤展開與收合分支，也可平移和縮放以查看局部。
-- **直接編輯樹狀圖。** 可新增或移除節點、更新卡片內容，並透過拖曳更換父節點或調整同層節點的順序。多父節點圖不支援拖曳編輯。
-- **自訂卡片並整合到應用程式。** 可用 `nodeTemplate` 或 `createNode` 加入照片、徽章等內容。OrgChart 不依賴 jQuery，套件內含 TypeScript 型別宣告。
-- **儲存資料或分享快照。** 可將樹狀圖匯出為階層結構或平面記錄，或用 `getGraph()` 儲存完整的圖資料，包含已收合的匯報關係。使用 `html2canvas` 將目前可見的圖表匯出為 PNG 或 PDF（PDF 另需 `jsPDF`）。
+OrgChart 是用來建立、瀏覽和維護組織架構、家譜與其他階層關係的瀏覽器元件。它涵蓋從載入記錄、編輯樹狀圖、追蹤關係到分享成果的完整流程。
+
+### 表達結構
+
+- **繪製經典階層樹。** 用[巢狀樹狀資料](../demo/local-datasource.html)、[帶有上級 ID 的扁平記錄](../demo/flat-datasource.html)或[既有 HTML 清單](../demo/ul-datasource.html)，呈現部門、職位與其他父子階層。
+- **繪製多代家譜。** [讓配偶並列成組](../demo/family-tree.html)，把後代分支連接到家庭群組下。範例展示如何[把扁平家族記錄組成家譜](../demo/family-tree-with-flat-datasource.html)，以及如何[自訂親屬稱謂、收養和前配偶標記](../demo/familytree-custom-properties.html)。
+- **繪製矩陣式回報圖，不必複製人員。** v9.0.0 新增的分層關係圖可呈現[不同層級的多位主管](../demo/layered-layout.html)以及[區域與職能雙線回報](../demo/global-reporting.html)。用實線、虛線及圖例區分[服務主責與備援](../demo/service-coverage.html)等職責。共用部屬只要仍可透過另一條已展開的路徑到達，就會留在圖上。支援多個根節點，不支援循環回報。
+
+### 接上資料與安排版面
+
+- **接上本機或遠端資料。** 用既有記錄建圖，或[從伺服器載入 JSON](../demo/ajax-datasource.html)。應用程式可[重新載入資料和版面選項](../demo/reload-data.html)，也可[按需載入並接上分支](../demo/ondemand-loading-data.html)，不必一次取回整份目錄。
+- **控制方向、密度與對齊。** 樹狀圖支援四向配置，可[從指定層級起改用直排](../demo/vertical-level.html)、[在同一張圖混用橫排與直排分支](../demo/data-prop-hybrid.html)，也支援[緊湊分組](../demo/data-prop-compact.html)、[層級偏移](../demo/level-offset.html)和[寬度不同的卡片](../demo/nodes-of-different-widths.html)。多主管關係圖採由上而下的配置。
+- **配合容器空間與結構規模。** 可在[狹窄容器範例](../demo/responsive-design.html)預覽嵌入效果；大型階層圖可用緊湊配置、限制初始展開深度或按需載入分支。[一萬節點範例](../demo/10000-nodes.html)用於實測裝置的初始化時間，不是效能保證。
+
+### 瀏覽與追蹤關係
+
+- **只展開目前需要的分支。** 支援[預設收合](../demo/default-collapsed.html)及[展開至指定深度](../demo/expand-to-given-depth.html)。樹狀圖可帶有轉場效果地展開或收合上級、下級或[單側同層](../demo/toggle-sibs-resp.html)，支援滑鼠、觸控，也可[用鍵盤操作分支控制項](../demo/keyboard-navigation.html)。
+- **在圖中找到成員，再追蹤相關脈絡。** 用滑鼠或觸控手勢[平移和縮放](../demo/pan-zoom.html)，或用[縮圖](../demo/minimap.html)導覽。應用程式可[將選取的卡片置中](../demo/center-on-selected-node.html)、[篩選記錄](../demo/filter-node.html)、[醒目標示關聯節點](../demo/get-related-nodes.html)或[追蹤回報路徑](../demo/report-path.html)。關係圖也可查詢所有直屬主管，並依類型篩選連線。
+
+### 編輯、自訂與整合
+
+- **直接在樹狀圖上維護結構。** 可[新增上級、後代或同層節點，刪除分支](../demo/edit-chart.html)，也可[就地更新卡片](../demo/update-node.html)，不必重新展開已收合的分支。支援[拖曳子樹更換上級](../demo/drag-drop.html)、[調整同層順序](../demo/sort-siblings.html)及[在指定卡片前後插入同層節點](../demo/insert-siblings.html)，也可[限制拖曳目標](../demo/options-compact-drag.html)。拖曳更換上級與同層排序不適用於多主管關係圖。
+- **依業務資料設計卡片。** 可選擇節點識別碼、標題及內容欄位，用[自訂範本](../demo/custom-template.html)顯示相片、徽章和操作，用[配色區分部門](../demo/color-coded.html)，並[替換控制項圖示](../demo/custom-icons.html)。也可透過[卡片建立時的回呼](../demo/option-createNode.html)加入自己的互動。
+- **把圖嵌入自己的應用程式。** 使用瀏覽器原生繪製，不依賴 jQuery；支援 npm 安裝或直接載入獨立建置產物，內含 TypeScript 型別。同一頁可掛載多張圖，按需更新資料和選項、移除實例；透過初始化、展開收合、更新及拖放事件接入流程，例如[選取地點時連動地圖](../demo/integrate-map.html)。
+
+### 分析與審查
+
+- **沿路徑回答業務問題。** [物料清單範例](../demo/bicycle-parts.html)沿組裝階層彙總相同零件的用量；[持股範例](../demo/joint-ventures.html)沿多條投資路徑計算間接權益。OrgChart 提供關係結構，計算規則由應用程式定義。
+- **區分結構調整與職責交接。** v9.0.0 之後尚未發布的[快照比對 API](../demo/review/compare-api.html)可找出節點新增、移除、更名，關係新增、結束，以及關係保留但職責改變的情況。[本機快照審查範例](../demo/review/snapshots.html#sample)可比較單一團隊或整個組織的兩個時間點，不上傳輸入檔案。
+
+### 分享、儲存與列印
+
+- **匯出目前顯示的圖面。** 可透過匯出按鈕或應用程式操作下載[包含卡片相片的 PNG](../demo/export-chart-with-pictures.html)或 [PDF](../demo/export-chart-pdf.html)。圖面匯出不會繪出已收合的分支。
+- **儲存完整結構，不只儲存圖片。** 可取回[巢狀階層](../demo/get-hierarchy.html)（包括分組家譜）、[扁平記錄](../demo/get-flat-datasource.html)或含關係類型的完整多主管圖資料，供應用程式儲存、重新載入或後續處理。收合不會遺失這些資料。
+- **準備紙本關係審查資料。** 尚未發布的 [A4 關係手冊範例](../demo/review/relationship-booklet.html)將關係表分頁，以雙向跨頁索引協助讀者在紙上核對。這是獨立的審查流程，不是任意圖面的自動分頁匯出。
+
+**SVG 實驗流程：** [關係編輯與布線實驗台](../demo/review/relationship-editor.html)用六節點範例圖串接手動連線、單線樣式和註記、批次編輯、布線比較及帶有雙向續接編號的 A4 向量圖。在連線上按右鍵，或選取後開啟 **Line properties**，即可編輯單線外觀，並分別設定起點和終點符號。不改變預設圖表或匯出 API。
+
+在[即時布線範例](../demo/live-svg-routing.html)中，把 **Park** 拖到虛線圓圈上但先別放開：**A → B** 會繞開，**C → D** 不變。節點移動是 SVG 圖模式的選項；互動式連線編輯、註記與自訂選單由實驗台展示。CSS 連線範例維持原有行為。在實驗台，於單條連線的目標位置按右鍵，填寫 **New annotation at …% along the line**，再按 **Save**；換個位置重複即可新增註記。要移動節點，請選擇 **Placement → Drag cards and reroute live** 並關閉 **Connect on chart**。可用 **Load JSON** 重新載入已儲存的配置，或用 **Preview A4 map** 檢視手動配置的單頁 A4 向量圖。
+
+按一下選取一條線，按住 Ctrl 或 ⌘ 點選可複選，所選連線會醒目標示。按 **Delete** 或點選刪除按鈕只刪除選取的線，不刪除節點。在已選取的線上按右鍵可編輯整個選取範圍；在未選取的線上按右鍵則只編輯該線。批次編輯只套用勾選的屬性，保留各線的註記與職責；整批操作可一次復原。
+
+刪除連線時，其註記也會從目前圖表、JSON 匯出和列印預覽中移除。復原時，連線與註記會一起恢復。
+
+在 SVG 實驗台中，先點選一張卡片，再按住 Ctrl 或 ⌘ 點選其他卡片，最後按 **Delete**。只刪除選取的卡片、它們的入線和出線，以及這些線上的註記；可一次復原。卡片和連線分開選取，圖中至少須保留一張卡片。
+
+實驗台的 `window.relationshipEditor.setLineMenu(render)` 將選單 `div`、連線資訊以及關閉／開啟預設屬性面板的函式交給應用程式。應用程式可以加入任意 DOM 並綁定自己的事件，不受選單項目結構限制。留空不彈出，傳入 `null` 可恢復預設。參見[介面與範例](./README.md#custom-line-menu)。
+預設彈出視窗中，只有 **Save** 會提交變更；點選 **Cancel**、按 Esc 或點選視窗外都會放棄變更。
 
 ## 安裝
 圖表渲染、編輯和節點拖曳均為內建功能，無需額外的樹處理函式庫。只有匯出圖片或 PDF 時才需要載入 `html2canvas`，匯出 PDF 還需載入 `jsPDF`。
@@ -83,13 +125,17 @@ $ npm install orgchart
 - [跨層級多主管匯報（資料：節點與匯報關係；連線：SVG）](../demo/multi-parent.html)
 - [矩陣匯報：每位主管負責什麼（資料：職能與專案匯報關係；連線：SVG）](../demo/matrix-reporting.html)
 - [全圖分層配置：沿線閱讀、平移與縮放（資料：節點與匯報關係；連線：SVG）](../demo/layered-layout.html)
+- [關係編輯與布線實驗台](../demo/review/relationship-editor.html)（尚未發布的範例）：選擇 **Keep sample layout when possible** 後連接 **A → Y**，再與 **Recalculate layout** 比較。可拖曳或依序選取兩張卡片建立連線，再選線編輯；也能預覽批次修改職責、刪除節點的影響，並一次復原整批操作。範例為新線預留等間距通道，無法維持原版面時會明確提示並重新配置。畫面支援直角正交、圓角正交及 Bézier 彎線；A4 向量圖以正交幾何分頁，使用雙向續接編號追蹤跨頁路徑。實驗台僅支援範例節點 ID，不新增核心編輯或列印 API。
 
 **從業務資料到關係圖。** 以下範例各自將原始資料轉為 `{ nodes, edges }`，並非新增三種內建輸入格式。每次繪製的關係圖仍不得有循環。
 
 | 範例 | 可以探索的問題 |
 | --- | --- |
 | [追蹤直接與間接持股（資料：持股明細表；連線：SVG）](../demo/joint-ventures.html) | 投資方透過幾條路徑持有同一家合資公司？沿每條路徑連乘持股比例，再加總為經濟權益。 |
-| [回顧主管交接過程（資料：含起訖日期的任職記錄；連線：SVG）](../demo/reorg-timeline.html) | 比較交接前一天、共同管理的第一天、原主管卸任的第一天，查看同一團隊向誰匯報。 |
+| [主管交接評審](../demo/reorg-timeline.html) | 選擇兩個日期，在位置不變的圖上查看誰接任直屬主管、誰仍負責專案交付；可將此範例的完整關係清單與圖列印為 A4，不受瀏覽時收合分支的影響。 |
+| [使用自己的快照進行本機評審](../demo/review/snapshots.html) | 在瀏覽器開啟兩份去識別化的 `{ nodes, edges }` 檔，不會上傳。選擇 **Entire organization** 列印完整名冊與關係表，或選擇一個團隊，只列印其直屬主管關係圖與兩期職責對照表。以穩定 ID 識別改名，僅出現在一期的團隊也可選取。附範例檔案。 |
+| [結構化快照比較 API 演練](../demo/review/compare-api.html) | 編輯兩份 JSON，查看團隊改名、直屬主管更替、同一主管職責轉換及職責延續如何回傳。適合 HRIS 匯入對帳或審批頁面整合；比較不等於提交。 |
+| [可跨頁追溯的 A4 關係手冊](../demo/review/relationship-booklet.html) | 開啟即可查看需要續頁的服務責任冊。沿頁碼與同一 R 編號在兩個端點間往返，確認後再列印。適合職責交接及離線評審，不是切割畫布截圖。 |
 | [查找服務的主責與備援團隊（資料：服務 × 團隊矩陣；連線：SVG）](../demo/service-coverage.html) | 將非空儲存格轉為主責或備援關係，不必修改原表即可切換「找團隊／找服務」，或隱藏備援關係。 |
 
 - [我想平移/縮放組織結構圖，像在地圖應用上那樣](https://dabeng.github.io/OrgChart/pan-zoom.html)
@@ -313,6 +359,8 @@ const oc = new OrgChart('#chart-container', { data: {
 
 多父圖採用由上而下的配置，不支援樹狀模式的緊湊／垂直配置、拖曳更換主管或同層排序。要修改關係，編輯 `oc.getGraph()` 的回傳值，再呼叫 `oc.init({ data: graph })`。PNG/PDF 匯出目前可見的圖，JSON 保留所有節點和關係。[範例：一名助理向三位不同層級的主管匯報，助理的部屬也有兩位主管（資料：節點與匯報關係；連線：SVG）](../demo/multi-parent.html)。
 
+**手動移動節點（`graphDraggable`，預設 `false`）。** 圖模式開啟後可拖曳單張卡片，不會更換主管；`pan: true` 仍單獨控制拖曳空白處平移整張圖。與卡片相連的線，以及被卡片擋住的無關連線，都會在拖曳時重新正交布線。節點會停在最後一個不重疊且可布線的位置。完成拖曳後，節點的 `graphPosition` 儲存圖內像素座標 `{ x, y }`，可透過 `getGraph()` 儲存和重新載入。若配置變更導致已儲存的位置無法套用，則顯示自動配置。可在[分層布線範例](../demo/layered-layout.html)體驗，也可在[關係編輯與布線實驗台](../demo/review/relationship-editor.html)選擇 **Drag cards and reroute live**，使用復原、重做和單頁 A4 向量預覽。
+
 跨層連線從卡片之間預留的空隙穿過；交叉處的斷口表示兩條線不相連。點選卡片或用 Tab 聚焦，可突顯其直屬主管和部屬；按 Esc 恢復全圖。收合分支不會移動其他卡片。
 
 #### 矩陣匯報：為關係標示職責
@@ -330,6 +378,14 @@ oc.getEdges({ to: 'lin' }); // 回傳兩位主管的匯報關係及其職責類�
 ```
 
 `kind` 可省略，由應用程式自行命名。未設定的類型使用原名與實線；不含 `kind` 的圖維持原貌，不顯示圖例。PNG/PDF 包含圖例與線型，`getGraph()` 保留 `kind`。虛線不代表次要主管，不改變分層或收合。即使職責類型不同，也不能重複傳入同一對 `from`、`to`。
+
+#### 快照評審
+
+`OrgChart.compareGraphs(before, after, { nodeId: 'id', nodeTitle: 'name' })` 是靜態方法，不需要建立元件或使用瀏覽器 DOM。分別驗證兩份 `{ nodes, edges }` 的 ID、端點、重複關係與循環。兩期之間允許關係反向。數字 ID 與相應字串視為同一節點；缺少名稱時使用 ID。其他欄位、順序與畫面座標不參與比較。
+
+`nodes` 回傳 `{ id, before?, after?, status }`，狀態為 `added / removed / renamed / unchanged`。`edges.started / ended / continuing` 是關係記錄；端點相同但 `kind` 改變時，由 `edges.changed` 回傳 `{ before, after }`。
+
+[直接體驗 Studio 團隊評審](../demo/review/snapshots.html#sample)，不需準備檔案；也可在[本機評審頁](../demo/review/snapshots.html)載入自己的快照。可列印單一團隊或完整清單，或選擇 **Preview A4 booklet for all nodes** 產生全節點手冊，長表自動續頁。每條關係兩端標示相同 R 編號與對端所在頁。請以 A4 直向、100% 列印。這是關係索引，而非切割畫布截圖。[服務交接範例](../demo/service-coverage.html)可將選定的主責與備援互換方案直接開啟為手冊；若瀏覽器封鎖新分頁，仍可下載兩份快照。
 
 #### 帶 parent_id 的平面陣列
 

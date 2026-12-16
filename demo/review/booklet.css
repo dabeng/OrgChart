@@ -1,0 +1,24 @@
+#sheets { overflow-x: auto; }
+.book-sheet {
+  width: 178mm;
+  height: 258mm;
+  padding: 3mm;
+  box-sizing: border-box;
+  margin: .5rem 0;
+  border: 1px solid #8794a0;
+  background: white;
+  color: #17212b;
+  font: 10pt/1.35 Arial, sans-serif;
+  overflow-wrap: anywhere;
+}
+.book-sheet h3 { margin: .35em 0; }
+.book-sheet table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.book-sheet th, .book-sheet td { padding: .35em; border-bottom: 1px solid #ccd3d9; text-align: left; vertical-align: top; }
+.book-sheet th:last-child { width: 14%; }
+.book-sheet td:last-child a { display: block; white-space: nowrap; }
+@page { size: A4 portrait; margin: 14mm; }
+@media print {
+  #sheets { overflow: visible; }
+  .book-sheet { margin: 0; border-color: transparent; break-inside: avoid; }
+  .book-sheet + .book-sheet { break-before: page; }
+}

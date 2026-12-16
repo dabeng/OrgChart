@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart: Relationship editor and routing lab</title>
+  <link rel="stylesheet" href="../css/orgchart.css">
+  <link rel="stylesheet" href="../css/style.css">
+  <style>
+    .lab { box-sizing: border-box; max-width: 90rem; overflow-wrap: anywhere; }
+    .lab-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 1rem; }
+    .lab-row[hidden] { display: none; }
+    .lab-row label { display: inline-flex; gap: .4rem; align-items: center; }
+    .lab-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr)); gap: 1rem; }
+    .lab-panels section { min-width: 0; }
+    .lab-chart { min-height: 16rem; overflow: auto; border: 1px solid #718096; }
+    .lab-chart .orgchart { margin: 0; }
+    .lab-chart .graph-stage.lab-fixed { width: var(--lab-width) !important; height: var(--lab-height) !important; }
+    .lab-chart .graph-stage.lab-fixed > .node { left: var(--lab-left) !important; top: var(--lab-top) !important; }
+    .lab-chart .graph-stage.lab-fixed > svg { width: var(--lab-width); height: var(--lab-height); }
+    #working .graph-hit { pointer-events: stroke; cursor: pointer; }
+    #working[data-connecting] .graph-hit { pointer-events: none; }
+    #working[data-connecting] .node { cursor: crosshair; }
+    #working[data-connecting] .node { touch-action: none; user-select: none; }
+    #working .orgchart .node.lab-endpoint { outline: 2px solid #1460a2; outline-offset: 2px; opacity: 1; }
+    #working .orgchart .node.lab-card-selected { outline: 3px solid #1460a2; outline-offset: 3px; opacity: 1; }
+    #working .graph-lines .lab-selected { filter: drop-shadow(0 0 2px #1460a2) drop-shadow(0 0 2px #1460a2); opacity: 1; }
+    .lab-annotation { pointer-events: none; }
+    #line-properties, #properties-form { max-width: min(28rem, calc(100vw - 3rem)); }
+    #properties-form label { display: grid; gap: .25rem; margin-block: .6rem; }
+    .property-actions { position: sticky; bottom: -.35rem; justify-content: flex-end; background: Canvas;
+      padding: .5rem 0; border-top: 1px solid #718096; }
+    #line-menu { position: fixed; inset: auto; margin: 0; padding: .35rem; max-width: calc(100vw - 1rem);
+      max-height: calc(100vh - 1rem); overflow: auto; border: 1px solid #718096; border-radius: .35rem; }
+    #working .graph-toggle, #previous .graph-toggle { display: none; }
+    #previous .node { pointer-events: none; }
+    #json { box-sizing: border-box; display: block; width: 100%; min-height: 8rem; font: .9rem monospace; }
+    #status { min-height: 1.5em; }
+    #status[data-error] { color: #a42828; font-weight: bold; }
+    #print-sheets:empty { display: none; }
+    .lab-sheet { border: 1px solid #718096; margin: 1rem 0; padding: 1rem; }
+    .lab-sheet svg { width: 100%; max-height: 145mm; }
+    @page { size: A4 portrait; margin: 12mm; }
+    @media print {
+      body.print-routing-lab .lab > :not(#print-sheets) { display: none !important; }
+      body.print-routing-lab .lab { max-width: none; margin: 0; padding: 0; }
+      body.print-routing-lab .lab-sheet { border: 0; margin: 0; padding: 0; break-after: page; break-inside: avoid; }
+      body.print-routing-lab .lab-sheet:last-child { break-after: auto; }
+    }
+  </style>
+</head>
+<body>
+  <main class="demo-notes lab">
+    <h1>Relationship editor and routing lab</h1>
+    <p><strong>Try it:</strong> choose <b>Connect on chart</b>, then pick A and Y (click, tap, or focus each card and press Enter). Right-click a line to edit its properties. Choose <b>Save</b> to apply your changes, or <b>Cancel</b>, Escape, or click outside to discard them. Change its duty separately in the relationship form.</p>
+    <ol>
+      <li><strong>Move a card:</strong> in <a href="#placement">Placement</a>, choose <b>Drag cards and reroute live</b>. With <b>Connect on chart</b> off, move Z slightly to the right in <b>Working chart</b>. Watch the incoming lines follow, then try <b>Undo</b> and <b>Redo</b>. For a marked obstacle to drag across an unrelated line, open the <a href="../live-svg-routing.html">live routing demo</a>.</li>
+      <li><strong>Add a note:</strong> right-click the desired point on one line, type in <b>New annotation at …% along the line</b>, then click <b>Save</b>. Repeat at another point for a second note. If several lines are hit, choose one first; the batch editor for multiple selected lines does not edit notes.</li>
+      <li><strong>Keep the result:</strong> copy the JSON and reload it with <b>Load JSON</b>, or open <b>Preview A4 map</b> to check the layout and notes before printing.</li>
+    </ol>
+    <p><strong>What to watch:</strong> before and after each edit, compare card positions and SVG path data. A duty change should not move cards or paths; adding a relationship can relayout the graph. Use the result to evaluate a proposed reporting change before saving it.</p>
+    <p><strong>Scope:</strong> this experimental editor uses the six sample cards. Drag from one card to another in connection mode, or pick them individually. Stable routing reserves evenly spaced lanes outside the cards where possible; it reports when the original layout must be recalculated. Nothing is sent to a server.</p>
+    <h2>Create a relationship</h2>
+    <form id="create" class="lab-row">
+      <label>From <select id="from"></select></label>
+      <label>To <select id="to"></select></label>
+      <button>Add relationship</button>
+      <button type="button" id="connect" aria-pressed="false">Connect on chart</button>
+    </form>
+    <h2>Inspect and edit a relationship</h2>
+    <p>Click a line to select it, or Ctrl-click or ⌘-click to add or remove lines from the highlighted selection. Press <kbd>Delete</kbd> or use the delete button to remove the selection. Right-click a selected line to edit the entire selection, or right-click an unselected line to edit it alone.</p>
+    <p id="line-selection" aria-live="polite"></p>
+    <p>Click a card, then Ctrl-click or ⌘-click others to select them together. Press <kbd>Delete</kbd> to remove the selected cards, their incoming and outgoing lines, and the lines' annotations in one undoable edit. Cards and lines are selected separately; keep at least one card.</p>
+    <p id="card-selection" aria-live="polite"></p>
+    <form id="edit" class="lab-row">
+      <label>Relationship <select id="relationship"></select></label>
+      <label>Duty <select id="duty"><option value="Owner">Owner</option><option value="Backup">Backup</option></select></label>
+      <button id="apply">Apply duty</button>
+      <button type="button" id="open-properties" disabled>Line properties</button>
+      <button type="button" id="open-line-menu" popovertarget="line-menu" disabled>Line actions</button>
+      <button type="button" id="remove">Delete relationship</button>
+      <button type="button" id="undo">Undo</button>
+      <button type="button" id="redo">Redo</button>
+    </form>
+    <p id="status" role="status"></p>
+    <details id="batch">
+      <summary>Batch edit cards or relationships</summary>
+      <form id="batch-form">
+        <fieldset><legend>Cards</legend><div id="batch-nodes" class="lab-row"></div></fieldset>
+        <fieldset><legend>Relationships</legend><div id="batch-edges" class="lab-row"></div></fieldset>
+        <div class="lab-row">
+          <label>Operation <select id="batch-action">
+            <option value="Backup">Set selected relationships to Backup</option>
+            <option value="Owner">Set selected relationships to Owner</option>
+            <option value="delete-edges">Delete selected relationships</option>
+            <option value="delete-nodes">Delete selected cards and their incident relationships</option>
+          </select></label>
+          <button id="batch-apply" disabled>Apply batch</button>
+        </div>
+        <p id="batch-preview" aria-live="polite"></p>
+      </form>
+    </details>
+    <div id="candidates" class="lab-row" role="group" aria-label="Overlapping relationships" hidden></div>
+    <div id="line-menu" popover="auto" role="group" aria-label="Line actions" tabindex="-1"></div>
+    <dialog id="line-properties" aria-labelledby="properties-title">
+      <form id="properties-form">
+        <h2 id="properties-title">Line properties</h2>
+        <p id="properties-help">These settings affect only this line, not its duty. Defaults follow the chart and duty.</p>
+        <fieldset id="property-changes" hidden>
+          <legend>Apply only these properties</legend>
+          <label><span><input type="checkbox" value="shape"> Shape</span></label>
+          <label><span><input type="checkbox" value="pattern"> Stroke pattern</span></label>
+          <label><span><input type="checkbox" value="startMarker"> Start endpoint</span></label>
+          <label><span><input type="checkbox" value="endMarker"> End endpoint</span></label>
+          <label><span><input type="checkbox" value="color"> Color</span></label>
+          <label><span><input type="checkbox" value="width"> Width</span></label>
+        </fieldset>
+        <label>Shape <select id="line-shape">
+          <option value="">Chart default</option><option value="orthogonal">Orthogonal</option>
+          <option value="rounded">Rounded orthogonal</option><option value="curve">Bézier bends</option>
+        </select></label>
+        <label>Stroke pattern <select id="line-pattern">
+          <option value="">Duty default</option><option value="solid">Solid</option>
+          <option value="dashed">Dashed</option><option value="dotted">Dotted</option>
+        </select></label>
+        <label>Start endpoint <select id="line-start-marker">
+          <option value="">None</option><option value="arrow">Open arrow</option><option value="triangle">Filled triangle</option><option value="circle">Circle</option><option value="diamond">Diamond</option>
+        </select></label>
+        <label>End endpoint <select id="line-end-marker">
+          <option value="">None</option><option value="arrow">Open arrow</option><option value="triangle">Filled triangle</option><option value="circle">Circle</option><option value="diamond">Diamond</option>
+        </select></label>
+        <label>Color <input id="line-color" type="color" value="#ac4444"></label>
+        <label><span><input id="line-default-color" type="checkbox" checked> Use chart color</span></label>
+        <label>Width (px) <input id="line-width" type="number" min="1" max="8" step="0.5" placeholder="Chart default"></label>
+        <fieldset id="annotation-properties">
+          <legend>Annotations</legend>
+          <p>Right-click another point on the same line to add another annotation there. Opening properties from the relationship list uses the midpoint.</p>
+          <div id="line-annotations"></div>
+          <label><span id="annotation-position">New annotation at 50% along the line</span>
+            <input id="line-annotation" type="text" maxlength="60" placeholder="For example, Interim coverage">
+          </label>
+        </fieldset>
+        <div class="lab-row property-actions"><button type="button" id="properties-cancel">Cancel</button><button id="apply-properties">Save</button></div>
+      </form>
+    </dialog>
+    <div class="lab-panels">
+      <section aria-labelledby="previous-title">
+        <h2 id="previous-title">Before the last edit</h2>
+        <div id="previous" class="lab-chart" inert></div>
+      </section>
+      <section aria-labelledby="working-title">
+        <h2 id="working-title">Working chart</h2>
+        <div id="working" class="lab-chart"></div>
+      </section>
+    </div>
+    <h2>Routing impact</h2>
+    <div class="lab-row">
+      <label>Placement <select id="placement"><option value="manual">Drag cards and reroute live</option><option value="stable">Keep sample layout when possible</option><option value="auto" selected>Recalculate layout</option></select></label>
+      <label>Line shape <select id="shape"><option value="orthogonal">Orthogonal</option><option value="rounded">Rounded orthogonal</option><option value="curve">Bézier bends</option></select></label>
+    </div>
+    <p id="routing-status" aria-live="polite"></p>
+    <p id="impact" aria-live="polite"></p>
+    <p>Card movement is measured in chart-local pixels. Path changes count retained edges whose SVG geometry changed, including crossing gaps. Added and removed edges are counted separately.</p>
+    <p>Every card is an endpoint. A gap at a line crossing is not a connection. Rounded and Bézier modes smooth bends within the routed corridors; neither creates a freehand path or changes the relationship.</p>
+    <h2>Save or reload a snapshot</h2>
+    <p>Copy the JSON or download it. Paste a saved snapshot back here and select <b>Load JSON</b>. Invalid snapshots leave the working graph unchanged.</p>
+    <div class="lab-row">
+      <button id="save">Copy current graph to JSON field</button>
+      <button id="download">Download JSON</button>
+      <button id="load">Load JSON</button>
+    </div>
+    <label for="json">Graph JSON</label>
+    <textarea id="json" spellcheck="false"></textarea>
+    <h2>Print an A4 relationship map</h2>
+    <p>Automatic and stable layouts use one card row per A4 sheet with matching continuation IDs. Manual placement uses one A4 sheet for the whole graph. Both use vector cards and orthogonal routes and retain custom colors, widths, patterns, endpoint symbols, and annotations.</p>
+    <div class="lab-row"><button id="preview-print">Preview A4 map</button><button id="print-map" disabled>Print A4 map</button></div>
+    <section id="print-sheets" aria-label="A4 map preview"></section>
+    <p><a href="../index.html">All demos</a></p>
+  </main>
+  <script src="../js/orgchart.js"></script>
+  <script src="relationship-routing.js"></script>
+  <script src="relationship-print.js"></script>
+  <script src="relationship-editor.js"></script>
+</body>
+</html>

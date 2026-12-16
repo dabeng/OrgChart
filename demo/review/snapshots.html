@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; object-src 'none'">
+  <title>OrgChart: Local snapshot review</title>
+  <link rel="icon" href="../img/logo.png">
+  <link rel="stylesheet" href="../css/orgchart.css">
+  <link rel="stylesheet" href="../css/style.css">
+  <link rel="stylesheet" href="booklet.css">
+  <style>
+    main { max-width: 62rem; margin: auto; }
+    form, label { display: grid; gap: .4rem; }
+    form { margin-top: 1rem; justify-items: start; gap: .75rem; }
+    input { max-width: 100%; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    th, td { padding: .35em; border-bottom: 1px solid #ccd3d9; text-align: left; vertical-align: top; }
+    #report, #message { overflow-wrap: anywhere; }
+    .chart-scroll { overflow: auto; max-height: 28rem; }
+    #scope { width: fit-content; max-width: 100%; }
+    #team-map { margin: 1rem 0; }
+    #team-root, #team-map li { border: 1px solid #808b97; padding: .35rem .65rem; width: fit-content; max-width: 100%; box-sizing: border-box; }
+    #team-root { font-weight: bold; }
+    #team-map ul { margin: 0 0 0 1rem; padding: .15rem 0 0 1.4rem; border-left: 2px solid #536474; list-style: none; }
+    #team-map li { position: relative; margin: .45rem 0; break-inside: avoid; }
+    #team-map li::before { content: ""; position: absolute; right: 100%; top: 50%; width: 1.4rem; border-top: 2px solid #536474; }
+    #team-map li[data-status="Ended"]::before { border-top-style: dashed; }
+    #team-map li[data-status="Started"]::before { border-top-width: 4px; }
+    #team-map li[data-status="Duty changed"]::before { border-top: 4px double #536474; }
+    @media print {
+      html, body { height: auto; }
+      .screen-only { display: none; }
+      #report { margin: 0; padding: 0; border: 0; background: white; font-size: 10pt; }
+      tr, h3 { break-inside: avoid; }
+      h3 { break-after: avoid; }
+      #report.book-mode > :not(#book-review), #book-review > .screen-only { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="demo-notes screen-only">
+      <a href="../reorg-timeline.html">Back to the Studio handover</a>
+      <h1>Review two local organization snapshots</h1>
+      <p>Choose two anonymized <code>{ nodes, edges }</code> JSON files, such as exports from <code>getGraph()</code>.
+        The files are read in this tab, not uploaded or saved. Use the same stable IDs in both files.</p>
+      <p><button id="try-sample" type="button">Try the Studio example without files</button></p>
+      <p>Or download a <a href="baseline.json" download>sample baseline</a> and
+        <a href="comparison.json" download>sample comparison</a> to try a supervisor change and a team rename.</p>
+      <details>
+        <summary>What this review answers</summary>
+        <p>Use it before approving a reorganization or handing off responsibility. Match the same unit by its permanent ID, not its name or position on the chart. In the example, Studio changes its name and line manager; Programs still owns project delivery.</p>
+        <p>Pick a team to discuss only its direct managers, or use <strong>Entire organization</strong> to reconcile both rosters and all supplied relationships. Print the current scope for a meeting; choose the booklet separately when readers must follow relationships across pages. This is a read-only comparison, not a workflow for approving or writing back changes.</p>
+        <p><a href="compare-api.html">Inspect the exact data returned by the API</a> or <a href="relationship-booklet.html">follow a cross-page reference in the print example</a>.</p>
+      </details>
+      <form id="files">
+        <label>Baseline snapshot <input id="before" type="file" accept=".json,application/json" required></label>
+        <label>Comparison snapshot <input id="after" type="file" accept=".json,application/json" required></label>
+        <div><button type="submit">Compare snapshots</button> <button type="reset">Clear files and report</button></div>
+      </form>
+      <p role="status" id="message"></p>
+    </section>
+    <article id="report" class="demo-notes" hidden>
+      <h2 id="report-title">Organization change review</h2>
+      <p id="sources"></p>
+      <div class="screen-only">
+        <label>Review scope <select id="scope"><option value="">Entire organization</option></select></label>
+        <p><button type="button" id="book-open" aria-expanded="false">Preview A4 booklet for all nodes</button>
+          <button type="button" id="print">Print this review / Save PDF</button></p>
+      </div>
+      <section id="team-review" hidden>
+        <p>Scope: the selected team and its direct managers on either snapshot. Indirect reporting lines are excluded.</p>
+        <p id="team-history"></p>
+        <figure id="team-map">
+          <figcaption>Reporting map: this team reports to the managers listed below.</figcaption>
+          <div id="team-root"></div>
+          <ul id="team-managers"></ul>
+        </figure>
+        <p id="team-empty" hidden>No direct managers recorded on either snapshot.</p>
+        <table id="team-table">
+          <caption>Direct reporting responsibilities</caption>
+          <thead><tr><th>Manager</th><th>Status</th><th>Baseline duty</th><th>Comparison duty</th></tr></thead>
+          <tbody id="team-lines"></tbody>
+        </table>
+      </section>
+      <section id="org-review">
+      <p>Scope: all supplied nodes and reporting lines. Only names, stable IDs and responsibility types are compared.</p>
+      <p><strong id="summary"></strong></p>
+      <h3 id="lines-heading">Reporting lines</h3>
+      <table aria-labelledby="lines-heading">
+        <thead><tr><th>Status</th><th>Manager</th><th>Team</th><th>Responsibility</th></tr></thead>
+        <tbody id="lines"></tbody>
+      </table>
+      <h3 id="roster-heading">Roster</h3>
+      <table aria-labelledby="roster-heading">
+        <thead><tr><th>Status</th><th>Stable ID</th><th>Baseline name</th><th>Comparison name</th></tr></thead>
+        <tbody id="roster"></tbody>
+      </table>
+      <section class="screen-only">
+        <h3>Explore each snapshot (not printed)</h3>
+        <h4>Baseline</h4><div id="baseline-chart" class="chart-scroll"></div>
+        <h4>Comparison</h4><div id="comparison-chart" class="chart-scroll"></div>
+      </section>
+      </section>
+      <section id="book-review" hidden>
+        <p id="book-info" class="screen-only" role="status"></p>
+        <div id="sheets"></div>
+      </section>
+    </article>
+  </main>
+  <script src="../js/orgchart.js"></script>
+  <script src="booklet.js"></script>
+  <script src="snapshots.js"></script>
+</body>
+</html>

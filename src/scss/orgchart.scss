@@ -166,6 +166,9 @@
 
 .orgchart.graph-chart .graph-stage { position: relative; }
 .orgchart.graph-chart .graph-stage > .node { position: absolute; width: max-content; margin: 0; }
+.orgchart.graph-chart .graph-draggable > .node { cursor: grab; touch-action: none; user-select: none; }
+.orgchart.graph-chart .graph-dragging, .orgchart.graph-chart .graph-dragging > .node { cursor: grabbing; }
+.orgchart.graph-chart .graph-drop-blocked, .orgchart.graph-chart .graph-drop-blocked > .node { cursor: not-allowed; }
 .orgchart.graph-chart .graph-muted { opacity: 0.35; }
 .orgchart.graph-chart .graph-lines { position: absolute; top: 0; left: 0; pointer-events: none; }
 .orgchart.graph-chart .graph-toggle {

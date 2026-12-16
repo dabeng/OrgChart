@@ -14,7 +14,8 @@
   <section class="demo-notes">
     <h1>One engineer, two responsibilities</h1>
     <p>Lin reports to Engineering for professional development and to the Project lead for delivery.
-      Neither manager is primary. Click or tab to a card to read its reporting relationships.</p>
+      Neither manager is primary. Click or tab to a card to read its reporting relationships.
+      Drag a card to adjust the layout without changing who reports to whom; drag the background to pan.</p>
   </section>
   <div id="chart-container"></div>
   <div class="demo-notes">
@@ -32,7 +33,7 @@
       functional: { label: 'Professional development', lineStyle: 'solid' },
       project: { label: 'Project delivery', lineStyle: 'dashed' }
     };
-    const oc = new OrgChart('#chart-container', { data, edgeTypes });
+    const oc = new OrgChart('#chart-container', { data, edgeTypes, pan: true, graphDraggable: true });
     const names = new Map(data.nodes.map(node => [node.id, node.name]));
     function showResponsibilities(id) {
       const reports = oc.getEdges({ to: id }).map(edge => `${names.get(edge.from)}: ${edgeTypes[edge.kind].label}`);

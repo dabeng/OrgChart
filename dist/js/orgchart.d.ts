@@ -81,14 +81,41 @@ declare namespace OrgChart {
         to: Id;
         kind?: string;
     };
+    type ReviewOptions = {
+        nodeId?: string;
+        nodeTitle?: string;
+    };
+    type NodeDifference = {
+        id: string;
+        before?: string;
+        after?: string;
+        status: 'added' | 'removed' | 'renamed' | 'unchanged';
+    };
+    type GraphDiff = {
+        nodes: NodeDifference[];
+        edges: {
+            started: GraphEdge[];
+            ended: GraphEdge[];
+            changed: {
+                before: GraphEdge;
+                after: GraphEdge;
+            }[];
+            continuing: GraphEdge[];
+        };
+    };
     type EdgeType = {
         label?: string;
         lineStyle?: 'solid' | 'dashed';
+    };
+    type GraphPosition = {
+        x: number;
+        y: number;
     };
     type GraphData<T extends object = Record<string, unknown>> = {
         nodes: (NodeData<T> & {
             children?: never;
             parent_id?: never;
+            graphPosition?: GraphPosition;
         })[];
         edges: GraphEdge[];
     };
@@ -109,6 +136,7 @@ declare namespace OrgChart {
         pan?: boolean;
         zoom?: boolean;
         minimap?: boolean;
+        graphDraggable?: boolean;
         zoominLimit?: number;
         zoomoutLimit?: number;
         draggable?: boolean;
@@ -140,6 +168,7 @@ declare namespace OrgChart {
     });
     type Arguments<T extends object> = [options: Options<T>] | [container: Container, options: ChartOptions<T>];
     interface Constructor {
+        compareGraphs<T extends object>(before: GraphData<T>, after: GraphData<T>, options?: ReviewOptions): GraphDiff;
         new (...args: ListArguments): OrgChart;
         new <T extends object = Record<string, unknown>>(...args: Arguments<T>): OrgChart<T>;
         (...args: ListArguments): OrgChart;

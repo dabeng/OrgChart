@@ -20,6 +20,19 @@
     <label><input id="backups" type="checkbox" checked> Include backup assignments</label>
   </section>
   <div id="chart-container"></div>
+  <section class="demo-notes">
+    <h2>Preview an owner handover</h2>
+    <p>For a service continuity or on-call handover review, choose <strong>Expenses</strong>: IT becomes the owner and Payroll becomes the backup. Both relationships still exist; the proposal changes their duties, not their endpoints. Other services stay as they were.</p>
+    <label>Promote the backup for <select id="transfer-service"></select></label>
+    <p id="transfer-result" aria-live="polite"></p>
+    <button id="review-transfer" type="button">Open this proposal as an A4 booklet (new tab)</button>
+    <p id="transfer-status" role="status"></p>
+    <p>This draft swaps the owner and backup for one service without editing the coverage matrix.
+      Download the <a id="transfer-before" download="coverage-before.json">baseline</a> and
+      <a id="transfer-after" download="coverage-proposal.json">proposal</a>, then
+      <a href="review/snapshots.html">open both in the local reviewer</a> to print the cross-referenced booklet.
+      These files always use team → service, including backups.</p>
+  </section>
   <details class="demo-notes">
     <summary>Source: service × team coverage matrix</summary>
     <table id="coverage">
@@ -60,6 +73,41 @@
     for (const control of [lens, backups]) {
       control.addEventListener('change', () => chart.init({ data: project() }));
     }
+    const transfer = document.getElementById('transfer-service');
+    let proposal;
+    const pending = new WeakMap();
+    const labels = new Map(nodes.map(n => [n.id, n.name]));
+    for (const n of nodes.filter(n => n.category === 'Service')) transfer.add(new Option(n.name, n.id));
+    function previewTransfer() {
+      const before = { nodes, edges: assignments.map(a => ({ from: a.team, to: a.service, kind: a.role })) };
+      const after = { nodes, edges: before.edges.map(e => e.to !== transfer.value ? e
+        : { ...e, kind: e.kind === 'Owner' ? 'Backup' : 'Owner' }) };
+      const diff = OrgChart.compareGraphs(before, after);
+      proposal = { type: 'orgchart:coverage-proposal', before, after };
+      document.getElementById('transfer-status').textContent = '';
+      document.getElementById('transfer-result').textContent = diff.edges.changed.map(e =>
+        `${labels.get(e.after.from)}: ${e.before.kind} → ${e.after.kind}`).join('; ') +
+        `. ${diff.edges.continuing.length} other assignments unchanged.`;
+      for (const [id, graph] of [['transfer-before', before], ['transfer-after', after]]) {
+        document.getElementById(id).href = 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(graph, null, 2));
+      }
+    }
+    transfer.addEventListener('change', previewTransfer);
+    document.getElementById('review-transfer').addEventListener('click', () => {
+      const tab = window.open('review/snapshots.html#service-transfer', '_blank');
+      if (tab) pending.set(tab, proposal);
+      document.getElementById('transfer-status').textContent = tab ? 'Opening the selected proposal…'
+        : 'The reviewer tab was blocked. Download the two snapshots below and open them in the reviewer.';
+    });
+    window.addEventListener('message', event => {
+      const expectedOrigin = location.protocol === 'file:' ? 'null' : location.origin;
+      if (event.origin !== expectedOrigin || event.data !== 'orgchart:review-ready' || !pending.has(event.source)) return;
+      // Only a tab opened by this button gets its captured proposal, once.
+      event.source.postMessage(pending.get(event.source), location.protocol === 'file:' ? '*' : location.origin);
+      pending.delete(event.source);
+      document.getElementById('transfer-status').textContent = 'Proposal sent to the reviewer.';
+    });
+    previewTransfer();
   </script>
 </body>
 </html>

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart: Trace relationships across A4 sheets</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <link rel="stylesheet" href="booklet.css">
+  <style>
+    @media print {
+      html, body { height: auto; }
+      .screen-only { display: none; }
+      .book-sheet tr, .book-sheet h3 { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="demo-notes screen-only">
+      <h1>Trace relationships across A4 sheets</h1>
+      <p><strong>Core idea:</strong> this booklet is a relationship index, not a chart sliced into tiles. Each endpoint gets a reference with the same R-number, the direction, the duty, and the actual sheet number of the other endpoint.</p>
+      <p><strong>Try it:</strong> the Operations desk covers nine services. Its duty descriptions force a continuation sheet. Follow a page link from the desk to a service, find the matching R-number, and follow it back. The two directional rows describe one relationship, not two. A changed duty is shown as before → after on both ends.</p>
+      <p><strong>Use it for:</strong> service handovers, responsibility registers and review packs where a reader must trace a relationship without the application. Print in A4 portrait at 100%. This does not paginate an arbitrary chart image or preserve its screen coordinates.</p>
+      <p><button type="button" id="print" disabled>Print A4 booklet / Save PDF</button></p>
+      <p id="status" role="status"></p>
+      <p><a href="snapshots.html">Build a booklet from your own snapshots</a></p>
+    </section>
+    <div id="sheets" aria-label="Booklet preview"></div>
+  </main>
+  <script src="../js/orgchart.js"></script>
+  <script src="booklet.js"></script>
+  <script>
+    const services = ['Access', 'Billing', 'Catalog', 'Dispatch', 'Expenses', 'Finance', 'Hosting', 'Identity', 'Jobs'];
+    const nodes = [{ id: '00-desk', name: 'Operations desk' }, ...services.map(name => ({ id: name, name }))];
+    const duty = 'Coordinate incident triage and stakeholder updates. Confirm ownership in the service register, verify recovery with the service lead, and record unresolved actions for the next shift. ';
+    const edges = services.map(to => ({ from: '00-desk', to, kind: to === 'Jobs' ? 'Backup' : duty.repeat(2).trim() }));
+    const proposal = edges.map(e => e.to === 'Jobs' ? { ...e, kind: 'Primary owner' } : e);
+    const sheets = document.getElementById('sheets'), status = document.getElementById('status');
+    const print = document.getElementById('print');
+    try {
+      const count = renderReviewBook(sheets, OrgChart.compareGraphs({ nodes, edges }, { nodes, edges: proposal }), 'Operations coverage: baseline and proposal');
+      status.textContent = `${count} A4 sheets. Follow any page number to trace a relationship.`;
+      print.disabled = false;
+    } catch (error) {
+      sheets.replaceChildren();
+      status.textContent = `Could not build the booklet: ${error.message}`;
+    }
+    print.addEventListener('click', () => window.print());
+  </script>
+</body>
+</html>

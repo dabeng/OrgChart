@@ -6,12 +6,56 @@
 
 ## What it can do
 
-- **Build charts from your data.** Use nested JSON, flat `parent_id` records, HTML lists, or grouped family-tree data. Load JSON locally or from a remote URL, and fetch more branches on demand through your application.
-- **Show multiple reporting lines.** Starting with 9.0.0, use `{ nodes, edges }` to show matrix and cross-level reporting in a top-down chart, with one card per person.
-- **Lay out and explore large charts.** Choose from four tree directions and use vertical, compact, or hybrid tree layouts to save space. Expand or collapse branches with a mouse, touch, or keyboard, and pan and zoom to focus on an area.
-- **Edit a tree in place.** Add or remove nodes, update card content, and drag nodes to change their parent or reorder siblings. Drag-and-drop editing is not available in multi-parent charts.
-- **Customize cards and integrate with your app.** Use `nodeTemplate` or `createNode` to add content such as photos and badges. OrgChart runs without jQuery and ships with TypeScript declarations.
-- **Save data or share a snapshot.** Export tree data as a hierarchy or flat records, or use `getGraph()` to save all graph nodes and edges, including collapsed relationships. Export the visible chart as PNG or PDF with `html2canvas` (PDF also requires `jsPDF`).
+OrgChart is a browser component for building, exploring and maintaining organization charts, family trees and other hierarchical relationships. It covers the full workflow from loading records to editing a tree, tracing a relationship and sharing the result.
+
+### Model the structure
+
+- **Show a classic hierarchy.** Turn a [nested tree](./demo/local-datasource.html), [flat records with parent IDs](./demo/flat-datasource.html) or an [existing HTML list](./demo/ul-datasource.html) into a chart of departments, positions or other parent–child records.
+- **Draw a multigenerational family tree.** [Group partners side by side](./demo/family-tree.html) and connect their descendants below them. The demos show how to [build the grouped data from flat family records](./demo/family-tree-with-flat-datasource.html) and [add your own kinship labels, adoption markers and former-partner markers](./demo/familytree-custom-properties.html).
+- **Show matrix reporting without duplicating people.** The layered graph introduced in v9.0.0 can show [multiple managers at different levels](./demo/layered-layout.html) and [regional and functional reporting](./demo/global-reporting.html). Solid and dashed lines with a legend distinguish roles such as [service owner and backup](./demo/service-coverage.html). A shared report remains visible if another expanded path still reaches it. Multiple roots are allowed; reporting cycles are not.
+
+### Load and lay out the chart
+
+- **Connect local or remote data.** Build from existing records or [load JSON from a server](./demo/ajax-datasource.html). An application can [reload data and layout options](./demo/reload-data.html), or [fetch and attach branches on demand](./demo/ondemand-loading-data.html) rather than loading the whole directory up front.
+- **Control orientation, density and alignment.** Tree charts can grow in any of four directions. Use [vertical stacking below a chosen level](./demo/vertical-level.html), [horizontal and vertical branches in the same chart](./demo/data-prop-hybrid.html), [compact groups](./demo/data-prop-compact.html), [level offsets](./demo/level-offset.html) and [cards of different widths](./demo/nodes-of-different-widths.html). The multi-parent graph uses a top-down layout.
+- **Adapt the view to the space and the size of the structure.** Preview the chart in a [narrow container](./demo/responsive-design.html). For a large hierarchy, use compact branches, limit the initial depth or load branches when needed. The [10,000-node example](./demo/10000-nodes.html) measures initialization on your device; it is not a performance guarantee.
+
+### Explore and trace relationships
+
+- **Reveal just the branches you need.** Start with a [collapsed chart](./demo/default-collapsed.html) or [open it to a chosen depth](./demo/expand-to-given-depth.html). In tree mode, reveal or hide managers, reports or [peers on one side](./demo/toggle-sibs-resp.html) with animated transitions. Use mouse or touch controls, or [operate branch controls with the keyboard](./demo/keyboard-navigation.html).
+- **Navigate a large chart without losing context.** Use [pan and zoom](./demo/pan-zoom.html) with a mouse or touch gestures and move around with a [minimap](./demo/minimap.html). Apps can [center on the selected card](./demo/center-on-selected-node.html), [filter records](./demo/filter-node.html), [highlight related people](./demo/get-related-nodes.html) or [trace the reporting path](./demo/report-path.html). In graph mode they can look up all direct managers and filter labeled relationships.
+
+### Edit, customize and integrate
+
+- **Maintain the tree directly.** [Add a parent, descendants or peers, and remove branches](./demo/edit-chart.html). [Update a card in place](./demo/update-node.html) without reopening its collapsed branch. [Drag a subtree to change its parent](./demo/drag-drop.html), [reorder siblings](./demo/sort-siblings.html), or [insert them before or after a chosen card](./demo/insert-siblings.html). Set [rules for valid drop targets](./demo/options-compact-drag.html). Drag reparenting and sibling ordering are tree features, not multi-parent graph editing.
+- **Design cards for your data.** Choose which fields identify and describe each card. Use [custom templates](./demo/custom-template.html) to show photos, badges and actions, [styles to distinguish departments](./demo/color-coded.html), and [replace control icons](./demo/custom-icons.html). Use [card creation hooks](./demo/option-createNode.html) to add your own behavior.
+- **Embed the chart in an application.** Use native browser rendering without jQuery, install from npm or use the standalone build, and use the bundled TypeScript declarations. Mount separate charts on a page, update their data or options, and destroy them when no longer needed. Use initialization, visibility, update and drop events to connect your workflow—for example, [show the selected location on a map](./demo/integrate-map.html).
+
+### Analyze and review
+
+- **Answer business questions by following the relationships.** The [bill of materials example](./demo/bicycle-parts.html) rolls up quantities of the same part across assemblies; the [ownership example](./demo/joint-ventures.html) follows multiple investment paths to calculate an indirect stake. OrgChart provides the structure; the application supplies the calculations.
+- **Separate changes in structure from changes in responsibility.** The unreleased, post-v9.0.0 [comparison API](./demo/review/compare-api.html) identifies added, removed and renamed nodes, started and ended relationships, and changed duties on continuing relationships. The [local snapshot review](./demo/review/snapshots.html#sample) compares two dates for one team or the whole organization, without uploading the input files.
+
+### Share, save and print
+
+- **Export the displayed chart.** Download a [PNG, including card photos](./demo/export-chart-with-pictures.html), or a [PDF](./demo/export-chart-pdf.html) from a configurable export button or an application action. Collapsed branches are not drawn in this output.
+- **Save the complete structure, not just the picture.** Retrieve [nested hierarchy data](./demo/get-hierarchy.html), including grouped family data, [flat records](./demo/get-flat-datasource.html) or the full multi-parent graph with its relationship types. Collapsed branches remain in the data, so an application can save, reload or process the full structure.
+- **Prepare a paper review of the relationships.** The unreleased [A4 relationship booklet example](./demo/review/relationship-booklet.html) paginates relationship tables and uses two-way page references. This is a separate review workflow, not an automatic paginated export of any chart.
+
+**Move cards without changing reporting relationships (unreleased).** Enable `graphDraggable: true` in SVG graph mode for live orthogonal rerouting; `pan: true` separately lets you drag the background. In the [live routing demo](./demo/live-svg-routing.html), drag **Park** onto the dashed circle and keep holding: **A → B** detours while **C → D** stays put. Classic CSS connector demos keep their existing behavior.
+
+**Experimental SVG workflow:** The [relationship editor and routing lab](./demo/review/relationship-editor.html) brings manual connections, per-line styling and annotations, batch edits, layout comparison, and a vector A4 map together on a six-card sample. Choose **Drag cards and reroute live** under **Placement** to try moving cards with undo and redo. Right-click a line or open **Line properties** after selecting it; set start and end symbols independently.
+
+To add an annotation, right-click the desired point on one line, enter text in **New annotation at …% along the line**, and click **Save**. Repeat at another point to add a second note. Use **Load JSON** to reopen a saved layout, or **Preview A4 map** to see it on one vector A4 sheet in manual mode. Line editing, annotations and custom menus are lab features, not default interactions in every SVG demo.
+
+Click a line to select it, or Ctrl-click or ⌘-click to build a highlighted selection. Press **Delete** or use the delete button to remove only those lines. Right-click a selected line to edit the whole selection, or right-click an unselected line to edit it alone. Batch edits apply only the checked properties and preserve each line's annotations and duty. Undo reverses the whole batch.
+
+Deleting a line also removes its annotations from the working graph, JSON exports, and print previews. Undo restores the line and its annotations together.
+
+To delete cards in the SVG editor, click one card, Ctrl-click or ⌘-click others, then press **Delete**. This removes only the selected cards and their incoming/outgoing lines and annotations in one undoable step. Card and line selections are separate; keep at least one card.
+
+The lab's [line menu hook](./docs/README.md#custom-line-menu) gives applications the popup container so they can provide their own DOM and behavior.
+In the built-in popup, **Save** applies the changes; **Cancel**, Escape, or a click outside discards them.
 
 ## [Docs](https://dabeng.github.io/OrgChart/docs/)
 

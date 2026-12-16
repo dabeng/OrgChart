@@ -47,10 +47,13 @@
         { from: 'finance', to: 'specialist' }
       ]
     };
-    const chart = new OrgChart('#chart-container', { data });
+    const chart = new OrgChart('#chart-container', { data, pan: true, graphDraggable: true });
     const editor = document.getElementById('graph-data');
     const message = document.getElementById('message');
     editor.value = JSON.stringify(chart.getGraph(), null, 2);
+    chart.chartContainer.addEventListener('orgchart:graphmove', () => {
+      editor.value = JSON.stringify(chart.getGraph(), null, 2);
+    });
     document.getElementById('reload').onclick = () => {
       try {
         const graph = JSON.parse(editor.value);

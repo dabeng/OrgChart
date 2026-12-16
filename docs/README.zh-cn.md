@@ -37,12 +37,54 @@
 
 ## 能做什么
 
-- **用现有数据建图。** 支持嵌套 JSON、带 `parent_id` 的平面记录、HTML 列表和家谱分组数据。可使用本地 JSON 或从远程 URL 加载 JSON，也可由应用按需加载更多分支。
-- **展示多条汇报线。** 从 9.0.0 起，支持使用 `{ nodes, edges }` 在自上而下的图中展示矩阵汇报和跨层级汇报，每人只显示一张卡片。
-- **布局和浏览大型图表。** 树图可选择四种布局方向，并可用垂直、紧凑或混合布局节省空间。支持用鼠标、触摸或键盘展开和折叠分支，也可平移和缩放查看局部。
-- **直接编辑树图。** 可增删节点、更新卡片内容，并通过拖拽更换父节点或调整同级节点的顺序。多父节点图不支持拖拽编辑。
-- **定制卡片并集成到应用。** 可用 `nodeTemplate` 或 `createNode` 添加照片、徽标等内容。OrgChart 不依赖 jQuery，随包提供 TypeScript 类型声明。
-- **保存数据或分享快照。** 可将树图导出为层级结构或平面记录，或用 `getGraph()` 保存完整图数据，包括已折叠的汇报关系。使用 `html2canvas` 将当前可见的图表导出为 PNG 或 PDF（PDF 还需要 `jsPDF`）。
+OrgChart 是用于构建、浏览和维护组织架构、家谱及其他层级关系的浏览器组件。它覆盖从加载记录、编辑树图、追踪关系到分享结果的完整流程。
+
+### 表达结构
+
+- **绘制经典层级树。** 用[嵌套树形数据](../demo/local-datasource.html)、[带上级 ID 的平面记录](../demo/flat-datasource.html)或[已有 HTML 列表](../demo/ul-datasource.html)，呈现部门、岗位以及其他父子层级。
+- **绘制多代家谱。** [让配偶并列成组](../demo/family-tree.html)，把后代分支连接到家庭组下。示例展示了如何[把平面家族记录组装成家谱](../demo/family-tree-with-flat-datasource.html)，以及如何[自定义亲属称谓、收养和前配偶标记](../demo/familytree-custom-properties.html)。
+- **绘制矩阵汇报图，不必复制人员。** v9.0.0 引入的分层关系图可呈现[不同层级的多个主管](../demo/layered-layout.html)以及[区域与职能双线汇报](../demo/global-reporting.html)。用实线、虚线及图例区分[服务主责与后备](../demo/service-coverage.html)等职责。共享下属只要仍能经另一条已展开路径到达，就会留在图上。支持多个根节点，不支持循环汇报。
+
+### 接入数据与安排版式
+
+- **接入本地或远程数据。** 用已有记录建图，或[从服务器读取 JSON](../demo/ajax-datasource.html)。应用可[重新加载数据和布局选项](../demo/reload-data.html)，也可[按需加载并接入分支](../demo/ondemand-loading-data.html)，不必一次取回整个目录。
+- **控制方向、密度与对齐。** 树图支持四向布局，可[从指定层级起改用竖排](../demo/vertical-level.html)、[在同一图中混用横排与竖排分支](../demo/data-prop-hybrid.html)，也支持[紧凑分组](../demo/data-prop-compact.html)、[层级偏移](../demo/level-offset.html)和[不等宽卡片](../demo/nodes-of-different-widths.html)。多主管关系图采用自上而下的布局。
+- **适应容器空间与结构规模。** 可在[窄容器示例](../demo/responsive-design.html)预览嵌入效果；大型层级图可用紧凑布局、限制初始展开深度或按需加载分支。[一万节点示例](../demo/10000-nodes.html)用于实测设备的初始化耗时，不是性能承诺。
+
+### 浏览与追踪关系
+
+- **只展开当前需要的分支。** 支持[默认折叠](../demo/default-collapsed.html)及[展开到指定深度](../demo/expand-to-given-depth.html)。树图可带过渡效果地展收上级、下级或[单侧同级](../demo/toggle-sibs-resp.html)，支持鼠标、触屏，也可[用键盘操作分支控件](../demo/keyboard-navigation.html)。
+- **在图中定位成员，并追回关系上下文。** 用鼠标或触屏手势[平移和缩放](../demo/pan-zoom.html)，或用[缩略图](../demo/minimap.html)导航。应用可[居中到选中卡片](../demo/center-on-selected-node.html)、[筛选记录](../demo/filter-node.html)、[高亮关联节点](../demo/get-related-nodes.html)或[追踪汇报路径](../demo/report-path.html)。关系图还支持查询全部直属主管、按类型筛选连线。
+
+### 编辑、定制与集成
+
+- **直接在树图上维护结构。** 可[添加上级、后代或同级节点，删除分支](../demo/edit-chart.html)，也可[原位更新卡片](../demo/update-node.html)，无需重新展开已折叠的分支。支持[拖动子树换上级](../demo/drag-drop.html)、[调整同级顺序](../demo/sort-siblings.html)及[在指定卡片前后插入同级](../demo/insert-siblings.html)，还可[限制拖拽目标](../demo/options-compact-drag.html)。拖拽换上级和同级排序不适用于多主管关系图。
+- **按业务数据设计卡片。** 可选定节点标识、标题及内容字段，用[自定义模板](../demo/custom-template.html)展示头像、徽标和操作，用[配色区分部门](../demo/color-coded.html)，并[替换控件图标](../demo/custom-icons.html)。也可通过[卡片创建回调](../demo/option-createNode.html)添加自己的交互。
+- **把图嵌入自己的应用。** 原生浏览器渲染，不依赖 jQuery；支持 npm 安装或直接加载独立构建产物，自带 TypeScript 类型。同一页面可挂载多个图实例，按需更新数据和选项、销毁实例；通过初始化、展收、更新和拖放事件接入业务流程，例如[选中地点时联动地图](../demo/integrate-map.html)。
+
+### 分析与评审
+
+- **沿路径回答业务问题。** [物料清单示例](../demo/bicycle-parts.html)沿装配层级汇总同一零件的用量；[持股示例](../demo/joint-ventures.html)沿多条投资路径核算间接权益。OrgChart 提供关系结构，计算规则由应用定义。
+- **区分结构调整与职责交接。** v9.0.0 之后尚未发布的[快照比对 API](../demo/review/compare-api.html)可找出节点新增、移除、更名，关系新增、结束，以及关系保留但职责改变的情况。[本地快照评审示例](../demo/review/snapshots.html#sample)可比较单个团队或整个组织的两个时间点，不上传输入文件。
+
+### 分享、保存与打印
+
+- **导出当前展示的图面。** 可通过导出按钮或应用操作下载[含卡片照片的 PNG](../demo/export-chart-with-pictures.html)或 [PDF](../demo/export-chart-pdf.html)。图面导出不会绘出已经折叠的分支。
+- **保存完整结构，而不只是保存图片。** 可取回[嵌套层级](../demo/get-hierarchy.html)（包括分组家谱）、[平面记录](../demo/get-flat-datasource.html)或含关系类型的完整多主管图数据，供应用保存、重新加载或后续处理。折叠不会丢掉这些数据。
+- **准备纸面关系评审材料。** 尚未发布的 [A4 关系手册示例](../demo/review/relationship-booklet.html)将关系表分页，并用双向跨页索引方便读者在纸上核对。这是独立的评审流程，不是对任意图面的自动分页导出。
+
+**SVG 实验流程：** [关系编辑与布线实验台](../demo/review/relationship-editor.html)用六节点样图串起手动连线、单线样式和标注、批量编辑、布线对比及带双向续接编号的 A4 矢量图。右击连线，或选中后打开 **Line properties**，即可编辑单线外观，并分别设置起点和终点符号。不改变默认图表或导出 API。
+
+在[实时布线示例](../demo/live-svg-routing.html)中，把 **Park** 拖到虚线圆圈上但先别松手：**A → B** 会绕开，**C → D** 不变。节点移动是 SVG 图模式的选项；交互式连线编辑、标注和自定义菜单由实验台展示。CSS 连线示例维持原有行为。在实验台中，右击单条连线的目标位置，填写 **New annotation at …% along the line**，再点 **Save**；换个位置重复即可追加标注。要移动节点，请选择 **Placement → Drag cards and reroute live** 并关闭 **Connect on chart**。可用 **Load JSON** 重载已保存的布局，或用 **Preview A4 map** 查看手动布局的单页 A4 矢量图。
+
+单击选中一条线，按住 Ctrl 或 ⌘ 点击可多选，选中的线会高亮。按 **Delete** 或点击删除按钮只删除选中的线，不删除节点。右击已选中的线可编辑整个选区；右击未选中的线则只编辑该线。批量编辑只应用勾选的属性，保留各线的标注和职责；整批操作可一次撤销。
+
+删除连线时，其标注也会从当前图、JSON 导出和打印预览中移除。撤销时，连线和标注会一起恢复。
+
+在 SVG 实验台中，先单击一张卡片，再按住 Ctrl 或 ⌘ 点击其他卡片，最后按 **Delete**。只删除选中的卡片、它们的入线和出线，以及这些线上的标注；可一次撤销。卡片和连线分开选中，图中至少要保留一张卡片。
+
+实验台的 `window.relationshipEditor.setLineMenu(render)` 把菜单 `div`、连线上下文及关闭／打开默认属性面板的函数交给接入方。接入方可放入任意 DOM 并绑定自己的事件，不受菜单项结构限制。留空不弹出，传入 `null` 恢复默认。参见[接口与示例](./README.md#custom-line-menu)。
+默认弹层中，只有 **Save** 会提交修改；点击 **Cancel**、按 Esc 或点击弹层外都会放弃修改。
 
 ## 安装
 图表渲染、编辑和节点拖拽均为内置功能，无需额外的树处理库。只有导出图片或 PDF 时才需要加载 `html2canvas`，导出 PDF 还需加载 `jsPDF`。
@@ -83,13 +125,17 @@ $ npm install orgchart
 - [跨层级多上级汇报（数据：节点与汇报关系；连线：SVG）](../demo/multi-parent.html)
 - [矩阵汇报：每位主管负责什么（数据：职能与项目汇报关系；连线：SVG）](../demo/matrix-reporting.html)
 - [全图分层排布：沿线阅读、平移和缩放（数据：节点与汇报关系；连线：SVG）](../demo/layered-layout.html)
+- [关系编辑与布线实验台](../demo/review/relationship-editor.html)（尚未发布的示例）：选择 **Keep sample layout when possible** 后连接 **A → Y**，再与 **Recalculate layout** 比较。可拖动或依次选两张卡片建线，选中线条后编辑；可预览批量改职责、删节点的影响，并一步撤销整批操作。样例为新线预留等间距通道，不能保持原布局时会明确提示并重新排布。屏幕支持直角正交、圆角正交和 Bézier 弯线；A4 矢量图以正交几何分页，用双向续接编号追踪跨页路径。实验台仅支持样例节点 ID，不新增核心编辑或打印 API。
 
 **从业务数据到关系图。** 以下示例各自把原始数据转换为 `{ nodes, edges }`，并非新增三种内置输入格式。每次渲染的关系图仍须无环。
 
 | 示例 | 可以探索的问题 |
 | --- | --- |
 | [追踪直接与间接持股（数据：持股明细表；连线：SVG）](../demo/joint-ventures.html) | 投资方通过几条路径持有同一家合资公司？沿每条路径连乘持股比例，再汇总为经济权益。 |
-| [回看主管交接过程（数据：含起止日期的任职记录；连线：SVG）](../demo/reorg-timeline.html) | 对比交接前一天、共同管理的第一天、原主管退出的第一天，看同一个团队向谁汇报。 |
+| [主管交接评审](../demo/reorg-timeline.html) | 选择两个日期，在位置不变的图上查看谁接任直属主管、谁仍负责项目交付；可将此示例的完整关系清单和图打印为 A4，不受浏览时折叠分支的影响。 |
+| [用自己的快照做本地评审](../demo/review/snapshots.html) | 在浏览器中打开两份脱敏的 `{ nodes, edges }` 文件，不上传。选择 **Entire organization** 打印完整名册和关系表，或选择一个团队，只打印其直属主管关系图和两期职责对照表。按稳定 ID 识别改名，只在一期出现的团队也可选择。附样例文件。 |
+| [结构化快照对比 API 演练](../demo/review/compare-api.html) | 编辑两份 JSON，查看团队改名、直属主管更替、同一主管职责转换和职责延续分别如何返回。适合 HRIS 导入对账或审批页面集成；比较不等于提交。 |
+| [可跨页追溯的 A4 关系手册](../demo/review/relationship-booklet.html) | 打开就是需要续页的服务责任册。沿页码和同一 R 编号在两个端点之间往返，确认后再打印。适合职责交接和离线评审，不是对画布截图切片。 |
 | [查找服务的主责与后备团队（数据：服务 × 团队矩阵；连线：SVG）](../demo/service-coverage.html) | 将非空单元格转换为主责或后备关系，无需改表就能切换“找团队／找服务”，或隐藏后备关系。 |
 
 - [我想平移/缩放组织结构图，像在地图应用上那样](https://dabeng.github.io/OrgChart/pan-zoom.html)
@@ -313,6 +359,8 @@ const oc = new OrgChart('#chart-container', { data: {
 
 多父图采用自上而下布局，不支持树模式的紧凑/垂直布局、拖拽换上级或同级排序。要修改关系，编辑 `oc.getGraph()` 的返回值，再调用 `oc.init({ data: graph })`。PNG/PDF 导出当前可见图，JSON 保留所有节点和关系。[示例：一名助理向三位不同层级的上级汇报，助理的下属也有两位上级（数据：节点与汇报关系；连线：SVG）](../demo/multi-parent.html)。
 
+**手动移动节点（`graphDraggable`，默认 `false`）。** 图模式开启后可拖动单个卡片，不会换上级；`pan: true` 仍单独控制拖动空白处平移整图。与卡片相连的线，以及被卡片挡住的无关连线，都会在拖动中正交重布线。节点会停在最后一个不重叠且可布线的位置。完成拖动后，节点的 `graphPosition` 保存图内像素坐标 `{ x, y }`，可通过 `getGraph()` 保存和重新加载。如果图的布局变化使已保存的位置无法应用，则显示自动布局。可在[分层布线示例](../demo/layered-layout.html)体验，也可在[关系编辑与布线实验台](../demo/review/relationship-editor.html)选择 **Drag cards and reroute live**，使用撤销、重做和单页 A4 矢量预览。
+
 跨层连线从卡片之间预留的空隙穿过；交叉处的断口表示两条线不相连。点击卡片或用 Tab 聚焦，可突出它的直属上级和下属；按 Esc 恢复全图。收起分支不会挪动其他卡片。
 
 #### 矩阵汇报：为关系标注职责
@@ -330,6 +378,14 @@ oc.getEdges({ to: 'lin' }); // 返回两位主管的汇报关系及其职责类�
 ```
 
 `kind` 可省略，由业务自行命名。未配置的类型使用原名和实线；不含 `kind` 的图保持原样，不显示图例。PNG/PDF 包含图例和线型，`getGraph()` 保存 `kind`。虚线不代表次要上级，不改变排层或折叠。即使职责类型不同，也不能重复传入同一对 `from`、`to`。
+
+#### 快照评审
+
+`OrgChart.compareGraphs(before, after, { nodeId: 'id', nodeTitle: 'name' })` 是静态方法，不需要创建组件，也不需要浏览器 DOM。输入为两份完整的 `{ nodes, edges }`；分别校验 ID、端点、重复边及循环关系。两期之间允许关系反向。数字 ID 与对应字符串视为同一节点；缺少名称时使用 ID。其他业务字段、排列顺序及屏幕坐标不参与比较。
+
+返回的 `nodes` 记录 `{ id, before?, after?, status }`，状态为 `added / removed / renamed / unchanged`。`edges.started / ended / continuing` 返回关系记录；同一对端点的 `kind` 改变时，`edges.changed` 返回 `{ before, after }`，不算作换主管。
+
+[直接体验 Studio 团队评审](../demo/review/snapshots.html#sample)，无需准备文件；也可以在[本地评审页](../demo/review/snapshots.html)载入自己的快照。可打印单团队或全组织清单，或明确选择 **Preview A4 booklet for all nodes** 生成涵盖所有节点的手册。长表续页，同一关系两端使用相同 R 编号并标注对端所在的实际页码。请用 A4 纵向、100% 打印。这是关系索引，不是对画布截图切片。[服务交接示例](../demo/service-coverage.html)可把当前选择的主责、后备互换方案直接打开为手册；若浏览器阻止新标签页，仍可下载两份快照。
 
 #### 带 parent_id 的平面数组
 

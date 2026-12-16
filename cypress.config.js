@@ -10,7 +10,8 @@ module.exports = defineConfig({
   manageBrowserMemory: true,
   expose: {
     chartDemoPages: readdirSync(path.join(__dirname, 'demo'))
-      .filter((name) => name.endsWith('.html') && name !== 'index.html').sort()
+      .filter((name) => name.endsWith('.html') && name !== 'index.html')
+      .concat(readdirSync(path.join(__dirname, 'demo', 'review')).filter(name => name.endsWith('.html')).map(name => 'review/' + name)).sort()
   },
   e2e: {
     supportFile: "test/cypress/support/e2e.{js,jsx,ts,tsx}",

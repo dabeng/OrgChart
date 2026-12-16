@@ -38,6 +38,8 @@ const matrix: OrgChart.GraphData<Employee> = {
   edges: [{ from: 0, to: 1, kind: 'project' }]
 };
 const graphChart = new OrgChart<Employee>(root, { nodeId: 'key', data: matrix });
+const review: OrgChart.GraphDiff = OrgChart.compareGraphs(matrix, matrix, { nodeId: 'key', nodeTitle: 'department' });
+review.edges.changed.forEach(change => change.before.kind?.toLowerCase());
 graphChart.init({ data: graphChart.getGraph() });
 graphChart.getGraph().nodes[0].department.toLowerCase();
 graphChart.getParents(root).forEach(node => node.focus());

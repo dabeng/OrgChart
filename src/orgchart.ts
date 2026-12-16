@@ -213,7 +213,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
   }
 
   interface GraphVertex {
-    data: OrgChart.NodeData;
+    data: OrgChart.GraphData['nodes'][number];
     parents: Set<GraphVertex>;
     children: Map<GraphVertex, OrgChart.GraphEdge>;
     rank: number;
@@ -233,7 +233,6 @@ function createOrgChart(window: ChartWindow, document: Document) {
     if (format !== 'auto' && format !== 'graph') throw new TypeError('dataFormat must be auto, tree or graph');
     if (format === 'auto' && (!isPlainObject(data) || !('nodes' in data && 'edges' in data) || 'children' in data
       || (opts.nodeId !== 'nodes' && opts.nodeId !== 'edges' && opts.nodeId in data))) return;
-    if (!isPlainObject(data) || !Array.isArray(data.nodes) || !Array.isArray(data.edges)) throw new TypeError('Graph data requires nodes and edges arrays');
     if (opts.edgeTypes !== undefined) {
       if (!isPlainObject(opts.edgeTypes)) throw new TypeError('edgeTypes must be a mapping of relationship types');
       for (const [kind, style] of Object.entries(opts.edgeTypes)) {
@@ -246,12 +245,29 @@ function createOrgChart(window: ChartWindow, document: Document) {
     if (opts.direction !== 't2b' || opts.compact || opts.verticalLevel || opts.draggable || opts.sortableSiblings) {
       throw new Error('Graph mode uses a top-down layout without tree drag or sibling sorting');
     }
+    const graph = indexGraph(data, opts.nodeId, opts.visibleLevel);
+    if (opts.graphDraggable) {
+      for (const [id, vertex] of graph.byId) {
+        const position = vertex.data.graphPosition;
+        if (position === undefined) continue;
+        if (!isPlainObject(position) || !Number.isFinite(position.x) || !Number.isFinite(position.y) ||
+          position.x < 0 || position.y < 0) {
+          throw new TypeError(`Invalid graphPosition for ${id}; expected nonnegative finite x and y coordinates`);
+        }
+        vertex.data.graphPosition = { x: Math.round(position.x), y: Math.round(position.y) };
+      }
+    }
+    return graph;
+  }
+
+  function indexGraph(data: unknown, nodeId: string, visibleLevel = Infinity): GraphModel {
+    if (!isPlainObject(data) || !Array.isArray(data.nodes) || !Array.isArray(data.edges)) throw new TypeError('Graph data requires nodes and edges arrays');
     const graph: GraphModel = { data: { nodes: [], edges: [] }, byId: new Map(), order: [] };
     const validId = (id: unknown): id is OrgChart.Id => typeof id === 'string' ? id.length > 0 : typeof id === 'number' && Number.isFinite(id);
     for (const item of data.nodes) {
-      if (!isPlainObject(item) || !validId(item[opts.nodeId])) throw new TypeError('Graph nodes require a nonempty string or finite numeric ID');
+      if (!isPlainObject(item) || !validId(item[nodeId])) throw new TypeError('Graph nodes require a nonempty string or finite numeric ID');
       if ('children' in item || 'parent_id' in item) throw new Error('Graph nodes use edges, not children or parent_id');
-      const id = String(item[opts.nodeId]);
+      const id = String(item[nodeId]);
       if (graph.byId.has(id)) throw new Error('Duplicate graph node ID: ' + id);
       const record = { ...item };
       graph.data.nodes.push(record);
@@ -284,8 +300,38 @@ function createOrgChart(window: ChartWindow, document: Document) {
       }
     }
     if (graph.order.length !== graph.byId.size) throw new Error('Graph contains a reporting cycle');
-    for (const v of graph.order) if (v.rank + 1 >= opts.visibleLevel) v.collapsed = true;
+    for (const v of graph.order) if (v.rank + 1 >= visibleLevel) v.collapsed = true;
     return graph;
+  }
+
+  function compareGraphs(before: OrgChart.GraphData, after: OrgChart.GraphData,
+    { nodeId = 'id', nodeTitle = 'name' }: OrgChart.ReviewOptions = {}): OrgChart.GraphDiff {
+    const old = indexGraph(before, nodeId), next = indexGraph(after, nodeId);
+    const name = (vertex: GraphVertex | undefined, id: string) => {
+      if (!vertex) return undefined;
+      const value = vertex.data[nodeTitle];
+      if (value !== undefined && typeof value !== 'string') throw new TypeError(`Expected a string ${nodeTitle} on node ${id}`);
+      return value ?? id;
+    };
+    const nodes: OrgChart.NodeDifference[] = [];
+    for (const id of new Set([...old.byId.keys(), ...next.byId.keys()])) {
+      const before = name(old.byId.get(id), id), after = name(next.byId.get(id), id);
+      nodes.push({ id, before, after, status: before === undefined ? 'added' : after === undefined ? 'removed'
+        : before !== after ? 'renamed' : 'unchanged' });
+    }
+    const lookup = (graph: GraphModel, edge: OrgChart.GraphEdge) => {
+      const to = graph.byId.get(String(edge.to));
+      return to && graph.byId.get(String(edge.from))?.children.get(to);
+    };
+    const edges: OrgChart.GraphDiff['edges'] = { started: [], ended: [], changed: [], continuing: [] };
+    for (const edge of old.data.edges) if (!lookup(next, edge)) edges.ended.push(edge);
+    for (const edge of next.data.edges) {
+      const previous = lookup(old, edge);
+      if (!previous) edges.started.push(edge);
+      else if (previous.kind !== edge.kind) edges.changed.push({ before: previous, after: edge });
+      else edges.continuing.push(edge);
+    }
+    return { nodes, edges };
   }
 
   function requireTree(chart: RuntimeChart) {
@@ -365,6 +411,114 @@ function createOrgChart(window: ChartWindow, document: Document) {
     return width;
   }
 
+  type GraphPoint = readonly [number, number];
+  type GraphRect = readonly [number, number, number, number];
+  type GraphSegment = readonly [GraphPoint, GraphPoint];
+  const graphClearance = 8;
+  const graphSegments = (points: GraphPoint[]): GraphSegment[] => points.slice(1).flatMap((b, i) => {
+    const a = points[i];
+    return a[0] === b[0] && a[1] === b[1] ? [] : [[a, b]];
+  });
+  const graphOverlap = (a: number, b: number, c: number, d: number) => Math.min(Math.max(a, b), d) > Math.max(Math.min(a, b), c);
+  const graphBlocked = ([a, b]: GraphSegment, [l, t, r, d]: GraphRect) => a[0] === b[0]
+    ? a[0] > l && a[0] < r && graphOverlap(a[1], b[1], t, d)
+    : a[1] > t && a[1] < d && graphOverlap(a[0], b[0], l, r);
+  const graphPad = ([l, t, r, b]: GraphRect): GraphRect =>
+    [l - graphClearance, t - graphClearance, r + graphClearance, b + graphClearance];
+
+  function routeMovedGraphEdge(start: GraphPoint, end: GraphPoint, obstacles: GraphRect[], occupied: GraphSegment[]) {
+    if ([...start, ...end].some(coordinate => coordinate < 0)) return undefined;
+    const outerX = Math.max(start[0], end[0], ...obstacles.map(r => r[2])) + graphClearance;
+    const outerY = Math.max(start[1], end[1], ...obstacles.map(r => r[3])) + graphClearance;
+    const axis = (i: 0 | 1, outer: number) => [...new Set([0, outer, start[i], end[i],
+      ...obstacles.flatMap(r => [r[i], r[i + 2]])])].filter(n => n >= 0).sort((a, b) => a - b);
+    const xs = axis(0, outerX), ys = axis(1, outerY);
+    const targetX = xs.indexOf(end[0]), targetY = ys.indexOf(end[1]);
+    interface Step { x: number; y: number; dir: number; cost: number; score: number; prev?: Step }
+    const open: Step[] = [], best = new Map<number, number>();
+    const id = (x: number, y: number, dir: number) => (y * xs.length + x) * 2 + dir;
+    function enqueue(x: number, y: number, dir: number, cost: number, prev?: Step) {
+      const key = id(x, y, dir);
+      if (cost >= (best.get(key) ?? Infinity)) return;
+      best.set(key, cost);
+      const step = { x, y, dir, cost, score: cost + Math.abs(xs[x] - end[0]) + Math.abs(ys[y] - end[1]), prev };
+      let i = open.length;
+      while (i > 0) {
+        const parent = (i - 1) >> 1;
+        if (open[parent].score <= step.score) break;
+        open[i] = open[parent]; i = parent;
+      }
+      open[i] = step;
+    }
+    function dequeue() {
+      const first = open[0], last = open.pop()!;
+      if (!open.length) return first;
+      let i = 0;
+      while (i * 2 + 1 < open.length) {
+        let child = i * 2 + 1;
+        if (child + 1 < open.length && open[child + 1].score < open[child].score) child++;
+        if (last.score <= open[child].score) break;
+        open[i] = open[child]; i = child;
+      }
+      open[i] = last;
+      return first;
+    }
+    enqueue(xs.indexOf(start[0]), ys.indexOf(start[1]), 1, 0);
+    while (open.length) {
+      const step = dequeue(), { x, y, dir, cost } = step;
+      if (best.get(id(x, y, dir)) !== cost) continue;
+      if (x === targetX && y === targetY) {
+        const result: GraphPoint[] = [];
+        for (let link: Step | undefined = step; link; link = link.prev) result.push([xs[link.x], ys[link.y]]);
+        return result.reverse();
+      }
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || nx >= xs.length || ny < 0 || ny >= ys.length) continue;
+        const a: GraphPoint = [xs[x], ys[y]], b: GraphPoint = [xs[nx], ys[ny]];
+        if (obstacles.some(rect => graphBlocked([a, b], rect))) continue;
+        const along = dx ? 0 : 1, across = 1 - along;
+        const length = Math.abs(b[along] - a[along]);
+        const crowded = occupied.some(([c, d]) => c[across] === d[across] && Math.abs(a[across] - c[across]) < 5
+          && graphOverlap(a[along], b[along], Math.min(c[along], d[along]), Math.max(c[along], d[along])));
+        enqueue(nx, ny, along, cost + length * (crowded ? 3 : 1) + (along === dir ? 0 : 16), step);
+      }
+    }
+    return undefined;
+  }
+
+  function simplifyGraphRoute(points: GraphPoint[]) {
+    const route: GraphPoint[] = [points[0]];
+    for (const [, b] of graphSegments(points)) {
+      const last = route[route.length - 1], before = route[route.length - 2];
+      if (before && (last[0] === before[0] && last[0] === b[0] || last[1] === before[1] && last[1] === b[1])) {
+        route[route.length - 1] = b;
+      } else route.push(b);
+    }
+    return route;
+  }
+
+  function graphRoutePath(route: GraphPoint[], verticals: GraphSegment[]) {
+    let d = `M ${route[0].join(' ')}`;
+    for (const [a, b] of graphSegments(route)) {
+      if (a[0] === b[0]) { d += ` V ${b[1]}`; continue; }
+      const sign = Math.sign(b[0] - a[0]);
+      const cuts = new Set<number>();
+      for (const [c, e] of verticals) {
+        if ((c[0] - a[0]) * sign > 4 && (b[0] - c[0]) * sign > 4 &&
+          a[1] > Math.min(c[1], e[1]) && a[1] < Math.max(c[1], e[1])) cuts.add(c[0]);
+      }
+      let last = a[0];
+      for (const x of [...cuts].sort((a, b) => sign * (a - b))) {
+        if ((x - last) * sign > 3) d += ` H ${x - sign * 3}`;
+        d += ` M ${x + sign * 3} ${a[1]}`;
+        last = x + sign * 3;
+      }
+      d += ` H ${b[0]}`;
+    }
+    return d;
+  }
+
   function renderGraph(chart: RuntimeChart, el: HTMLElement, graph: GraphModel) {
     const doc = el.ownerDocument, svgNS = 'http://www.w3.org/2000/svg';
     const svg = doc.createElementNS(svgNS, 'svg');
@@ -396,7 +550,8 @@ function createOrgChart(window: ChartWindow, document: Document) {
       toggle.addEventListener('click', () => setGraphCollapsed(chart, card, !v.collapsed));
       toggles.set(v, toggle);
     }
-    const paths: { from: GraphVertex; to: GraphVertex; path: SVGPathElement; hops: GraphHop[] }[] = [];
+    const paths: { from: GraphVertex; to: GraphVertex; path: SVGPathElement; hops: GraphHop[];
+      route?: GraphPoint[]; basePath?: string; crossedPath?: string }[] = [];
     const gaps: GraphHop[][] = ranks.map(() => []);
     const styles = new Map(Object.entries(chart.options.edgeTypes ?? {}));
     const kinds = new Set<string>();
@@ -461,6 +616,85 @@ function createOrgChart(window: ChartWindow, document: Document) {
     el.addEventListener('focusout', e => { if (!vertexAt(e.relatedTarget)) highlight(); });
     el.addEventListener('click', e => highlight(vertexAt(e.target)));
     el.addEventListener('keydown', e => { if (e.key === 'Escape') highlight(); });
+
+    const movable = chart.options.graphDraggable;
+    const baseRects = new Map<GraphVertex, GraphRect>();
+    let baseWidth = 0, baseHeight = 0;
+    const shownPaths = () => paths.filter(entry => entry.hops[0].shown);
+    const verticals = (routes: GraphPoint[][]) => routes.flatMap(route =>
+      graphSegments(route).filter(([a, b]) => a[0] === b[0]));
+    type Move = { vertex: GraphVertex; point: GraphPoint; origin: GraphPoint; pointer: number;
+      last: GraphPoint; started: boolean; blocked: boolean };
+    let move: Move | undefined, frame: number | undefined, suppressClick = false;
+    const win = getWindow();
+    const setSize = (width: number, height: number) => {
+      stage.style.width = `${width}px`; stage.style.height = `${height}px`;
+      svg.setAttribute('width', String(width)); svg.setAttribute('height', String(height));
+    };
+    const applyPositions = (preview?: { vertex: GraphVertex; point: GraphPoint }) => {
+      const layout = new Map(baseRects), moved = new Set<GraphVertex>();
+      const routePaths = shownPaths();
+      for (const [v, [l, t, r, b]] of baseRects) {
+        const saved = v.data.graphPosition;
+        const point = preview?.vertex === v ? preview.point : saved && [saved.x, saved.y];
+        if (!point || (point[0] === l && point[1] === t)) continue;
+        const [x, y] = point;
+        layout.set(v, [x, y, x + r - l, y + b - t]);
+        moved.add(v);
+      }
+      const changedRects = [...moved].map(v => graphPad(layout.get(v)!));
+      for (const v of moved) {
+        const [l, t, r, b] = graphPad(layout.get(v)!);
+        for (const [other, rect] of layout) {
+          if (other !== v && graphOverlap(l, r, rect[0], rect[2]) && graphOverlap(t, b, rect[1], rect[3])) return false;
+        }
+      }
+      const routes = new Map<typeof paths[number], GraphPoint[]>();
+      const reroute = [];
+      for (const entry of routePaths) {
+        if (moved.has(entry.from) || moved.has(entry.to) ||
+          graphSegments(entry.route!).some(segment => changedRects.some(rect => graphBlocked(segment, rect)))) {
+          reroute.push(entry);
+        } else routes.set(entry, entry.route!);
+      }
+      const obstacles = [...layout.values()].map(graphPad);
+      const occupied = [...routes.values()].flatMap(graphSegments);
+      for (const entry of reroute) {
+        const route = entry.route!, start = route[0], end = route[route.length - 1];
+        const from = layout.get(entry.from)!, to = layout.get(entry.to)!;
+        const a: GraphPoint = [start[0] + from[0] - baseRects.get(entry.from)![0], from[3]];
+        const b: GraphPoint = [end[0] + to[0] - baseRects.get(entry.to)![0], to[1]];
+        const out: GraphPoint = [a[0], a[1] + graphClearance], into: GraphPoint = [b[0], b[1] - graphClearance];
+        // The short port stubs must clear other cards, even when padded obstacles touch.
+        if ([...layout].some(([v, rect]) => v !== entry.from && graphBlocked([a, out], rect) ||
+          v !== entry.to && graphBlocked([into, b], rect))) return false;
+        const middle = routeMovedGraphEdge(out, into, obstacles, occupied);
+        if (!middle) return false;
+        const nextRoute = simplifyGraphRoute([a, ...middle, b]);
+        routes.set(entry, nextRoute);
+        occupied.push(...graphSegments(nextRoute));
+      }
+      let width = baseWidth, height = baseHeight;
+      for (const [v, [l, t, r, b]] of layout) {
+        const card = cards.get(v)!;
+        if (card.offsetLeft !== l) card.style.left = `${l}px`;
+        if (card.offsetTop !== t) card.style.top = `${t}px`;
+        width = Math.max(width, r); height = Math.max(height, b);
+      }
+      const upright = verticals([...routes.values()]);
+      for (const [entry, route] of routes) {
+        const crossed = graphRoutePath(route, upright);
+        const d = route === entry.route && crossed === entry.crossedPath ? entry.basePath! : crossed;
+        if (entry.path.getAttribute('d') !== d) entry.path.setAttribute('d', d);
+        for (const [x, y] of route) {
+          // Leave space for strokes on a route outside the last row/column.
+          if (x >= width) width = x + 2;
+          if (y >= height) height = y + 2;
+        }
+      }
+      setSize(width, height);
+      return true;
+    };
 
     const draw = () => {
       for (const [v, card] of cards) {
@@ -530,27 +764,36 @@ function createOrgChart(window: ChartWindow, document: Document) {
         }
         tops.push(tops[rank] + heights[rank] + 30 + tracks.length * 8);
       }
+      baseRects.clear();
       let height = 0;
       for (const [v, card] of cards) {
         const s = slots.get(v)!;
-        card.style.left = `${Math.round(s.x - s.width / 2)}px`;
-        card.style.top = `${tops[s.rank]}px`;
-        if (visible.has(v)) height = Math.max(height, tops[s.rank] + s.height);
+        const x = Math.round(s.x - s.width / 2), y = tops[s.rank];
+        card.style.left = `${x}px`;
+        card.style.top = `${y}px`;
+        if (visible.has(v)) {
+          height = Math.max(height, y + s.height);
+          if (movable) baseRects.set(v, [x, y, x + s.width, y + s.height]);
+        }
       }
-      stage.style.width = `${width}px`; stage.style.height = `${height}px`;
-      svg.setAttribute('width', String(width)); svg.setAttribute('height', String(height));
+      baseWidth = width; baseHeight = height;
+      setSize(width, height);
       const color = getWindow().getComputedStyle(el).getPropertyValue('--oc-line-color').trim() || '#ac4444';
       for (const { from, to, hops } of paths) {
         const shown = visible.has(from) && visible.has(to) && !from.collapsed;
         for (const h of hops) h.shown = shown;
       }
       const trackY = (h: GraphHop) => tops[h.a.rank] + heights[h.a.rank] + 16 + h.track * 8;
-      for (const { path, hops } of paths) {
+      for (const entry of paths) {
+        const { path, hops } = entry;
         if (!hops[0].shown) { path.removeAttribute('d'); continue; }
         const first = hops[0];
-        let d = `M ${first.start} ${tops[first.a.rank] + first.a.height}`;
+        const start: GraphPoint = [first.start, tops[first.a.rank] + first.a.height];
+        const points = [start];
+        let d = `M ${start.join(' ')}`;
         for (const h of hops) {
           const y = trackY(h), sign = Math.sign(h.end - h.start);
+          if (movable) points.push([h.start, y], [h.end, y], [h.end, tops[h.b.rank]]);
           d += ` V ${y}`;
           if (sign) {
             const cuts = new Set<number>();
@@ -574,6 +817,14 @@ function createOrgChart(window: ChartWindow, document: Document) {
         path.setAttribute('d', d);
         path.setAttribute('stroke', color);
         path.setAttribute('fill', 'none');
+        if (movable) { entry.route = simplifyGraphRoute(points); entry.basePath = d; }
+      }
+      if (movable) {
+        const shown = shownPaths(), upright = verticals(shown.map(entry => entry.route!));
+        for (const entry of shown) entry.crossedPath = graphRoutePath(entry.route!, upright);
+        const restored = !(move?.started || [...baseRects.keys()].some(v => v.data.graphPosition)) ||
+          applyPositions(move?.started ? { vertex: move.vertex, point: move.last } : undefined);
+        el.classList.toggle('graph-placement-blocked', !restored);
       }
     };
     graph.refresh = () => {
@@ -598,13 +849,88 @@ function createOrgChart(window: ChartWindow, document: Document) {
     };
     draw(); // Measure even the cards that start collapsed.
     graph.refresh();
-    const Resize = getWindow().ResizeObserver;
-    if (Resize) {
-      const observer = new Resize(draw);
-      observer.observe(el);
-      cards.forEach(card => observer.observe(card));
-      graph.dispose = () => observer.disconnect();
+    if (movable) {
+      stage.classList.add('graph-draggable');
+      const local = (event: PointerEvent): GraphPoint => {
+        const point = new win.DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM()!.inverse());
+        return [point.x, point.y];
+      };
+      const notify = (name: string, current: Move) => {
+        const [x, y] = current.last;
+        cards.get(current.vertex)!.dispatchEvent(new win.CustomEvent(name, {
+          bubbles: true, detail: { id: current.vertex.data[chart.options.nodeId], x, y, blocked: current.blocked }
+        }));
+      };
+      const update = (current: Move, point: GraphPoint) => {
+        const [x, y] = current.origin, [sx, sy] = current.point;
+        const next: GraphPoint = [Math.max(0, Math.round(x + point[0] - sx)),
+          Math.max(current.vertex.parents.size ? graphClearance : 0, Math.round(y + point[1] - sy))];
+        current.blocked = !applyPositions({ vertex: current.vertex, point: next });
+        if (!current.blocked) current.last = next;
+        stage.classList.toggle('graph-drop-blocked', current.blocked);
+        if (!current.blocked) notify('orgchart:graphdrag', current);
+      };
+      stage.addEventListener('pointerdown', event => {
+        if (move || event.defaultPrevented || !event.isPrimary || event.button !== 0 || !isElementNode(event.target) ||
+          event.target.closest('button, input, select, textarea, a, [contenteditable], [data-no-graph-drag]')) return;
+        const vertex = vertexAt(event.target);
+        if (!vertex) return;
+        const card = cards.get(vertex)!, origin: GraphPoint = [card.offsetLeft, card.offsetTop];
+        move = { vertex, origin, last: origin, point: local(event), pointer: event.pointerId, started: false, blocked: false };
+        event.target.setPointerCapture(event.pointerId);
+      });
+      stage.addEventListener('pointermove', event => {
+        const current = move;
+        if (!current || current.pointer !== event.pointerId) return;
+        const point = local(event);
+        if (!current.started) {
+          if (Math.hypot(point[0] - current.point[0], point[1] - current.point[1]) < 4) return;
+          stage.classList.add('graph-dragging');
+          current.started = true;
+        }
+        if (frame !== undefined) win.cancelAnimationFrame(frame);
+        frame = win.requestAnimationFrame(() => { frame = undefined; update(current, point); });
+      });
+      const finish = (event: PointerEvent, commit: boolean) => {
+        const current = move;
+        if (!current || event.pointerId !== current.pointer) return;
+        move = undefined;
+        if (!current.started) return;
+        if (frame !== undefined) { win.cancelAnimationFrame(frame); frame = undefined; }
+        if (commit) update(current, local(event));
+        const [x, y] = current.last;
+        const changed = commit && (x !== current.origin[0] || y !== current.origin[1]);
+        if (changed) current.vertex.data.graphPosition = { x, y };
+        stage.classList.remove('graph-dragging', 'graph-drop-blocked');
+        if (commit) {
+          suppressClick = true;
+          win.setTimeout(() => { suppressClick = false; }, 0);
+        } else {
+          applyPositions();
+          current.last = current.origin;
+          notify('orgchart:graphdrag', current);
+        }
+        chart.scheduleMinimapUpdate(true);
+        if (changed) notify('orgchart:graphmove', current);
+      };
+      stage.addEventListener('pointerup', event => finish(event, true));
+      stage.addEventListener('pointercancel', event => finish(event, false));
+      stage.addEventListener('lostpointercapture', event => finish(event, false));
+      stage.addEventListener('click', event => {
+        if (suppressClick) { event.preventDefault(); event.stopPropagation(); }
+      }, true);
     }
+    const Resize = getWindow().ResizeObserver;
+    let observer: ResizeObserver | undefined;
+    if (Resize) {
+      observer = new Resize(draw);
+      observer.observe(el);
+      for (const card of cards.values()) observer.observe(card);
+    }
+    graph.dispose = () => {
+      observer?.disconnect();
+      if (frame !== undefined) win.cancelAnimationFrame(frame);
+    };
   }
 
   function normalizeDatasource(data: OrgChart.DataSource<Record<string, unknown>>, nodeId: string) {
@@ -1578,6 +1904,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
       'sortableSiblings': false,
       'direction': 't2b',
       'pan': false,
+      'graphDraggable': false,
       'minimap': false,
       'zoom': false,
       'zoominLimit': 7,
@@ -2729,7 +3056,8 @@ function createOrgChart(window: ChartWindow, document: Document) {
     //
     getGraph: function (): OrgChart.GraphData {
       if (!this.graph) throw new Error('getGraph() requires a graph datasource');
-      return { nodes: this.graph.data.nodes.map(node => ({ ...node })), edges: this.graph.data.edges.map(edge => ({ ...edge })) };
+      return { nodes: this.graph.data.nodes.map(node => isPlainObject(node.graphPosition)
+        ? { ...node, graphPosition: { ...node.graphPosition } } : { ...node }), edges: this.graph.data.edges.map(edge => ({ ...edge })) };
     },
     getEdges: function (filter: Partial<OrgChart.GraphEdge> = {}): OrgChart.GraphEdge[] {
       if (!this.graph) throw new Error('getEdges() requires a graph datasource');
@@ -5760,7 +6088,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
     ...visibilityMethods, ...dragDropMethods, ...externalDropMethods, ...renderingMethods, ...exportMethods };
   OrgChart.prototype = { constructor: OrgChart, ...methods satisfies Omit<OrgChart, 'chart' | 'chartContainer'> };
 
-  return OrgChart;
+  return Object.assign(OrgChart, { compareGraphs });
 }
 
 interface OrgChart<T extends object = Record<string, unknown>> {
@@ -5821,8 +6149,15 @@ declare namespace OrgChart {
   };
   type Branches<T extends object> = NodeData<T>[] | NodeData<T>[][];
   type GraphEdge = { from: Id; to: Id; kind?: string };
+  type ReviewOptions = { nodeId?: string; nodeTitle?: string };
+  type NodeDifference = { id: string; before?: string; after?: string; status: 'added' | 'removed' | 'renamed' | 'unchanged' };
+  type GraphDiff = { nodes: NodeDifference[]; edges: { started: GraphEdge[]; ended: GraphEdge[];
+    changed: { before: GraphEdge; after: GraphEdge }[]; continuing: GraphEdge[] } };
   type EdgeType = { label?: string; lineStyle?: 'solid' | 'dashed' };
-  type GraphData<T extends object = Record<string, unknown>> = { nodes: (NodeData<T> & { children?: never; parent_id?: never })[]; edges: GraphEdge[] };
+  type GraphPosition = { x: number; y: number };
+  type GraphData<T extends object = Record<string, unknown>> = {
+    nodes: (NodeData<T> & { children?: never; parent_id?: never; graphPosition?: GraphPosition })[]; edges: GraphEdge[];
+  };
   type DataSource<T extends object = Record<string, unknown>> = HTMLUListElement | NodeData<T> | Branches<T> | GraphData<T>;
   type HierarchyNode<T extends object> = T & { id: Id; children?: HierarchyNode<T>[] | HierarchyNode<T>[][] };
   type Hierarchy<T extends object = object> = HierarchyNode<T> | HierarchyNode<T>[][];
@@ -5835,7 +6170,7 @@ declare namespace OrgChart {
     chartContainer?: Container;
     container?: Container;
     direction?: 't2b' | 'b2t' | 'l2r' | 'r2l';
-    pan?: boolean; zoom?: boolean; minimap?: boolean;
+    pan?: boolean; zoom?: boolean; minimap?: boolean; graphDraggable?: boolean;
     zoominLimit?: number; zoomoutLimit?: number;
     draggable?: boolean; drag?: boolean; sortableSiblings?: boolean; toggleSiblingsResp?: boolean;
     visibleLevel?: number | boolean; verticalLevel?: number;
@@ -5853,6 +6188,7 @@ declare namespace OrgChart {
     ChartOptions<T> & ({ chartContainer: Container } | { container: Container });
   type Arguments<T extends object> = [options: Options<T>] | [container: Container, options: ChartOptions<T>];
   interface Constructor {
+    compareGraphs<T extends object>(before: GraphData<T>, after: GraphData<T>, options?: ReviewOptions): GraphDiff;
     new(...args: ListArguments): OrgChart;
     new<T extends object = Record<string, unknown>>(...args: Arguments<T>): OrgChart<T>;
     (...args: ListArguments): OrgChart;
@@ -5862,5 +6198,5 @@ declare namespace OrgChart {
     [container: Container, options: ChartOptions & { data: HTMLUListElement }];
 }
 
-const OrgChart: OrgChart.Constructor = createOrgChart(window, document) as OrgChart.Constructor;
+const OrgChart: OrgChart.Constructor = createOrgChart(globalThis.window, globalThis.document) as OrgChart.Constructor;
 export = OrgChart;

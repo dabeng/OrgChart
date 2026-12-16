@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart: Drag a card and watch SVG lines reroute</title>
+  <link rel="icon" href="img/logo.png">
+  <link rel="stylesheet" href="css/orgchart.css">
+  <link rel="stylesheet" href="css/style.css">
+  <script defer src="theme-picker.js"></script>
+  <style>
+    #chart-container { height: 340px; }
+    #park .title { height: 16px; line-height: 16px; }
+    .routing-target {
+      position: absolute;
+      width: 28px;
+      height: 28px;
+      transform: translate(-50%, -50%);
+      border: 2px dashed #297aa8;
+      border-radius: 50%;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <section class="demo-notes">
+    <h1>Move a card across someone else's line</h1>
+    <ol>
+      <li>Drag the center of <strong>Park</strong> onto the dashed circle on the <strong>A → B</strong> line. Keep holding.</li>
+      <li>Watch <strong>A → B</strong> bend around Park before you release. <strong>C → D</strong> stays in place. Park has no reporting relationships.</li>
+      <li>Release to keep the position. Try moving <strong>B</strong> to see its endpoint follow. Drag empty chart space to pan, or use the wheel to zoom.</li>
+    </ol>
+    <button id="reset" type="button">Reset example</button>
+    <p>Want to edit a connector or add an annotation? Try the <a href="review/relationship-editor.html">relationship editor</a>.</p>
+  </section>
+  <div id="chart-container"></div>
+  <script src="js/orgchart.js"></script>
+  <script>
+    const data = {
+      nodes: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B', graphPosition: { x: 0, y: 170 } },
+        { id: 'c', name: 'C' }, { id: 'd', name: 'D' }, { id: 'park', name: 'Park', graphPosition: { x: 170, y: 130 } }],
+      edges: [{ from: 'a', to: 'b' }, { from: 'c', to: 'd', kind: 'backup' }]
+    };
+    const chart = new OrgChart('#chart-container', { data, graphDraggable: true, pan: true, zoom: true,
+      edgeTypes: { backup: { label: 'Backup', lineStyle: 'dashed' } } });
+    function showTarget() {
+      const line = chart.chart.querySelector('[data-from="a"][data-to="b"]');
+      const point = line.getPointAtLength(line.getTotalLength() / 2);
+      const target = document.createElement('span');
+      target.className = 'routing-target';
+      target.setAttribute('aria-hidden', 'true');
+      target.style.left = `${point.x}px`;
+      target.style.top = `${point.y}px`;
+      line.closest('.graph-stage').append(target);
+    }
+    showTarget();
+    document.getElementById('reset').addEventListener('click', () => {
+      chart.init({ data });
+      showTarget();
+    });
+  </script>
+</body>
+</html>

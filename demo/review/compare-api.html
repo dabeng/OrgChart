@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart: Compare graph snapshots without rendering</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <style>
+    .inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1rem; }
+    label { display: grid; }
+    textarea { box-sizing: border-box; width: 100%; min-height: 16rem; font: .9rem monospace; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <main class="demo-notes">
+    <h1>Compare graph snapshots without rendering</h1>
+    <p><strong>Core idea:</strong> compare identities and directed relationships, not pixels. A team can change its name without becoming a different team. A typed relationship can change duties without ending.</p>
+    <p><strong>Try it:</strong> the loaded example renames Studio, moves line management from Product to Design, changes Programs from backup to owner, and keeps Finance oversight. Edit either JSON input and compare again. Change a name to see a rename; change its stable ID and update its edge endpoints to see removal and addition instead.</p>
+    <p><strong>Use it for:</strong> HRIS reconciliation, service ownership reviews, or a proposed-vs-current approval screen. Call the static API in an application or in Node.js without creating a chart. The result is a diff, not a patch that writes back to the source.</p>
+    <form id="compare">
+      <div class="inputs">
+        <label>Baseline JSON <textarea id="before" spellcheck="false"></textarea></label>
+        <label>Comparison JSON <textarea id="after" spellcheck="false"></textarea></label>
+      </div>
+      <p><button>Compare JSON</button></p>
+    </form>
+    <p role="status" id="status"></p>
+    <h2>API result</h2>
+    <p><code>nodes</code> reports identity and name changes. <code>edges</code> separates started, ended, changed-duty and continuing relationships. A duty change has both <code>before</code> and <code>after</code> records.</p>
+    <pre id="result"></pre>
+    <p><a href="snapshots.html#sample">See how the business reviewer presents this kind of change</a></p>
+  </main>
+  <script src="../js/orgchart.js"></script>
+  <script>
+    const nodes = ['Studio', 'Product', 'Design', 'Programs', 'Finance'].map(name => ({ id: name.toLowerCase(), name }));
+    const edge = (from, kind) => ({ from, to: 'studio', kind });
+    const inputs = [
+      { nodes, edges: [edge('product', 'Line management'), edge('programs', 'Backup'), edge('finance', 'Oversight')] },
+      { nodes: nodes.map(n => n.id === 'studio' ? { ...n, name: 'Design Studio' } : n),
+        edges: [edge('design', 'Line management'), edge('programs', 'Owner'), edge('finance', 'Oversight')] }
+    ];
+    const before = document.getElementById('before'), after = document.getElementById('after');
+    const output = document.getElementById('result'), status = document.getElementById('status');
+    [before, after].forEach((input, i) => { input.value = JSON.stringify(inputs[i], null, 2); });
+    function compare() {
+      output.textContent = '';
+      try {
+        const diff = OrgChart.compareGraphs(JSON.parse(before.value), JSON.parse(after.value));
+        output.textContent = JSON.stringify(diff, null, 2);
+        status.textContent = 'Comparison complete.';
+      } catch (error) {
+        status.textContent = `Comparison failed: ${error.message}`;
+      }
+    }
+    document.getElementById('compare').addEventListener('submit', event => { event.preventDefault(); compare(); });
+    compare();
+  </script>
+</body>
+</html>

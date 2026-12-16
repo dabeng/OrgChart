@@ -143,6 +143,77 @@ const pagePattern = Cypress.expose('collapsePagePattern');
 const pages = allPages.filter((page) => !pagePattern || new RegExp(pagePattern).test(page));
 const directionalPages = ['toggle-sibs-resp.html', 'options-horizontal-template.html', 'options-hybrid-navigation.html'];
 
+if (pages.includes('reorg-timeline.html')) describe('Local snapshot review', () => {
+  const file = (id, graph) => cy.get('#' + id).selectFile({
+    contents: Cypress.Buffer.from(JSON.stringify(graph)), fileName: id + '.json', mimeType: 'application/json'
+  });
+  const compare = () => cy.contains('button', 'Compare snapshots').click();
+  beforeEach(() => cy.visit('demo/review/snapshots.html'));
+
+  it('scopes the map and duty table to one team across both snapshots', () => {
+    cy.viewport(390, 844);
+    const shared = [{ id: 'ops', name: 'Programs' }, { id: 'a', name: 'Product' }, { id: 'b', name: 'Design' }];
+    file('before', { nodes: [...shared, { id: 't', name: 'Studio' }, { id: 'old', name: 'Archive' }],
+      edges: [{ from: 'a', to: 't', kind: 'Line' }, { from: 'ops', to: 't', kind: 'Backup' }, { from: 'a', to: 'old' }] });
+    file('after', { nodes: [...shared, { id: 't', name: 'Design Studio' }, { id: 'new', name: 'Lab' }],
+      edges: [{ from: 'b', to: 't', kind: 'Line' }, { from: 'ops', to: 't', kind: 'Owner' }] });
+    compare();
+    cy.get('#scope').select('t');
+    cy.get('#team-history').should('contain.text', 'Studio → Design Studio');
+    cy.get('#team-managers li').should('have.length', 3);
+    cy.contains('#team-lines tr', 'Programs').should('contain.text', 'Duty changed').and('contain.text', 'Backup').and('contain.text', 'Owner');
+    cy.contains('#team-managers li', 'Product').should('contain.text', 'Ended');
+    cy.contains('#team-managers li', 'Design').should('contain.text', 'Started');
+    cy.get('#org-review').should('not.be.visible');
+    cy.get('#scope').select('old');
+    cy.get('#team-history').should('contain.text', 'removed');
+    cy.get('#team-lines tr').should('have.length', 1).and('contain.text', 'Ended');
+    cy.get('#scope').select('new');
+    cy.get('#team-history').should('contain.text', 'added');
+    cy.get('#team-empty').should('be.visible');
+    cy.get('#team-managers li, #team-lines tr').should('not.exist');
+    cy.get('#scope').select('Entire organization');
+    cy.get('#team-review').should('not.be.visible');
+    cy.get('#roster').should('be.visible').and('contain.text', 'Archive');
+  });
+
+  it('distinguishes renamed units, changed duties, reversed lines and unchanged lines by ID', () => {
+    const nodes = [1, 2, 3, 4].map(id => ({ id, name: 'Team ' + id }));
+    file('before', { nodes, edges: [{ from: 1, to: 2 }, { from: 1, to: 3, kind: 'backup' }, { from: 2, to: 3 }] });
+    file('after', {
+      nodes: [{ id: '1', name: 'One' }, nodes[1], nodes[2], { id: 'new', name: 'Team 4' }],
+      edges: [{ from: 2, to: '1' }, { from: '1', to: 3, kind: 'owner' }, { from: 2, to: 3 }]
+    });
+    compare();
+    cy.get('#summary').should('have.text', '3 roster changes. Reporting lines: 1 ended, 1 started, 1 changed duty, 1 continuing.');
+    cy.contains('#lines tr', 'Duty changed').should('contain.text', 'backup → owner');
+    cy.contains('#roster tr', 'Renamed').should('contain.text', 'Team 1').and('contain.text', 'One');
+    cy.contains('#roster tr', 'Removed').should('contain.text', 'Team 4');
+    cy.contains('#roster tr', 'Added').should('contain.text', 'Team 4');
+    cy.get('#baseline-chart path[data-from="baseline-unit-1"][data-to="baseline-unit-2"][d]').should('be.visible');
+    cy.get('#comparison-chart path[data-from="comparison-unit-2"][data-to="comparison-unit-1"][d]').should('be.visible');
+    cy.contains('button', 'Clear files and report').click();
+    cy.get('#report').should('not.be.visible');
+    cy.get('#roster tr, .graph-chart').should('not.exist');
+  });
+
+  it('rejects invalid snapshots without leaving a stale or partially rendered review', () => {
+    cy.get('#before').selectFile('demo/review/baseline.json');
+    cy.get('#after').selectFile('demo/review/comparison.json');
+    compare();
+    cy.get('#report').should('be.visible');
+    const nodes = [{ id: 'a' }, { id: 'b' }];
+    file('after', { nodes, edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'a' }] });
+    cy.get('#report').should('not.be.visible');
+    compare();
+    cy.get('#message').should('contain.text', 'Comparison:').and('contain.text', 'cycle');
+    cy.get('#report .node, #lines tr').should('not.exist');
+    file('before', { nodes: [{ name: 'No ID' }], edges: [] });
+    compare();
+    cy.get('#message').should('contain.text', 'Baseline:').and('contain.text', 'stable');
+  });
+});
+
 function discoverCases(chart, page) {
   const cases = new Map();
   const completeModes = new Set();
@@ -225,6 +296,152 @@ function exerciseCase(page, testCase) {
 }
 
 const businessGraphCases = {
+  'review/relationship-editor.html'() {
+    const edge = '#working path[data-from="A"][data-to="Y"]';
+    cy.get('#connect').click();
+    cy.get('#working .node[id="A"]').click();
+    cy.get('#working .node[id="Y"]').click();
+    cy.get(edge).should('have.attr', 'd');
+    cy.get('#impact').should('contain.text', 'Moved cards: 3')
+      .and('contain.text', 'Changed existing paths: 7').and('contain.text', 'Added: 1');
+    cy.get('#relationship').should('have.value', 'A:Y');
+    cy.get('#duty').select('Backup');
+    cy.get('#apply').click();
+    cy.get(edge).should('have.attr', 'stroke-dasharray', '6 4');
+    cy.get('#impact').should('contain.text', 'Moved cards: 0').and('contain.text', 'Changed existing paths: 0.');
+    cy.get('#save').click();
+    cy.get('#json').invoke('val').then(text => {
+      expect(JSON.parse(text).edges).to.deep.include({ from: 'A', to: 'Y', kind: 'Backup' });
+    });
+    cy.get('#remove').click();
+    cy.get(edge).should('not.exist');
+    cy.get('#working .node').should('have.length', 6);
+    cy.get('#undo').click();
+    cy.get(edge).should('have.attr', 'stroke-dasharray', '6 4');
+    cy.get('#redo').click();
+    cy.get(edge).should('not.exist');
+    cy.get('#load').click();
+    cy.get(edge).should('have.attr', 'stroke-dasharray', '6 4');
+    cy.get('#to').select('A');
+    cy.get('#from').select('Z');
+    cy.contains('button', 'Add relationship').click();
+    cy.get('#status').should('contain.text', 'reporting cycle');
+    cy.get('#from').select('A');
+    cy.get('#to').select('Y');
+    cy.contains('button', 'Add relationship').click();
+    cy.get('#status').should('contain.text', 'Duplicate graph edge');
+    cy.get('#json').clear().type('{', { parseSpecialCharSequences: false });
+    cy.get('#load').click();
+    cy.get('#status').should('contain.text', 'Cannot load JSON');
+    cy.get(edge).should('have.attr', 'stroke-dasharray', '6 4');
+    cy.get('#placement').select('stable');
+    cy.get('#undo').click();
+    cy.get('#redo').click();
+    cy.get('#impact').should('contain.text', 'Moved cards: 0').and('contain.text', 'Changed existing paths: 0.');
+    cy.get('#shape').select('curve');
+    cy.get(edge).invoke('attr', 'd').should('include', ' C ');
+    cy.get('#batch summary').click();
+    cy.get('#batch-edges input[value="B:X"]').check();
+    cy.get('#batch-edges input[value="B:Y"]').check();
+    cy.get('#batch-preview').should('have.text', 'Change 2 relationship(s) to Backup.');
+    cy.get('#batch-apply').click();
+    cy.get('#working path[data-from="B"][data-kind="Backup"]').should('have.length', 2);
+    cy.get('#undo').click();
+    cy.get('#working path[data-from="B"][data-kind="Backup"]').should('not.exist');
+    cy.get('#batch-action').select('delete-nodes');
+    cy.get('#batch-nodes input').check();
+    cy.get('#batch-preview').should('have.text', 'Keep at least one card.');
+    cy.get('#batch-apply').should('be.disabled');
+    cy.get('#working .node').should('have.length', 6);
+    cy.get('#batch-nodes input').uncheck();
+    cy.get('#batch-nodes input[value="B"]').check();
+    cy.get('#batch-nodes input[value="C"]').check();
+    cy.get('#batch-preview').should('have.text', 'Delete 2 card(s) and 3 incident relationship(s).');
+    cy.get('#batch-apply').click();
+    cy.get('#working .node').should('have.length', 4);
+    cy.get('#working path[data-from="B"], #working path[data-from="C"]').should('not.exist');
+    cy.get('#undo').click();
+    cy.get('#working .node').should('have.length', 6);
+    cy.get('#working path[data-from="B"], #working path[data-from="C"]').should('have.length', 3);
+    cy.get('#preview-print').click();
+    cy.get('#print-sheets .lab-sheet').should('have.length', 3);
+    cy.get('#map-page-1 a[href="#map-page-2"]').first().invoke('attr', 'data-ref').then(ref => {
+      cy.get(`#map-page-2 a[data-ref="${ref}"][href="#map-page-1"]`).should('exist');
+    });
+    cy.get('#from').select('B');
+    cy.get('#to').select('A');
+    cy.contains('button', 'Add relationship').click();
+    cy.get('#routing-status').should('contain.text', 'Cannot retain the sample layout');
+    cy.get('#working path[data-from="B"][data-to="A"]').should('have.attr', 'd');
+    cy.get('#print-map').should('be.disabled');
+    cy.get('#undo').click();
+    cy.get('#routing-status').should('contain.text', 'Sample card positions retained');
+    cy.get('#placement').select('manual');
+    cy.get('#working #Z').then(($card) => {
+      const { offsetLeft: x, offsetTop: y } = $card[0];
+      cy.get('#save').click();
+      cy.get('#json').invoke('val').then((text) => {
+        const saved = JSON.parse(text);
+        saved.nodes.find(node => node.id === 'Z').graphPosition = { x: x + 54, y };
+        cy.get('#json').invoke('val', JSON.stringify(saved));
+      });
+      cy.get('#load').click();
+      cy.get('#working #Z').should(($moved) => expect($moved[0].offsetLeft).to.equal(x + 54));
+      cy.get('#undo').click();
+      cy.get('#working #Z').should(($restored) => expect($restored[0].offsetLeft).to.equal(x));
+      cy.get('#redo').click();
+      cy.get('#working #Z').should(($moved) => expect($moved[0].offsetLeft).to.equal(x + 54));
+    });
+    cy.get('#preview-print').click();
+    cy.get('#print-sheets .lab-sheet').should('have.length', 1);
+  },
+  'live-svg-routing.html'() {
+    cy.get('#park').scrollIntoView().then(($card) => {
+      const card = $card[0];
+      const stage = card.closest('.graph-stage');
+      const target = stage.querySelector('.routing-target');
+      const line = stage.querySelector('[data-from="a"]');
+      const point = line.getPointAtLength(line.getTotalLength() / 2);
+      expect(target.offsetLeft, 'guide x').to.be.closeTo(point.x, 0.5);
+      expect(target.offsetTop, 'guide y').to.be.closeTo(point.y, 0.5);
+    });
+    cy.get('#reset').click();
+    cy.get('#chart-container .routing-target').should('have.length', 1);
+  },
+  'review/compare-api.html'() {
+    cy.get('#result').invoke('text').then(text => {
+      const { nodes, edges } = JSON.parse(text);
+      expect(nodes.find(n => n.id === 'studio')).to.include({ status: 'renamed', after: 'Design Studio' });
+      expect(edges.started[0].from).to.equal('design');
+      expect(edges.ended[0].from).to.equal('product');
+      expect(edges.changed[0].after).to.include({ from: 'programs', kind: 'Owner' });
+      expect(edges.continuing[0].from).to.equal('finance');
+    });
+    cy.get('#after').clear().type('{', { parseSpecialCharSequences: false });
+    cy.contains('button', 'Compare JSON').click();
+    cy.get('#status').should('contain.text', 'Comparison failed');
+    cy.get('#result').should('be.empty');
+  },
+  'review/relationship-booklet.html'() {
+    cy.get('#sheets .book-sheet').should('have.length.greaterThan', 10);
+    cy.get('#print').should('be.enabled');
+    cy.contains('#sheets h3', 'Jobs [Jobs]').closest('.book-sheet')
+      .find('tbody td:last-child').then($cell => {
+        const ref = $cell.find('span').text(), href = $cell.find('a').attr('href');
+        const id = $cell.closest('.book-sheet').attr('id');
+        cy.wrap($cell.find('a')).click();
+        cy.location('hash').should('eq', href);
+        cy.contains(href + ' tbody td:last-child span', ref).parent()
+          .find('a').should('have.attr', 'href', '#' + id);
+      });
+  },
+  'review/snapshots.html'() {
+    cy.get('#try-sample').click();
+    cy.get('#team-root').should('have.text', 'Design Studio [s]');
+    cy.get('#team-lines tr').should('have.length', 3);
+    cy.contains('button', 'Clear files and report').click();
+    cy.get('#report').should('not.be.visible');
+  },
   'joint-ventures.html'() {
     cy.get('#interest').should('have.text', 'Atlas owns 52.5% of Delta across 3 paths.');
     cy.get('#routes').should('contain.text', 'Atlas → Harbor → Foundry → Delta: 60% × 50% × 75% = 22.5%');
@@ -247,22 +464,44 @@ const businessGraphCases = {
     cy.get('#Delta').should('be.visible');
   },
   'reorg-timeline.html'() {
-    cy.get('#as-of').select('2025-03-31');
-    cy.get('#managers').should('have.text', 'Studio reports to Product.');
+    cy.get('#studio-duties').should('have.text', 'Line management: Product → Design. Project delivery: Programs (unchanged).');
+    cy.contains('#ledger tr', 'Ended').should('contain.text', 'Product').and('contain.text', 'Studio');
+    cy.contains('#ledger tr', 'Started').should('contain.text', 'Design').and('contain.text', 'Studio');
+    cy.contains('#ledger tr', 'Project delivery').should('contain.text', 'Programs').and('contain.text', 'Continuing');
+    cy.get('#review-diagram .node').then($nodes => {
+      const positions = () => [...$nodes].map(node => [node.offsetLeft, node.offsetTop]);
+      const initial = positions();
+      cy.get('#baseline').select('2025-04-01');
+      cy.get('#review-summary').should('have.text', '1 ended, 0 started, 6 continuing.');
+      cy.get('#baseline').select('2025-03-31');
+      cy.get('#as-of').select('2025-03-31');
+      cy.get('#review-summary').should('have.text', 'No reporting changes. 6 continuing.');
+      cy.get('#review-diagram path[data-from="review-Design"][data-to="review-Studio"]').should('not.be.visible');
+      cy.then(() => expect(positions()).to.deep.equal(initial));
+    });
+    cy.get('#explorer summary').click();
+    cy.get('#managers').should('contain.text', 'Product (Line management)').and('not.contain.text', 'Design');
     cy.get('#as-of').select('2025-04-01');
-    cy.get('#managers').should('have.text', 'Studio reports to Product and Design.');
+    cy.get('#managers').should('contain.text', 'Product (Line management)').and('contain.text', 'Design (Line management)');
     cy.get('#Product .graph-toggle').click();
     cy.get('#Studio').should('be.visible');
     cy.get('#Design .graph-toggle').click();
+    cy.get('#Studio').should('be.visible');
+    cy.get('#Programs .graph-toggle').click();
     cy.get('#Studio').should('not.be.visible');
+    cy.get('#review-Studio').should('be.visible');
+    cy.get('#ledger tr').should('have.length', 7);
     cy.get('#as-of').select('2025-07-01');
-    cy.get('#managers').should('have.text', 'Studio reports to Design.');
+    cy.get('#managers').should('contain.text', 'Design (Line management)').and('not.contain.text', 'Product');
     cy.get('path[data-from="Product"][data-to="Studio"]').should('not.exist');
     cy.get('path[data-from="Studio"][data-to="Research"][d]').should('exist');
     cy.get('#as-of').select('2025-03-31');
     cy.get('path[data-from="Product"][data-to="Studio"][d]').should('exist');
   },
   'service-coverage.html'() {
+    cy.get('#transfer-service').select('service-Access');
+    cy.get('#transfer-result').should('contain.text', 'People: Backup → Owner').and('contain.text', 'IT: Owner → Backup')
+      .and('contain.text', '4 other assignments unchanged');
     cy.get('.graph-lines path[d]').should('have.length', 6);
     cy.get('path[data-from="service-Onboarding"][data-to="team-IT"]').should('have.attr', 'data-kind', 'Backup');
     cy.get('#lens').select('team');
@@ -273,6 +512,11 @@ const businessGraphCases = {
     cy.get('#service-Onboarding').should('not.be.visible');
     cy.get('#backups').uncheck();
     cy.get('.graph-lines path[d]').should('have.length', 3);
+    cy.get('#transfer-after').invoke('attr', 'href').then(url => {
+      const { edges } = JSON.parse(decodeURIComponent(url.slice(url.indexOf(',') + 1)));
+      expect(edges).to.have.length(6);
+      expect(edges).to.deep.include({ from: 'team-People', to: 'service-Access', kind: 'Owner' });
+    });
     cy.get('.graph-lines [data-kind="Backup"]').should('not.exist');
     cy.get('#service-Onboarding').should('be.visible');
     cy.get('#backups').check();
@@ -283,10 +527,20 @@ const businessGraphCases = {
 describe('Demo inventory', () => {
   it('covers exactly the chart pages linked by the demo index', () => {
     cy.visit('demo/index.html');
-    cy.get('#demo-list a[href$=".html"]').should(($links) => {
-      const linked = [...new Set(Array.from($links, (link) => link.getAttribute('href')))];
+    cy.get('#demo-list li > a').should(($links) => {
+      const linked = [...new Set(Array.from($links, (link) => link.getAttribute('href').split('#')[0]))];
       expect(linked.sort()).to.deep.equal(allPages);
     });
+  });
+
+  it('opens a populated team review from the gallery without selecting files', () => {
+    cy.viewport(1280, 900);
+    cy.visit('demo/index.html');
+    cy.contains('#demo-list summary', 'Change review and A4 delivery').click();
+    cy.get('#demo-list a[href="review/snapshots.html#sample"]').click();
+    cy.get('#demo-panel iframe').its('0.contentDocument.body').find('#team-review').should('be.visible')
+      .and('contain.text', 'Design Studio').and('contain.text', 'Continuing');
+    cy.get('#open-demo').should('have.attr', 'href').and('contain', 'review/snapshots.html#sample');
   });
 
   it('shows the selected example and its raw source without resetting the preview', () => {

@@ -1,13 +1,24 @@
 # Option Compatibility Regression
 
-Verified on 2026-10-10 using Node v24.14.0, Mocha, jsdom, and headless Chrome through the existing Puppeteer dependency. The initial audit reproduced 39 failing assertions; runtime fixes and additional workflow regressions are now included in the normal test/build gate.
+## Build verification: 2026-12-16
 
-## Results
+`npm run build` passed on Windows with Node v24.22.1. These are counts from that build, not coverage percentages or totals for the snapshot reviewer alone.
+
+| Suite | Passing |
+| --- | ---: |
+| Mocha compatibility (DOM and browser) | 5,958 |
+| Unit | 245 |
+| Integration | 109 |
+| Cypress E2E (18 specs) | 324 |
+
+Type checks, linting and minification also completed. The [browser regressions](./browser.tests.js) cover the service proposal handoff to a printable booklet, reciprocal sheet references across continuations, and restoration of the selected team's print scope if a row cannot fit on A4.
+
+## Initial option audit: 2026-10-10
+
+The original audit used Node v24.14.0, Mocha, jsdom, and headless Chrome through Puppeteer. It reproduced 39 failing assertions before fixes. The counts below describe that audit:
 
 - All 18 top-level `defaultOptions` keys were included: 153 unordered pairs and 830 representative value combinations. All combinations passed the configuration and supported-workflow matrix, plus one coverage-completeness assertion.
-- The complete compatibility suite has 5,848 passing tests and no failures.
-- The DOM suite has 5,677 passing tests; the browser suite has 171 passing tests.
-- The existing unit/integration baseline remains green: 270 passing.
+- At the end of the audit, 5,848 compatibility tests passed: 5,677 DOM tests and 171 browser tests. The unit/integration baseline had 270 passing tests.
 - All 72 real export checks passed: JSON/UL/family sources, four directions, scales 1/2/3, and PNG/PDF. Scale-3 checks also enable navigation/export options, perform pan/zoom, and click the export button; family cases enable compact layout. Canvas dimensions, all six node colors, PDF headers/page dimensions, filenames, and export-state cleanup are checked.
 - All 128 assignments of seven boolean switches are tested on three datasource types, four directions and three depths: 4,608 structural configurations.
 - A verified 64-profile covering array exercises every one of the eight binary assignments of every triple among 26 public options (2,600 triples), using two representative values per option on JSON/UL/family sources.
@@ -23,15 +34,33 @@ The npm overrides in [package.json](../../package.json) select patched `glob` an
 Engine.IO client. Remove each override once its parent packages accept a fixed version;
 verify Mocha/Jest file discovery and the BrowserSync live-reload connection after changing these ranges.
 
-Run the full regression suite:
+Run the complete build gate, or just its compatibility stage:
+
+```sh
+npm run build
+```
 
 ```sh
 npm run compatibility-tests
 ```
 
-The suite is included in `gulp test` and `npm run build`. It must pass; known conflicts are no longer expected failures. No development server is required for the Puppeteer cases.
+Use `npm run e2e-tests` to run the full Cypress suite independently. For the focused Mocha commands below, first run `npm run addAssets` if the compiled library or demo assets are missing or out of date. No development server is required for the Puppeteer cases.
 
-Run only the passing pairwise matrix:
+The large-export checks decode both the downloaded PNG and the image passed to jsPDF, sample every node in each, and verify that the image fills the PDF page without stretching. Exact PNG bytes are checked against the canvas from **that export**: two independent browser captures can differ at edge pixels even when neither loses a node.
+
+To reproduce the wide chart, 721-node column and connector-style checks:
+
+```sh
+npx mocha test/compatibility/browser.tests.js --grep "large export includes every node|keeps relationship dashes"
+```
+
+To reproduce the booklet handoff, team print scope and A4 pagination checks:
+
+```sh
+npx mocha test/compatibility/browser.tests.js --grep "printable cross-referenced booklet|excludes unrelated units|physical A4"
+```
+
+Run only the pairwise matrix:
 
 ```sh
 npx mocha test/compatibility/options.tests.js --grep "pairwise" --reporter dot
