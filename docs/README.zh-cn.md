@@ -113,6 +113,8 @@ $ npm install orgchart
 可参考这个例子, [在React中使用jQuery Orchart](https://stackblitz.com/edit/vitejs-vite-hqv4nbdt)
 
 ## [gihtub pages实例集合](https://dabeng.github.io/OrgChart/)
+
+每个示例的说明都放在标题下方的蓝色栏内，支持主题切换时，下拉菜单在同一栏的右侧。紧接着是随内容调整高度的交互预览。可通过预览下方的 **Example files** 查看 HTML 和引用的本地源码，切换文件不会重置图表。组件构建产物、共用主题切换脚本和 BrowserSync 开发客户端不单独显示为源码标签页。
 ## [基于嵌套ul的实例集合](https://codepen.io/collection/nWqvzY)
 ## [基于嵌套table的实例集合](https://codepen.io/collection/AWxGVb/) (过时)
 

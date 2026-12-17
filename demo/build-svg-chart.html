@@ -10,7 +10,7 @@
   <script defer src="theme-picker.js"></script>
   <style>
     .builder { position: relative; margin: 1rem auto; max-width: 60rem; border: 1px solid #718096; }
-    .builder-viewport { overflow: auto; max-height: min(800px, 65vh); }
+    .builder-viewport { overflow: auto; max-height: min(800px, calc(var(--demo-viewport-height, 100vh) * .65)); }
     #workspace {
       box-sizing: content-box; width: max-content; min-width: 800px; min-height: 800px; margin-inline: auto;
       background-image: linear-gradient(to right, #71809630 1px, transparent 1px),

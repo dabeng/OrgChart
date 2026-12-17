@@ -559,23 +559,66 @@ describe('Demo inventory', () => {
     cy.visit('demo/index.html');
     cy.contains('#demo-list summary', 'Change review and A4 delivery').click();
     cy.get('#demo-list a[href="review/snapshots.html#sample"]').click();
-    cy.get('#demo-panel iframe').its('0.contentDocument.body').find('#team-review').should('be.visible')
+    cy.get('#demo-preview').its('0.contentDocument.body').find('#team-review').should('be.visible')
       .and('contain.text', 'Design Studio').and('contain.text', 'Continuing');
     cy.get('#open-demo').should('have.attr', 'href').and('contain', 'review/snapshots.html#sample');
   });
 
-  it('shows the selected example and its raw source without resetting the preview', () => {
+  it('puts the notes and full-width chart directly below the title and fits the preview to the content', () => {
     cy.viewport(1280, 900);
-    cy.visit('demo/index.html?demo=vertical-level');
-    cy.get('#demo-list [aria-current="page"]').should('have.attr', 'href', 'vertical-level.html').and('be.visible');
-    cy.get('#demo-panel iframe').its('0.contentDocument.body')
-      .find('.demo-theme-picker select').select('blue');
-    cy.get('#source-tab').click().should('have.attr', 'aria-selected', 'true');
-    cy.get('#source-code').should('contain.text', "'verticalLevel': 3").and('contain.text', '<script');
-    cy.get('#source-code script').should('not.exist');
-    cy.get('#demo-tab').click();
-    cy.get('#demo-panel iframe').its('0.contentDocument.body')
+    cy.visit('demo/index.html?demo=local-datasource');
+    cy.get('.viewer-heading + iframe#demo-preview + #demo-files').should($frame => {
+      const frame = $frame[0], doc = frame.contentDocument;
+      const notes = doc.querySelector('.demo-notes');
+      const chart = doc.querySelector('#chart-container');
+      expect(notes).not.to.equal(null);
+      expect(notes.querySelector('p').textContent).to.include('local JSON datasource');
+      const themePicker = notes.querySelector('.demo-theme-picker').getBoundingClientRect();
+      const firstLine = doc.createRange();
+      firstLine.selectNodeContents(notes.querySelector('p'));
+      const text = firstLine.getClientRects()[0];
+      expect(text.top).to.be.lessThan(themePicker.bottom);
+      expect(text.bottom).to.be.greaterThan(themePicker.top);
+      expect(text.right).to.be.lessThan(themePicker.left);
+      expect(chart.previousElementSibling).to.equal(notes);
+      expect(frame.clientHeight - chart.getBoundingClientRect().bottom).to.be.within(0, 16);
+      expect(frame.clientWidth).to.be.closeTo(chart.clientWidth, 24);
+    });
+  });
+
+  it('shows named file tabs below the live SVG builder', () => {
+    cy.viewport(1280, 900);
+    cy.visit('demo/index.html?demo=build-svg-chart');
+    cy.get('#source-tabs [role="tab"]').should($tabs => {
+      expect([...$tabs].map(tab => tab.textContent)).to.deep.equal([
+        'build-svg-chart.html', 'relationship-routing.js', 'build-svg-chart.js'
+      ]);
+    });
+    cy.get('#source-panels [role="tabpanel"]:visible code').should('contain.text', '<script')
+      .find('script').should('not.exist');
+    cy.get('#demo-preview').then($frame => {
+      const frame = $frame[0], doc = frame.contentDocument;
+      expect(frame.clientWidth).to.be.closeTo(frame.parentElement.clientWidth, 2);
+      expect(doc.querySelector('.builder').clientWidth).to.be.closeTo(frame.clientWidth, 24);
+      cy.wrap(doc.body).find('.demo-notes ol').should('contain.text', 'onto the grid');
+      cy.wrap(doc.body).find('.demo-notes h1').should('not.be.visible');
+      cy.wrap(doc.body).find('.demo-theme-picker select').select('blue');
+    });
+    cy.contains('#source-tabs [role="tab"]', 'build-svg-chart.js').click()
+      .should('have.attr', 'aria-selected', 'true');
+    cy.get('#source-panels [role="tabpanel"]:visible code').should('contain.text', 'function addCard');
+    cy.get('#demo-preview').should('be.visible').its('0.contentDocument.body')
       .find('.demo-theme-picker select').should('have.value', 'blue');
+  });
+
+  it('resolves sibling scripts and styles for examples in nested directories', () => {
+    cy.visit('demo/index.html?demo=review/snapshots');
+    cy.get('#demo-preview').its('0.contentDocument.body').find('.demo-notes a[download]').first()
+      .should('have.prop', 'href').and('match', /\/review\/baseline\.json$/);
+    cy.contains('#source-tabs [role="tab"]', 'booklet.css').click();
+    cy.get('#source-panels [role="tabpanel"]:visible code').should('contain.text', '.book-');
+    cy.contains('#source-tabs [role="tab"]', 'snapshots.js').click();
+    cy.get('#source-panels [role="tabpanel"]:visible code').should('contain.text', 'function trySample');
   });
 
   it('closes the narrow-screen catalog after selecting an example', () => {
@@ -586,7 +629,7 @@ describe('Demo inventory', () => {
     cy.get('#demo-list a[href="ajax-datasource.html"]').click();
     cy.location('search').should('eq', '?demo=ajax-datasource');
     cy.get('#demo-list').should('not.be.visible');
-    cy.get('#demo-panel iframe').should('have.attr', 'src').and('match', /\/ajax-datasource\.html$/);
+    cy.get('#demo-preview').should('have.attr', 'src').and('match', /\/ajax-datasource\.html$/);
   });
 });
 
