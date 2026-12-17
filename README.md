@@ -44,6 +44,8 @@ OrgChart is a browser component for building, exploring and maintaining organiza
 
 **Move cards without changing reporting relationships (unreleased).** Enable `graphDraggable: true` in SVG graph mode for live orthogonal rerouting; `pan: true` separately lets you drag the background. In the [live routing demo](./demo/live-svg-routing.html), drag **Park** onto the dashed circle and keep holding: **A → B** detours while **C → D** stays put. Classic CSS connector demos keep their existing behavior.
 
+**Build an SVG org chart from scratch.** The [blank-canvas builder](./demo/build-svg-chart.html) starts with an 800 × 800 grid centered at the top of the chart container. Drag department, team, and position cards from the toolbar floating inside the container, connect them with solid or dashed reporting lines, then use **Tidy layout** to compact the layers and reroute the lines without changing the relationships.
+
 **Experimental SVG workflow:** The [relationship editor and routing lab](./demo/review/relationship-editor.html) brings manual connections, per-line styling and annotations, batch edits, layout comparison, and a vector A4 map together on a six-card sample. Choose **Drag cards and reroute live** under **Placement** to try moving cards with undo and redo. Right-click a line or open **Line properties** after selecting it; set start and end symbols independently.
 
 In **Layered layout**, drag horizontally within a rank; in **Free layout**, move cards without changing their reporting relationships. Arrows always point from manager to report, independently of custom endpoint symbols. The printed map uses the same convention.

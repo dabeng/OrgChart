@@ -25,6 +25,7 @@ const optionValues = {
   sortableSiblings: [false, true],
   direction: ['t2b', 'b2t', 'l2r', 'r2l'],
   pan: [false, true],
+  graphDraggable: [false, true, 'horizontal'],
   minimap: [false, true],
   zoom: [false, true],
   zoominLimit: [2.5, 7],
@@ -207,10 +208,8 @@ describe('orgchart option compatibility', function () {
   describe('pairwise configuration and supported workflows', function () {
     const optionNames = Object.keys(defaultOptions);
 
-    it('covers every defaultOptions key and all 171 unordered pairs', function () {
-      chai.expect(Object.keys(optionValues)).to.have.members(optionNames);
-      chai.expect(optionNames.length * (optionNames.length - 1) / 2).to.equal(171);
-    });
+    chai.expect(Object.keys(optionValues), 'pairwise test values must cover every default option')
+      .to.have.members(optionNames);
 
     optionNames.forEach(function (firstOption, firstIndex) {
       optionNames.slice(firstIndex + 1).forEach(function (secondOption) {
@@ -235,6 +234,7 @@ describe('orgchart option compatibility', function () {
                   chai.expect(currentChart.options[optionName], optionName).to.deep.equal(expectedOptions[optionName]);
                 });
                 chai.expect(nodeElements.length).to.equal(6);
+                chai.expect(currentChart.chart.querySelector('.graph-draggable')).to.equal(null);
                 chai.expect(rootNode.querySelector('.title').textContent).to.equal(expectedOptions.nodeTitle === 'label' ? 'Label root' : 'Name root');
                 expectedOptions.chartClass.split(' ').filter(Boolean).forEach(function (className) {
                   chai.expect(currentChart.chart.classList.contains(className)).to.equal(true);
@@ -344,8 +344,7 @@ describe('orgchart option compatibility', function () {
       }
       return count % 2 === 1;
     };
-    it('covers all eight assignments for every triple of 27 public options', function () {
-      chai.expect(publicOptions).to.have.length(27);
+    it('covers all eight assignments for every triple of profiled options', function () {
       for (let first = 0; first < publicOptions.length; first += 1) {
         for (let second = first + 1; second < publicOptions.length; second += 1) {
           for (let third = second + 1; third < publicOptions.length; third += 1) {
@@ -382,6 +381,7 @@ describe('orgchart option compatibility', function () {
             sortableSiblings: active.sortableSiblings,
             direction: active.direction ? 'l2r' : 't2b',
             pan: active.pan, minimap: active.minimap, zoom: active.zoom,
+            graphDraggable: active.graphDraggable,
             zoominLimit: active.zoominLimit ? 2.5 : 7,
             zoomoutLimit: active.zoomoutLimit ? 0.6 : 0.5,
             nodeContent: active.nodeContent ? 'name' : undefined,
@@ -393,6 +393,7 @@ describe('orgchart option compatibility', function () {
             verticalLevel: active.verticalLevel ? 3 : undefined
           });
           assertSourceHierarchy(chart, fixture);
+          chai.expect(chart.chart.querySelector('.graph-draggable')).to.equal(null);
           await Promise.resolve();
           chai.expect(chart.chart.dataset.initialized === 'true').to.equal(active.initCompleted);
           const node = chart.chart.querySelector('.node');

@@ -47,6 +47,76 @@ describe('orgchart browser option compatibility', function () {
     }
   });
 
+  it('builds a chart from a blank grid by dragging palette cards and typed reporting lines, then tidies it', async function () {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo', 'build-svg-chart.html')).href);
+    const canvas = await page.$('#workspace');
+    chai.expect(await canvas.evaluate(el => [el.offsetWidth, el.offsetHeight, el.querySelectorAll('.node').length]))
+      .to.deep.equal([800, 800, 0]);
+    const layout = await canvas.evaluate(el => {
+      const grid = el.getBoundingClientRect();
+      const panel = el.closest('.builder').getBoundingClientRect();
+      const toolbar = document.querySelector('#builder-tools').getBoundingClientRect();
+      return { left: grid.left - panel.left, right: panel.right - grid.right, top: grid.top - panel.top,
+        toolbarBottom: panel.bottom - toolbar.bottom, toolbarCenter: (toolbar.left + toolbar.right - panel.left - panel.right) / 2 };
+    });
+    chai.expect(layout.left).to.be.greaterThan(1);
+    chai.expect(layout.left).to.be.closeTo(layout.right, 1);
+    chai.expect(layout.top).to.be.at.most(1);
+    chai.expect(layout.toolbarBottom).to.be.within(1, 32);
+    chai.expect(layout.toolbarCenter).to.be.closeTo(0, 1);
+    const drag = async (from, x, y, onHover) => {
+      const box = await (await page.$(from)).boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(x, y, { steps: 6 });
+      if (onHover) await onHover();
+      await page.mouse.up();
+    };
+    const origin = await canvas.boundingBox();
+    await drag('[data-node="Department"]', origin.x + 275, origin.y + 130, async () => {
+      chai.expect(await page.$eval('.builder-node-preview', el => el.textContent)).to.equal('Department');
+      chai.expect(await page.$('#workspace .node')).to.equal(null);
+    });
+    await drag('[data-node="Team"]', origin.x + 25, origin.y + 105);
+    await drag('[data-node="Position"]', origin.x + 185, origin.y + 12);
+    await drag('[data-node="Team"]', origin.x + 26, origin.y + 106);
+    const cards = () => page.$$eval('#workspace .node', list => list.map(card => ({
+      id: card.id, role: card.dataset.role, x: card.offsetLeft, y: card.offsetTop
+    })).sort((a, b) => a.id.localeCompare(b.id)));
+    const manual = await cards();
+    chai.expect(manual.map(({ role, x, y }) => [role, x, y]))
+      .to.deep.equal([['Department', 275, 130], ['Team', 25, 105], ['Position', 185, 12]]);
+    const connect = async (kind, from, to, onHover) => {
+      await page.click(`[data-edge="${kind}"]`);
+      const box = await (await page.$(`#builder-${to}`)).boundingBox();
+      await drag(`#builder-${from}`, box.x + box.width / 2, box.y + box.height / 2, onHover);
+    };
+    const edges = () => page.$$eval('#workspace path[data-from]', list => list.map(path =>
+      [path.dataset.from, path.dataset.to, path.dataset.kind, path.getAttribute('stroke-dasharray')]).sort());
+    await connect('direct', 1, 2, async () => {
+      chai.expect(await page.$eval('.builder-guide', path => path.getAttribute('stroke-dasharray'))).to.equal('4 3');
+      chai.expect(await page.$('#builder-2.builder-target')).not.to.equal(null);
+      chai.expect(await edges()).to.deep.equal([]);
+    });
+    await connect('matrix', 2, 3);
+    const expected = [['builder-1', 'builder-2', 'direct', null], ['builder-2', 'builder-3', 'matrix', '6 4']];
+    chai.expect(await edges()).to.deep.equal(expected);
+    await connect('direct', 3, 1);
+    chai.expect(await page.$eval('#builder-status', el => el.textContent)).to.include('cycle');
+    chai.expect(await cards()).to.deep.equal(manual);
+    await page.click('#tidy-layout');
+    const layered = await cards();
+    chai.expect(layered[0].y).to.equal(0);
+    chai.expect(layered[1].y).to.be.greaterThan(layered[0].y);
+    chai.expect(layered[2].y).to.be.greaterThan(layered[1].y);
+    chai.expect(layered.map(card => card.x)).to.deep.equal([0, 0, 0]);
+    chai.expect(await edges()).to.deep.equal(expected);
+    chai.expect(await page.$$('#workspace .lab-direction')).to.have.length(2);
+    chai.expect(errors).to.deep.equal([]);
+  });
+
   it('reroutes an unrelated SVG edge around a card before the pointer is released', async function () {
     await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo/live-svg-routing.html')).href);
     const setup = await page.evaluate(() => {

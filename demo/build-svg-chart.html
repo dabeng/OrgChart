@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart: Build an SVG chart from scratch</title>
+  <link rel="icon" href="img/logo.png">
+  <link rel="stylesheet" href="css/orgchart.css">
+  <link rel="stylesheet" href="css/style.css">
+  <script defer src="theme-picker.js"></script>
+  <style>
+    .builder { position: relative; margin: 1rem auto; max-width: 60rem; border: 1px solid #718096; }
+    .builder-viewport { overflow: auto; max-height: min(800px, 65vh); }
+    #workspace {
+      box-sizing: content-box; width: max-content; min-width: 800px; min-height: 800px; margin-inline: auto;
+      background-image: linear-gradient(to right, #71809630 1px, transparent 1px),
+        linear-gradient(to bottom, #71809630 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+    #workspace .orgchart { margin: 0; padding: 0; background: none; }
+    #workspace :is(.graph-toggle, .graph-legend) { display: none; }
+    #workspace .graph-stage > .node { width: 100px; box-sizing: border-box; }
+    #workspace .node .title { width: 100%; }
+    #workspace [data-role="Department"] .title { background: #2d615c; }
+    #workspace [data-role="Team"] .title { background: #275d89; }
+    #workspace [data-role="Position"] .title { background: #684c86; }
+    #workspace[data-no-graph-drag] .node { cursor: crosshair; }
+    #workspace .builder-target { outline: 2px solid #1460a2; outline-offset: 3px; }
+    #workspace .graph-lines:has(.builder-guide) { overflow: visible; }
+    .builder-tools {
+      position: absolute; z-index: 2; bottom: 1rem; left: 50%; transform: translateX(-50%);
+      display: flex; flex-wrap: wrap; gap: .35rem; justify-content: center;
+      width: max-content; max-width: calc(100% - 2rem); box-sizing: border-box; padding: .5rem;
+      border: 1px solid #718096; border-radius: .75rem; background: Canvas; color: CanvasText;
+      box-shadow: 0 2px 8px #0003;
+    }
+    .builder-tools button[aria-pressed="true"] { outline: 2px solid #1460a2; outline-offset: 1px; }
+    .builder-tools [data-node] { cursor: grab; touch-action: none; }
+    .builder-node-preview {
+      position: fixed; z-index: 10; box-sizing: border-box; width: 100px; padding: .25rem;
+      border: 1px dashed #1460a2; background: Canvas; color: CanvasText; opacity: .8; pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <section class="demo-notes">
+    <h1>Build an SVG org chart from scratch</h1>
+    <ol>
+      <li>Drag a <strong>Department</strong>, <strong>Team</strong>, or <strong>Position</strong> from the toolbar onto the grid. You can also select a type and click an empty spot.</li>
+      <li>Choose <strong>Reports to (solid)</strong> or <strong>Matrix reports to (dashed)</strong>. Drag from the manager to the report, or select the two cards in that order. The arrow points at the report; a crossing gap is not a junction.</li>
+      <li>Choose <strong>Move cards</strong> to adjust positions without changing reporting relationships. Choose <strong>Tidy layout</strong> to pack cards into layers and recalculate their orthogonal routes.</li>
+    </ol>
+    <p>In manual placement, card height does not indicate rank. Both line types represent reporting relationships; duplicate connections and cycles are not allowed.</p>
+  </section>
+  <section class="builder" aria-label="Org chart builder">
+    <div class="builder-viewport">
+      <div id="workspace" tabindex="0" aria-label="Chart canvas; press Enter to place the selected node type"></div>
+    </div>
+    <div class="builder-tools" id="builder-tools" role="group" aria-label="Chart editing tools">
+      <button type="button" data-node="Department" aria-pressed="false">Department</button>
+      <button type="button" data-node="Team" aria-pressed="false">Team</button>
+      <button type="button" data-node="Position" aria-pressed="false">Position</button>
+      <button type="button" data-edge="direct" aria-pressed="false">Reports to (solid)</button>
+      <button type="button" data-edge="matrix" aria-pressed="false">Matrix reports to (dashed)</button>
+      <button type="button" id="move-cards" aria-pressed="true">Move cards</button>
+      <button type="button" id="tidy-layout" disabled>Tidy layout</button>
+    </div>
+  </section>
+  <p id="builder-status" class="demo-notes" role="status">Empty canvas. Drag a node type onto the grid.</p>
+  <script src="js/orgchart.js"></script>
+  <script src="review/relationship-routing.js"></script>
+  <script src="build-svg-chart.js"></script>
+</body>
+</html>

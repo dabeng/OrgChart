@@ -73,6 +73,8 @@ OrgChart 是用于构建、浏览和维护组织架构、家谱及其他层级�
 - **保存完整结构，而不只是保存图片。** 可取回[嵌套层级](../demo/get-hierarchy.html)（包括分组家谱）、[平面记录](../demo/get-flat-datasource.html)或含关系类型的完整多主管图数据，供应用保存、重新加载或后续处理。折叠不会丢掉这些数据。
 - **准备纸面关系评审材料。** 尚未发布的 [A4 关系手册示例](../demo/review/relationship-booklet.html)将关系表分页，并用双向跨页索引方便读者在纸上核对。这是独立的评审流程，不是对任意图面的自动分页导出。
 
+**从空白画布搭建。** 在 [SVG 搭建示例](../demo/build-svg-chart.html)中，从容器内的浮动工具栏把卡片拖到 800 × 800 的网格上。空间足够时，网格在顶部水平居中；空间不足时，可在容器内滚动。选择实线或虚线，再从主管拖到下属。**Tidy layout** 只清除手动位置，不改变汇报关系。[示例脚本](../demo/build-svg-chart.js)负责工具栏，通过 `getGraph()`、`OrgChart.compareGraphs()` 和 `init({ data })` 读取、校验并更新图数据；组件本身不内置工具栏。
+
 **SVG 实验流程：** [关系编辑与布线实验台](../demo/review/relationship-editor.html)用六节点样图串起手动连线、单线样式和标注、批量编辑、布线对比及带双向续接编号的 A4 矢量图。右击连线，或选中后打开 **Line properties**，即可编辑单线外观，并分别设置起点和终点符号。不改变默认图表或导出 API。
 
 在[实时布线示例](../demo/live-svg-routing.html)中，把 **Park** 拖到虚线圆圈上但先别松手：**A → B** 会绕开，**C → D** 不变。节点移动是 SVG 图模式的选项；交互式连线编辑、标注和自定义菜单由实验台展示。CSS 连线示例维持原有行为。在实验台中，右击单条连线的目标位置，填写 **New annotation at …% along the line**，再点 **Save**；换个位置重复即可追加标注。要移动节点，请选择 **Placement → Drag cards and reroute live** 并关闭 **Connect on chart**。可用 **Load JSON** 重载已保存的布局，或用 **Preview A4 map** 查看手动布局的单页 A4 矢量图。

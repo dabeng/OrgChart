@@ -296,6 +296,27 @@ function exerciseCase(page, testCase) {
 }
 
 const businessGraphCases = {
+  'build-svg-chart.html'() {
+    cy.get('#workspace .node').should('not.exist');
+    cy.get('#tidy-layout').should('be.disabled');
+    cy.get('[data-node="Team"]').click();
+    cy.get('#workspace').click(10, 100);
+    cy.get('[data-node="Department"]').click();
+    cy.get('#workspace').click(160, 10);
+    cy.get('#workspace .node').should('have.length', 2);
+    cy.get('[data-edge="matrix"]').click();
+    cy.get('#builder-2 .title').click();
+    cy.get('#builder-1 .title').click();
+    const edge = '#workspace [data-from="builder-2"][data-to="builder-1"]';
+    cy.get(edge).should('have.attr', 'stroke-dasharray', '6 4');
+    cy.get('#tidy-layout').click();
+    cy.get(edge).should('have.attr', 'd');
+    cy.get('#workspace .node').should(($cards) => {
+      const [manager, report] = [2, 1].map(id => $cards.toArray().find(card => card.id === `builder-${id}`));
+      expect(manager.offsetLeft).to.equal(report.offsetLeft);
+      expect(manager.offsetTop).to.be.lessThan(report.offsetTop);
+    });
+  },
   'review/relationship-editor.html'() {
     const edge = '#working path[data-from="A"][data-to="Y"]';
     cy.get('#connect').click();
