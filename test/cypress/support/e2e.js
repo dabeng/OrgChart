@@ -27,29 +27,6 @@ beforeEach(() => {
 			headers: { 'access-control-allow-origin': '*' }
 		});
 	});
-	cy.intercept('https://cdnjs.cloudflare.com/ajax/libs/ol3/3.18.2/ol.css', { statusCode: 200, body: '' });
-	cy.intercept('https://cdnjs.cloudflare.com/ajax/libs/ol3/3.18.2/ol.js', {
-		statusCode: 200,
-		headers: { 'content-type': 'application/javascript' },
-		body: '(' + function installMapTestDouble() {
-			class View {
-				constructor(options) { this.center = options.center; }
-				getCenter() { return this.center; }
-				setCenter(center) { this.center = center; }
-				getResolution() { return 1; }
-			}
-			class Map {
-				constructor(options) { this.view = options.view; }
-				getView() { return this.view; }
-				beforeRender() {}
-			}
-			window.ol = {
-				Map, View, layer: { Tile: class {} }, source: { XYZ: class {} },
-				proj: { transform: (coordinates) => coordinates },
-				animation: { pan: () => ({}), bounce: () => ({}) }
-			};
-		}.toString() + ')();'
-	});
 });
 
 // Alternatively you can use CommonJS syntax:

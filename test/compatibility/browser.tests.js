@@ -51,9 +51,12 @@ describe('orgchart browser option compatibility', function () {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo', 'build-svg-chart.html')).href);
+    await page.$eval('.builder', el => el.scrollIntoView({ block: 'center' }));
     const canvas = await page.$('#workspace');
+    const statusHeight = () => page.$eval('#builder-status', el => el.getBoundingClientRect().height);
+    chai.expect(await statusHeight()).to.be.at.most(1);
     chai.expect(await canvas.evaluate(el => [el.offsetWidth, el.offsetHeight, el.querySelectorAll('.node').length]))
-      .to.deep.equal([800, 800, 0]);
+      .to.deep.equal([800, 600, 0]);
     const layout = await canvas.evaluate(el => {
       const grid = el.getBoundingClientRect();
       const panel = el.closest('.builder').getBoundingClientRect();
@@ -75,46 +78,404 @@ describe('orgchart browser option compatibility', function () {
       await page.mouse.up();
     };
     const origin = await canvas.boundingBox();
-    await drag('[data-node="Department"]', origin.x + 275, origin.y + 130, async () => {
-      chai.expect(await page.$eval('.builder-node-preview', el => el.textContent)).to.equal('Department');
+    await drag('[data-node]', origin.x + 275, origin.y + 130, async () => {
+      chai.expect(await page.$eval('.builder-node-preview', el => el.textContent)).to.equal('Node');
       chai.expect(await page.$('#workspace .node')).to.equal(null);
     });
-    await drag('[data-node="Team"]', origin.x + 25, origin.y + 105);
-    await drag('[data-node="Position"]', origin.x + 185, origin.y + 12);
-    await drag('[data-node="Team"]', origin.x + 26, origin.y + 106);
+    await drag('[data-node]', origin.x + 345, origin.y + 310);
+    await drag('[data-node]', origin.x + 185, origin.y + 12);
+    await drag('[data-node]', origin.x + 346, origin.y + 311);
+    await page.mouse.move(0, 0);
+    const cardFace = selector => page.$eval(selector, async card => {
+      await Promise.all(card.getAnimations({ subtree: true }).map(animation => animation.finished));
+      const title = getComputedStyle(card.querySelector('.title'));
+      const surface = getComputedStyle(card.querySelector('.node-surface'));
+      return [title.width, title.height, title.font, title.color, surface.backgroundColor, surface.boxShadow];
+    });
+    chai.expect(await cardFace('[data-node]')).to.deep.equal(await cardFace('#builder-1'));
+    await page.click('#builder-1 .title');
+    await page.hover('#builder-2 .title');
+    chai.expect(await page.$('#builder-1.graph-selected')).not.to.equal(null);
+    const handleOpacity = id => page.$eval(`#builder-${id} .builder-handle`, el => getComputedStyle(el).opacity);
+    chai.expect(await handleOpacity(1)).to.equal('0');
+    chai.expect(await handleOpacity(2)).to.equal('1');
+    chai.expect(await page.$$eval('#workspace .node', cards => cards.every(card => getComputedStyle(card).opacity === '1'))).to.be.true;
+    await page.mouse.move(0, 0);
+    await page.keyboard.press('Tab');
+    chai.expect(await page.$('#builder-1 .builder-handle:focus')).not.to.equal(null);
+    chai.expect(await handleOpacity(1)).to.equal('1');
     const cards = () => page.$$eval('#workspace .node', list => list.map(card => ({
-      id: card.id, role: card.dataset.role, x: card.offsetLeft, y: card.offsetTop
+      id: card.id, name: card.querySelector('.title').textContent, x: card.offsetLeft, y: card.offsetTop
     })).sort((a, b) => a.id.localeCompare(b.id)));
     const manual = await cards();
-    chai.expect(manual.map(({ role, x, y }) => [role, x, y]))
-      .to.deep.equal([['Department', 275, 130], ['Team', 25, 105], ['Position', 185, 12]]);
+    chai.expect(manual.map(({ name, x, y }) => [name, x, y]))
+      .to.deep.equal([['Node 1', 275, 130], ['Node 2', 345, 310], ['Node 3', 185, 12]]);
     const connect = async (kind, from, to, onHover) => {
-      await page.click(`[data-edge="${kind}"]`);
+      await page.hover(`#builder-${from}`);
+      if (kind === 'matrix') await page.keyboard.down('Shift');
       const box = await (await page.$(`#builder-${to}`)).boundingBox();
-      await drag(`#builder-${from}`, box.x + box.width / 2, box.y + box.height / 2, onHover);
+      let preview;
+      await drag(`#builder-${from} .builder-handle`, box.x + box.width / 2, box.y + box.height / 2, async () => {
+        preview = await page.$eval('.builder-guide', path => path.getAttribute('d'));
+        if (onHover) await onHover();
+      });
+      if (kind === 'matrix') await page.keyboard.up('Shift');
+      const edge = await page.$(`#workspace path[data-from="builder-${from}"][data-to="builder-${to}"]`);
+      if (edge) {
+        chai.expect(preview).to.be.a('string').and.not.to.be.empty;
+        chai.expect(await edge.evaluate(path => path.getAttribute('d'))).to.equal(preview);
+      } else chai.expect(preview).to.equal(null);
     };
     const edges = () => page.$$eval('#workspace path[data-from]', list => list.map(path =>
       [path.dataset.from, path.dataset.to, path.dataset.kind, path.getAttribute('stroke-dasharray')]).sort());
     await connect('direct', 1, 2, async () => {
+      chai.expect(await page.$eval('.builder-guide', path => getComputedStyle(path).strokeWidth)).to.equal('2px');
       chai.expect(await page.$eval('.builder-guide', path => path.getAttribute('stroke-dasharray'))).to.equal('4 3');
+      chai.expect(await page.$eval('.builder-guide', path => {
+        const url = getComputedStyle(path).markerEnd.match(/#([^"]+)"\)$/);
+        return url && document.getElementById(url[1]) instanceof SVGMarkerElement;
+      })).to.equal(true);
       chai.expect(await page.$('#builder-2.builder-target')).not.to.equal(null);
       chai.expect(await edges()).to.deep.equal([]);
     });
+    chai.expect(await page.$('#workspace .builder-guide, #workspace .lab-direction')).to.equal(null);
+    chai.expect(await page.$eval('#workspace [data-kind="direct"]', path => getComputedStyle(path).strokeWidth)).to.equal('1px');
+    chai.expect(await page.evaluate(() => getComputedStyle(document.querySelector('#workspace .graph-hit')).strokeWidth)).to.equal('12px');
+    await page.click('#builder-3 .title');
+    chai.expect(await page.$('#builder-3.graph-selected')).not.to.equal(null);
+    chai.expect(await page.$eval('#workspace [data-from="builder-1"][data-to="builder-2"]',
+      path => getComputedStyle(path).opacity)).to.equal('1');
     await connect('matrix', 2, 3);
+    const lineWidths = () => page.$$eval('#workspace path[data-from]', paths => paths.map(path => getComputedStyle(path).strokeWidth));
+    const normalWidths = await lineWidths();
+    await page.click('#builder-2 .title');
+    chai.expect(await page.$('#builder-2.graph-selected')).not.to.equal(null);
+    chai.expect(await lineWidths()).to.deep.equal(normalWidths);
     const expected = [['builder-1', 'builder-2', 'direct', null], ['builder-2', 'builder-3', 'matrix', '6 4']];
     chai.expect(await edges()).to.deep.equal(expected);
     await connect('direct', 3, 1);
     chai.expect(await page.$eval('#builder-status', el => el.textContent)).to.include('cycle');
+    chai.expect(await statusHeight()).to.be.greaterThan(1);
     chai.expect(await cards()).to.deep.equal(manual);
+    await drag('#builder-1', origin.x + 450, origin.y + 180);
+    chai.expect((await cards())[0].x).to.be.greaterThan(manual[0].x);
+    chai.expect(await edges()).to.deep.equal(expected);
     await page.click('#tidy-layout');
+    chai.expect(await statusHeight()).to.be.at.most(1);
     const layered = await cards();
-    chai.expect(layered[0].y).to.equal(0);
+    chai.expect(layered[0].y).to.be.within(10, 40);
     chai.expect(layered[1].y).to.be.greaterThan(layered[0].y);
     chai.expect(layered[2].y).to.be.greaterThan(layered[1].y);
-    chai.expect(layered.map(card => card.x)).to.deep.equal([0, 0, 0]);
+    const root = await (await page.$('#builder-1')).boundingBox();
+    const grid = await canvas.boundingBox();
+    chai.expect(root.x + root.width / 2).to.be.closeTo(grid.x + grid.width / 2, 1);
+    chai.expect(layered.map(card => card.x)).to.deep.equal(layered.map(() => layered[0].x));
+    await page.click('#tidy-layout');
+    chai.expect(await cards()).to.deep.equal(layered);
     chai.expect(await edges()).to.deep.equal(expected);
-    chai.expect(await page.$$('#workspace .lab-direction')).to.have.length(2);
+    chai.expect(await page.$$('#workspace .lab-direction')).to.have.length(1);
+    const hoverLine = async (from = 1) => {
+      const { x, y } = await page.$eval(`#workspace path[data-from="builder-${from}"]`, path => {
+        const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+        return { x: point.x, y: point.y };
+      });
+      await page.mouse.move(x, y);
+    };
+    const accents = new Set();
+    for (const theme of ['green', 'red', 'blue']) {
+      await page.select('.demo-theme-picker select', theme);
+      await page.hover('#builder-1 .title');
+      const dot = await page.$eval('#builder-1 .builder-handle', el => getComputedStyle(el, '::after').backgroundColor);
+      const hit = '.graph-hit[data-edge="builder-1:builder-2"]';
+      chai.expect(await page.$eval(hit, el => getComputedStyle(el).strokeOpacity)).to.equal('0');
+      await hoverLine();
+      const [color, opacity] = await page.$eval(hit, el => [getComputedStyle(el).stroke, Number(getComputedStyle(el).strokeOpacity)]);
+      chai.expect(color).to.equal(dot);
+      chai.expect(opacity).to.be.greaterThan(0).and.lessThan(1);
+      accents.add(dot);
+    }
+    chai.expect(accents.size).to.equal(3);
+    const clickLine = async (button = 'left', from = 1) => {
+      await hoverLine(from);
+      await page.mouse.down({ button });
+      await page.mouse.up({ button });
+    };
+    await clickLine('left', 2);
+    const selectedLine = await page.waitForSelector('#workspace .builder-selected-line');
+    chai.expect(await selectedLine.evaluate(path => getComputedStyle(path).strokeWidth)).to.equal('1.5px');
+    chai.expect(await selectedLine.evaluate(path => path.dataset.from)).to.equal('builder-2');
+    chai.expect(await page.$('#line-actions:popover-open')).to.equal(null);
+    await clickLine('right');
+    chai.expect(await page.$('#line-actions:popover-open')).not.to.equal(null);
+    await page.click('#line-actions [value="matrix"]');
+    await page.click('#line-actions [type="submit"]');
+    chai.expect((await edges())[0][2]).to.equal('matrix');
+    await clickLine('right');
+    chai.expect(await page.$eval('#line-actions', form => form.innerText)).not.to.include('Delete line');
+    await page.keyboard.press('Delete');
+    chai.expect(await edges()).to.have.length(2);
+    await page.click('#line-actions [value="cancel"]');
+    await page.keyboard.press('Delete');
+    chai.expect(await edges()).to.deep.equal(expected.slice(1));
+    await drag('[data-node]', grid.x + 25, grid.y + 110);
+    chai.expect((await cards())[3]).to.include({ x: 25, y: 110 });
+    await drag('#builder-1', grid.x + 135, grid.y + 60);
+    const movedRoot = await (await page.$('#builder-1')).boundingBox();
+    chai.expect(movedRoot.x + movedRoot.width / 2).to.be.closeTo(grid.x + 135, 1);
+    await connect('direct', 1, 2);
+    const beforeDelete = await cards();
+    await clickLine();
+    await page.keyboard.press('Delete');
+    chai.expect(await edges()).to.deep.equal(expected.slice(1));
+    chai.expect(await cards()).to.deep.equal(beforeDelete);
+    await connect('direct', 1, 2);
+    await connect('direct', 4, 3);
+    await page.click('#builder-2 .title');
+    await page.mouse.click(grid.x + 20, grid.y + 20);
+    await page.keyboard.press('Delete');
+    chai.expect(await cards()).to.deep.equal(beforeDelete);
+    await page.click('#builder-2 .title');
+    await page.keyboard.press('Delete');
+    chai.expect(await cards()).to.deep.equal(beforeDelete.filter(card => card.id !== 'builder-2'));
+    chai.expect(await edges()).to.deep.equal([['builder-4', 'builder-3', 'direct', null]]);
     chai.expect(errors).to.deep.equal([]);
+  });
+
+  it('edits independent notes at points on a builder line without committing dismissed drafts', async function () {
+    await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo', 'build-svg-chart.html')).href);
+    await page.$eval('.builder', el => el.scrollIntoView({ block: 'center' }));
+    const grid = await (await page.$('#workspace')).boundingBox();
+    for (const y of [45, 300]) {
+      await page.click('[data-node]');
+      await page.mouse.click(grid.x + grid.width - 120, grid.y + y);
+    }
+    await page.hover('#builder-1 .title');
+    await page.click('#builder-1 .builder-handle');
+    await page.click('#builder-2 .title');
+    const edgePath = '#workspace path[data-from="builder-1"]', note = '.builder-line-note';
+    const field = '#line-actions [name="annotation"]', save = '#line-actions [type="submit"]';
+    const openAt = async fraction => {
+      const { x, y } = await page.$eval(edgePath, (p, t) => {
+        const point = p.getPointAtLength(p.getTotalLength() * t).matrixTransform(p.getScreenCTM());
+        return { x: point.x, y: point.y };
+      }, fraction);
+      await page.mouse.click(x, y, { button: 'right' });
+    };
+    const notes = () => page.$$eval(note, items => items.map(el => el.textContent));
+    const openNote = async () => {
+      const { x, y } = await page.evaluate(selector => {
+        const box = document.querySelector(selector).getBoundingClientRect();
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+      }, note);
+      await page.mouse.click(x, y, { button: 'right' });
+    };
+    const tailSide = () => page.evaluate((selector, edge) => {
+      const bubble = document.querySelector(selector), path = document.querySelector(edge);
+      const anchor = path.getPointAtLength(path.getTotalLength() * .06).matrixTransform(path.getScreenCTM());
+      const box = bubble.getBoundingClientRect();
+      const left = box.right < anchor.x;
+      const x = (anchor.x + (left ? box.right : box.left)) / 2;
+      const y = (anchor.y + (box.bottom < anchor.y ? box.bottom - 5 : box.top + 5)) / 2;
+      // The tail, outside the label's box but between its corner and the line, belongs to the note.
+      if (document.elementFromPoint(x, y) !== bubble) return null;
+      return left ? 'left' : 'right';
+    }, note, edgePath);
+    await openAt(.06);
+    chai.expect(await page.$eval('#line-actions :checked', el => el.value)).to.equal('direct');
+    await page.click('#line-actions [value="matrix"]');
+    await page.type(field, 'At the manager');
+    chai.expect(await page.$eval(edgePath, el => el.dataset.kind)).to.equal('direct');
+    chai.expect(await notes()).to.deep.equal([]);
+    await page.click(save);
+    chai.expect(await page.$eval(edgePath, el => el.dataset.kind)).to.equal('matrix');
+    chai.expect(await notes()).to.deep.equal(['At the manager']);
+    chai.expect(await tailSide()).to.equal('left');
+    // At the overlap the opaque annotation, not the manager card, must win hit testing.
+    chai.expect(await page.evaluate(selector => {
+      const el = document.querySelector(selector);
+      const r = el.getBoundingClientRect(), c = document.querySelector('#builder-1').getBoundingClientRect();
+      const x = Math.max(r.left, c.left) + 1, y = Math.max(r.top, c.top) + 1;
+      return x < Math.min(r.right, c.right) && y < Math.min(r.bottom, c.bottom) && document.elementFromPoint(x, y) === el;
+    }, note)).to.equal(true);
+    await openAt(.08);
+    chai.expect(await page.$eval(field, el => el.value)).to.equal('At the manager');
+    chai.expect(await page.$eval('#line-actions :checked', el => el.value)).to.equal('matrix');
+    await page.type(field, ' - draft');
+    await page.click('#line-actions [value="direct"]');
+    await page.click('#line-actions [value="cancel"]');
+    await openAt(.8);
+    chai.expect(await page.$eval(field, el => el.value)).to.equal('');
+    await page.type(field, 'At the report');
+    await page.click(save);
+    chai.expect(await notes()).to.deep.equal(['At the manager', 'At the report']);
+    await openNote();
+    await page.type(field, ' - discarded');
+    await page.click('#line-actions [value="direct"]');
+    await page.mouse.click(grid.x + 10, grid.y + 10);
+    chai.expect(await page.$('#line-actions:popover-open')).to.equal(null);
+    chai.expect(await page.$eval(edgePath, el => el.dataset.kind)).to.equal('matrix');
+    await openNote();
+    chai.expect(await page.$eval(field, el => el.value)).to.equal('At the manager');
+    await page.$eval(field, el => el.select());
+    await page.keyboard.type('Revised');
+    await page.click(save);
+    await page.click('#tidy-layout');
+    chai.expect(await notes()).to.deep.equal(['Revised', 'At the report']);
+    chai.expect(await tailSide()).to.equal('right');
+    await openNote();
+    await page.$eval(field, el => el.select());
+    await page.keyboard.press('Delete');
+    await page.click(save);
+    chai.expect(await notes()).to.deep.equal(['At the report']);
+  });
+
+  async function familyFixture(positions, edges) {
+    await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo', 'build-svg-chart.html')).href);
+    await page.$eval('.builder', el => el.scrollIntoView({ block: 'center' }));
+    const grid = await (await page.$('#workspace')).boundingBox();
+    const place = async (x, y) => {
+      await page.click('[data-node]');
+      await page.mouse.click(grid.x + x, grid.y + y);
+    };
+    for (const [x, y] of positions) await place(x, y);
+    const beforeEdges = await familyCards();
+    for (const [from, to] of edges) {
+      await page.hover(`#builder-${from} .title`);
+      await page.click(`#builder-${from} .builder-handle`);
+      await page.click(`#builder-${to} .title`);
+    }
+    return { place, grid, beforeEdges };
+  }
+  const familyCards = () => page.$$eval('#workspace .graph-stage > .node', cards =>
+    Object.fromEntries(cards.map(c => [c.id.slice(8), [c.offsetLeft + c.offsetWidth / 2, c.offsetTop]])));
+  const branch = (from, to) => `.builder-branch[data-edge="builder-${from}:builder-${to}"]`;
+  const ends = selector => page.$eval(selector, p => [0, p.getTotalLength()].map(length => {
+    const { x, y } = p.getPointAtLength(length);
+    return [x, y];
+  }));
+  it('box-selects only builder nodes by intersection or containment, in either drag direction', async function () {
+    const { grid, beforeEdges } = await familyFixture([[100, 60], [100, 230], [330, 230]], [[1, 2], [1, 3]]);
+    const selected = () => page.$$eval('#workspace .node:is(.selected, .graph-selected)', list => list.map(el => el.id).sort());
+    const move = ([x, y]) => page.mouse.move(grid.x + x, grid.y + y, { steps: 4 });
+    const dragBox = async (start, end) => { await move(start); await page.mouse.down(); await move(end); };
+    const boxStyle = () => page.$eval('.builder-selection-box', el => {
+      const { width, height } = el.getBoundingClientRect();
+      const { borderTopColor, backgroundColor } = getComputedStyle(el);
+      const accent = getComputedStyle(document.querySelector('#builder-1 .builder-handle'), '::after').backgroundColor;
+      return { width, height, border: borderTopColor, fill: backgroundColor, accent };
+    });
+    const start = [70, 140], end = [368, 300];
+    const [[x, y], [, bottom]] = await ends(branch(1, 2));
+    await page.mouse.click(grid.x + x, grid.y + (y + bottom) / 2);
+    chai.expect(await page.$('.builder-selected-line')).not.to.equal(null);
+    await dragBox(start, end);
+    const green = await boxStyle();
+    chai.expect(green.border).to.equal(green.accent);
+    chai.expect([green.width, green.height]).to.deep.equal([298, 160]);
+    chai.expect(await selected()).to.deep.equal(['builder-2', 'builder-3']);
+    await page.mouse.up();
+    chai.expect(await page.$('.builder-selection-box, .builder-selected-line')).to.equal(null);
+    chai.expect(await selected()).to.deep.equal(['builder-2', 'builder-3']);
+    await page.mouse.click(grid.x + 30, grid.y + 40);
+    chai.expect(await selected()).to.deep.equal([]);
+    await page.keyboard.press('Delete');
+    chai.expect(await familyCards()).to.deep.equal(beforeEdges);
+    await page.select('.demo-theme-picker select', 'red');
+    await page.click('#builder-tools [value="contained"]');
+    await dragBox(end, start);
+    const red = await boxStyle();
+    chai.expect(red.border).to.equal(red.accent).and.not.to.equal(green.border);
+    chai.expect(red.fill).not.to.equal(green.fill);
+    await page.mouse.up();
+    chai.expect(await selected()).to.deep.equal(['builder-2']);
+    await page.keyboard.press('Delete');
+    chai.expect(Object.keys(await familyCards())).to.deep.equal(['1', '3']);
+    chai.expect(await page.$$('#workspace path[data-from]')).to.have.length(1);
+    // A box that crosses only a reporting line selects nothing and cannot delete it.
+    await dragBox([65, 165], [310, 185]);
+    await page.mouse.up();
+    await page.keyboard.press('Delete');
+    chai.expect(await selected()).to.deep.equal([]);
+    chai.expect(await page.$$('#workspace path[data-from]')).to.have.length(1);
+  });
+  it('joins four builder reports on one non-selectable bus and previews the committed fork', async function () {
+    const { place, grid } = await familyFixture([[240, 30], [20, 310], [220, 280], [440, 340], [650, 290]],
+      [[1, 2], [1, 3], [1, 4]]);
+    const manual = await familyCards();
+    await page.hover('#builder-1 .title');
+    const handle = await (await page.$('#builder-1 .builder-handle')).boundingBox();
+    const to = await (await page.$('#builder-5')).boundingBox();
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 });
+    const preview = await page.$eval('.builder-guide', p => Array.from({ length: 60 }, (_, i) => {
+      const { x, y } = p.getPointAtLength(p.getTotalLength() * i / 59);
+      return [x, y];
+    }));
+    await page.mouse.up();
+    chai.expect(await familyCards()).to.deep.equal(manual);
+    const painted = await page.evaluate(points => {
+      const strokes = [...document.querySelectorAll('.builder-bus, .builder-branch[data-edge="builder-1:builder-5"]')];
+      return points.every(([x, y]) => strokes.some(p => p.isPointInStroke(new DOMPoint(x, y))));
+    }, preview);
+    chai.expect(painted).to.equal(true);
+    chai.expect(await page.$$('.builder-bus')).to.have.length(1);
+    const drops = await Promise.all([2, 3, 4, 5].map(i => ends(branch(1, i))));
+    chai.expect(new Set(drops.map(([[, y]]) => y)).size).to.equal(1);
+    drops.forEach(([[x], end], i) => {
+      chai.expect(end).to.deep.equal(manual[i + 2]);
+      chai.expect(x).to.equal(end[0]);
+    });
+    // Drop an unrelated card across the trunk; it must not be pierced by a shared bus.
+    await place(manual[1][0] - 25, manual[1][1] + 85);
+    chai.expect(await page.$('#builder-6')).not.to.equal(null);
+    chai.expect(await page.$('.builder-bus')).to.equal(null);
+    await page.click('#builder-6 .title');
+    await page.keyboard.press('Delete');
+    chai.expect(await page.$$('.builder-bus')).to.have.length(1);
+    await page.click('#tidy-layout');
+    const tidy = await familyCards();
+    chai.expect(tidy[1][0]).to.be.closeTo((tidy[2][0] + tidy[5][0]) / 2, 1);
+    chai.expect(new Set([2, 3, 4, 5].map(i => tidy[i][1])).size).to.equal(1);
+    chai.expect(tidy[3][0] - tidy[2][0]).to.equal(tidy[5][0] - tidy[4][0]);
+    const [[x, bar], [, end]] = await ends(branch(1, 2));
+    const click = (cx, cy, button = 'left') => page.mouse.click(grid.x + cx, grid.y + cy, { button });
+    await click(x, (bar + end) / 2);
+    chai.expect(await page.$('.builder-selected-line')).not.to.equal(null);
+    await click((x + tidy[3][0]) / 2, bar);
+    await page.keyboard.press('Delete');
+    chai.expect(await page.$$('.builder-branch')).to.have.length(4);
+    await click(x, (bar + end) / 2, 'right');
+    await page.type('#line-actions [name="annotation"]', 'first report');
+    await page.click('#line-actions [type="submit"]');
+    chai.expect(await page.$eval('.builder-line-note', n => n.dataset.edge)).to.equal('builder-1:builder-2');
+    await page.click('.builder-line-note');
+    await page.keyboard.press('Delete');
+    chai.expect(await page.$('.builder-line-note')).to.equal(null);
+    chai.expect(await page.$$('.builder-branch')).to.have.length(3);
+    chai.expect(await familyCards()).to.deep.equal(tidy);
+  });
+
+  it('keeps seven manual builder cards still and tidies shared reports between independent managers', async function () {
+    const positions = [[45, 160], [255, 160], [45, 306], [255, 306], [465, 306], [255, 28], [465, 160]];
+    const { beforeEdges } = await familyFixture(positions, [[6, 1], [6, 2], [6, 7], [1, 3], [1, 4], [2, 5], [7, 5]]);
+    chai.expect(await familyCards()).to.deep.equal(beforeEdges);
+    chai.expect(await page.$$('.builder-bus')).to.have.length(2);
+    const [a, b] = await ends(branch(7, 5));
+    chai.expect(a[0]).to.equal(b[0]);
+    chai.expect((await ends(branch(2, 5)))[1][0]).to.be.lessThan(b[0]);
+    await page.click('#tidy-layout');
+    const tidy = await familyCards();
+    chai.expect(await page.$$('.builder-bus')).to.have.length(2);
+    for (const [center, left, right] of [[6, 1, 7], [1, 3, 4], [5, 2, 7]]) {
+      chai.expect(tidy[right][0]).to.be.greaterThan(tidy[left][0]);
+      chai.expect(tidy[center][0]).to.be.closeTo((tidy[left][0] + tidy[right][0]) / 2, 1);
+    }
+    const arrivals = await Promise.all([2, 7].map(i => ends(branch(i, 5))));
+    chai.expect(arrivals[0][1][0]).to.be.lessThan(tidy[5][0]);
+    chai.expect(arrivals[1][1][0]).to.be.greaterThan(tidy[5][0]);
+    await page.click('#tidy-layout');
+    chai.expect(await familyCards()).to.deep.equal(tidy);
   });
 
   it('reroutes an unrelated SVG edge around a card before the pointer is released', async function () {

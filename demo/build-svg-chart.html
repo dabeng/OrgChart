@@ -12,30 +12,90 @@
     .builder { position: relative; margin: 1rem auto; max-width: 60rem; border: 1px solid #718096; }
     .builder-viewport { overflow: auto; max-height: min(800px, calc(var(--demo-viewport-height, 100vh) * .65)); }
     #workspace {
-      box-sizing: content-box; width: max-content; min-width: 800px; min-height: 800px; margin-inline: auto;
-      background-image: linear-gradient(to right, #71809630 1px, transparent 1px),
-        linear-gradient(to bottom, #71809630 1px, transparent 1px);
-      background-size: 20px 20px;
+      box-sizing: content-box; width: max-content; min-width: 800px; min-height: 600px; margin-inline: auto;
+      overflow: visible;
     }
-    #workspace .orgchart { margin: 0; padding: 0; background: none; }
+    #workspace > .orgchart { position: relative; min-width: inherit; min-height: inherit; margin: 0; padding: 0; }
     #workspace :is(.graph-toggle, .graph-legend) { display: none; }
-    #workspace .graph-stage > .node { width: 100px; box-sizing: border-box; }
-    #workspace .node .title { width: 100%; }
-    #workspace [data-role="Department"] .title { background: #2d615c; }
-    #workspace [data-role="Team"] .title { background: #275d89; }
-    #workspace [data-role="Position"] .title { background: #684c86; }
-    #workspace[data-no-graph-drag] .node { cursor: crosshair; }
-    #workspace .builder-target { outline: 2px solid #1460a2; outline-offset: 3px; }
+    #workspace .graph-stage > .node, #builder-tools .node { width: 100px; box-sizing: border-box; }
+    #workspace .node .title, #builder-tools .node .title { display: block; width: 100%; }
+    #workspace .node { overflow: visible; cursor: grab; }
+    #workspace .node.graph-muted, #workspace .graph-lines > path[data-from] { opacity: 1; }
+    #workspace .builder-handle {
+      position: absolute; left: 50%; bottom: 0; transform: translate(-50%, 50%);
+      width: 24px; height: 24px; padding: 0; border: 0; background: transparent;
+      cursor: crosshair; touch-action: none; opacity: 0; pointer-events: none;
+    }
+    .builder-handle::after {
+      content: ""; display: block; margin: auto; width: 10px; height: 10px;
+      border: 2px solid Canvas; border-radius: 50%; background: var(--oc-focus-color);
+    }
+    #workspace .node:hover .builder-handle, #workspace .builder-handle:focus-visible {
+      opacity: 1; pointer-events: auto;
+    }
+    @media (hover: none) {
+      #workspace .node .builder-handle { opacity: 1; pointer-events: auto; }
+    }
+    #workspace [data-kind="direct"] { stroke-width: 1px; }
+    #workspace [data-kind="matrix"] { stroke-width: 2px; }
+    #workspace :is(.builder-bus, .builder-branch) { stroke: var(--oc-line-color); stroke-width: 1px; fill: none; pointer-events: none; }
+    #workspace .graph-hit { pointer-events: stroke; cursor: pointer; stroke: var(--oc-focus-color); stroke-opacity: 0; }
+    #workspace .graph-hit:hover { stroke-opacity: .2; }
+    #workspace .builder-selected-line { stroke: var(--oc-focus-color); stroke-width: 1.5px; }
+    .builder-selection-box {
+      position: absolute; z-index: 20; pointer-events: none; box-sizing: border-box;
+      border: 1px solid var(--oc-focus-color); background: color-mix(in srgb, var(--oc-focus-color) 12%, transparent);
+    }
+    #line-actions {
+      position: fixed; margin: 0; padding: .65rem; max-width: calc(100vw - 1rem);
+      box-sizing: border-box; border: 1px solid #718096; border-radius: .5rem;
+    }
+    #line-actions fieldset { display: flex; gap: .6rem; margin: 0; }
+    #line-actions .note-field { display: grid; gap: .2rem; margin-block: .5rem; }
+    #line-actions .actions { display: flex; justify-content: flex-end; gap: .4rem; }
+    .builder-notes-layer { position: absolute; inset: 0; z-index: 30; pointer-events: none; }
+    .builder-line-note {
+      position: absolute; width: max-content; max-width: 16rem; padding: .25rem .5rem;
+      border: 1px solid var(--oc-focus-color); border-radius: .35rem; background: Canvas; color: CanvasText;
+      box-shadow: var(--oc-node-shadow); font: 12px/1.4 Arial, sans-serif; overflow-wrap: anywhere;
+      pointer-events: auto; cursor: context-menu;
+    }
+    .builder-line-note::before, .builder-line-note::after {
+      content: ""; position: absolute; left: -9px; bottom: -5px; width: 10px; height: 14px;
+      scale: var(--tail-x, 1) var(--tail-y, 1);
+    }
+    .builder-line-note::before { background: var(--oc-focus-color); clip-path: polygon(100% 0, 0 100%, 100% 58%); }
+    .builder-line-note::after { background: Canvas; clip-path: polygon(100% 12%, 36% 77%, 100% 49%); }
+    .builder-line-note[data-left] { --tail-x: -1; }
+    .builder-line-note[data-left]::before, .builder-line-note[data-left]::after { left: auto; right: -9px; }
+    .builder-line-note[data-below] { --tail-y: -1; }
+    .builder-line-note[data-below]::before, .builder-line-note[data-below]::after { bottom: auto; top: -5px; }
+    #workspace .builder-target { outline: 2px solid var(--oc-focus-color); outline-offset: 3px; }
     #workspace .graph-lines:has(.builder-guide) { overflow: visible; }
+    #workspace .builder-guide { stroke: var(--oc-focus-color); marker-end: url(#builder-guide-tip); pointer-events: none; }
+    #route-measure { position: absolute; width: 0; height: 0; contain: strict; visibility: hidden; }
     .builder-tools {
       position: absolute; z-index: 2; bottom: 1rem; left: 50%; transform: translateX(-50%);
-      display: flex; flex-wrap: wrap; gap: .35rem; justify-content: center;
+      display: flex; flex-wrap: wrap; gap: .35rem; justify-content: center; align-items: center;
       width: max-content; max-width: calc(100% - 2rem); box-sizing: border-box; padding: .5rem;
       border: 1px solid #718096; border-radius: .75rem; background: Canvas; color: CanvasText;
       box-shadow: 0 2px 8px #0003;
     }
     .builder-tools button[aria-pressed="true"] { outline: 2px solid #1460a2; outline-offset: 1px; }
-    .builder-tools [data-node] { cursor: grab; touch-action: none; }
+    .builder-tools > .orgchart { display: contents; }
+    .builder-tools fieldset { display: flex; flex-wrap: wrap; gap: .5rem; min-width: 0; margin: 0; padding: 0 .4rem; border: 0; }
+    .builder-tools legend { font-size: .8em; }
+    .builder-tools label { white-space: nowrap; cursor: pointer; }
+    #builder-tools [data-node] {
+      appearance: none; margin: 0; background: transparent; font: inherit; cursor: grab; touch-action: none;
+    }
+    #builder-tools [data-node]:active { cursor: grabbing; }
+    #builder-status { position: absolute; top: .5rem; left: .5rem; pointer-events: none; }
+    #builder-status:not(.builder-error) { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #builder-status.builder-error {
+      max-width: calc(100% - 1rem); box-sizing: border-box; padding: .35rem .6rem;
+      border: 1px solid currentColor; border-radius: .35rem; background: Canvas; color: CanvasText;
+    }
     .builder-node-preview {
       position: fixed; z-index: 10; box-sizing: border-box; width: 100px; padding: .25rem;
       border: 1px dashed #1460a2; background: Canvas; color: CanvasText; opacity: .8; pointer-events: none;
@@ -46,29 +106,56 @@
   <section class="demo-notes">
     <h1>Build an SVG org chart from scratch</h1>
     <ol>
-      <li>Drag a <strong>Department</strong>, <strong>Team</strong>, or <strong>Position</strong> from the toolbar onto the grid. You can also select a type and click an empty spot.</li>
-      <li>Choose <strong>Reports to (solid)</strong> or <strong>Matrix reports to (dashed)</strong>. Drag from the manager to the report, or select the two cards in that order. The arrow points at the report; a crossing gap is not a junction.</li>
-      <li>Choose <strong>Move cards</strong> to adjust positions without changing reporting relationships. Choose <strong>Tidy layout</strong> to pack cards into layers and recalculate their orthogonal routes.</li>
+      <li>Drag the <strong>Node</strong> card from the toolbar onto the grid, or select it and click an empty spot. Drag a node to move it.</li>
+      <li>Hover over a manager or Tab to its connection dot. Drag the dot to a report, or select the dot and then the report. The preview arrow points to the report; a thin solid line keeps the previewed route without the arrow. Hold Shift when starting for a dashed matrix line.</li>
+      <li>Direct reports can share a horizontal bar. Select or right-click the branch leading to a report, not the shared bar. Right-click to change the line type or add a note; clear a note to remove it. Choose <strong>Save</strong> to apply changes, or click outside to discard them.</li>
+      <li>Click a line or node and press <kbd>Delete</kbd> to remove it. Deleting a node removes its lines, not its reports. <strong>Tidy layout</strong> centers the layered chart near the top of the grid without changing relationships.</li>
     </ol>
-    <p>In manual placement, card height does not indicate rank. Both line types represent reporting relationships; duplicate connections and cycles are not allowed.</p>
+    <p>Drag on empty grid space to select nodes, never lines. <strong>Greedy</strong> selects any node the box touches; <strong>Non-greedy</strong> requires the whole node to fit. Click empty space to clear the selection. Card height does not indicate rank; duplicate connections and cycles are not allowed.</p>
   </section>
   <section class="builder" aria-label="Org chart builder">
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <marker id="builder-guide-tip" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto">
+          <path d="M 0 0 L 8 4 L 0 8 Z" fill="context-stroke"/>
+        </marker>
+      </defs>
+    </svg>
     <div class="builder-viewport">
-      <div id="workspace" tabindex="0" aria-label="Chart canvas; press Enter to place the selected node type"></div>
+      <div id="workspace" class="oc-grid-frame" tabindex="0" aria-label="Chart canvas; press Enter to place a selected node">
+        <div id="route-measure" inert></div>
+      </div>
     </div>
     <div class="builder-tools" id="builder-tools" role="group" aria-label="Chart editing tools">
-      <button type="button" data-node="Department" aria-pressed="false">Department</button>
-      <button type="button" data-node="Team" aria-pressed="false">Team</button>
-      <button type="button" data-node="Position" aria-pressed="false">Position</button>
-      <button type="button" data-edge="direct" aria-pressed="false">Reports to (solid)</button>
-      <button type="button" data-edge="matrix" aria-pressed="false">Matrix reports to (dashed)</button>
-      <button type="button" id="move-cards" aria-pressed="true">Move cards</button>
+      <span class="orgchart">
+        <button type="button" class="node" data-node="Node" aria-pressed="false">
+          <span class="node-surface" aria-hidden="true"></span><span class="title">Node</span>
+        </button>
+      </span>
       <button type="button" id="tidy-layout" disabled>Tidy layout</button>
+      <fieldset>
+        <legend>Box selection</legend>
+        <label title="Select nodes the box touches"><input type="radio" name="box-mode" value="greedy" checked> Greedy</label>
+        <label title="Select only fully enclosed nodes"><input type="radio" name="box-mode" value="contained"> Non-greedy</label>
+      </fieldset>
     </div>
+    <div id="builder-status" role="status"></div>
   </section>
-  <p id="builder-status" class="demo-notes" role="status">Empty canvas. Drag a node type onto the grid.</p>
+  <form id="line-actions" popover aria-label="Reporting line properties">
+    <fieldset>
+      <legend>Line type</legend>
+      <label><input type="radio" name="kind" value="direct"> Solid</label>
+      <label><input type="radio" name="kind" value="matrix"> Dashed</label>
+    </fieldset>
+    <label class="note-field">Note at this point <input type="text" name="annotation" maxlength="60"></label>
+    <div class="actions">
+      <button type="button" value="cancel">Cancel</button>
+      <button type="submit">Save</button>
+    </div>
+  </form>
   <script src="js/orgchart.js"></script>
   <script src="review/relationship-routing.js"></script>
+  <script src="builder-layout.js"></script>
   <script src="build-svg-chart.js"></script>
 </body>
 </html>

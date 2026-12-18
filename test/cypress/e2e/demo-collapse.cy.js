@@ -299,13 +299,13 @@ const businessGraphCases = {
   'build-svg-chart.html'() {
     cy.get('#workspace .node').should('not.exist');
     cy.get('#tidy-layout').should('be.disabled');
-    cy.get('[data-node="Team"]').click();
+    cy.get('#builder-tools button').should('have.length', 2);
+    cy.get('[data-node="Node"]').click();
     cy.get('#workspace').click(10, 100);
-    cy.get('[data-node="Department"]').click();
+    cy.get('[data-node="Node"]').click();
     cy.get('#workspace').click(160, 10);
     cy.get('#workspace .node').should('have.length', 2);
-    cy.get('[data-edge="matrix"]').click();
-    cy.get('#builder-2 .title').click();
+    cy.get('#builder-2 .builder-handle').focus().click({ shiftKey: true });
     cy.get('#builder-1 .title').click();
     const edge = '#workspace [data-from="builder-2"][data-to="builder-1"]';
     cy.get(edge).should('have.attr', 'stroke-dasharray', '6 4');
@@ -592,7 +592,7 @@ describe('Demo inventory', () => {
     cy.visit('demo/index.html?demo=build-svg-chart');
     cy.get('#source-tabs [role="tab"]').should($tabs => {
       expect([...$tabs].map(tab => tab.textContent)).to.deep.equal([
-        'build-svg-chart.html', 'relationship-routing.js', 'build-svg-chart.js'
+        'build-svg-chart.html', 'relationship-routing.js', 'builder-layout.js', 'build-svg-chart.js'
       ]);
     });
     cy.get('#source-panels [role="tabpanel"]:visible code').should('contain.text', '<script')

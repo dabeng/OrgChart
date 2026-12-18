@@ -73,7 +73,13 @@ OrgChart 是用來建立、瀏覽和維護組織架構、家譜與其他階層�
 - **儲存完整結構，不只儲存圖片。** 可取回[巢狀階層](../demo/get-hierarchy.html)（包括分組家譜）、[扁平記錄](../demo/get-flat-datasource.html)或含關係類型的完整多主管圖資料，供應用程式儲存、重新載入或後續處理。收合不會遺失這些資料。
 - **準備紙本關係審查資料。** 尚未發布的 [A4 關係手冊範例](../demo/review/relationship-booklet.html)將關係表分頁，以雙向跨頁索引協助讀者在紙上核對。這是獨立的審查流程，不是任意圖面的自動分頁匯出。
 
-**從空白畫布建立。** 在 [SVG 建立範例](../demo/build-svg-chart.html)中，從容器內的浮動工具列把卡片拖到 800 × 800 的格線上。空間足夠時，格線在頂部水平置中；空間不足時，可在容器內捲動。選擇實線或虛線，再從主管拖到下屬。**Tidy layout** 只清除手動位置，不改變匯報關係。[範例指令碼](../demo/build-svg-chart.js)負責工具列，透過 `getGraph()`、`OrgChart.compareGraphs()` 和 `init({ data })` 讀取、驗證並更新圖資料；元件本身不內建工具列。
+**從空白畫布建立。** 在 [SVG 建立範例](../demo/build-svg-chart.html)中，把 **Node** 拖到格線上。拖曳節點本體可移動節點，從主管節點底部的圓點拖到下屬節點即可連線。開始拖曳時按住 Shift 可建立矩陣匯報虛線。點選連線只會選取，以滑鼠右鍵點選連線可開啟屬性選單。選取節點或連線後按 **Delete** 即可刪除；刪除節點會移除相連的線，但保留下屬節點。**Tidy layout** 將整張圖依層級排列，在格線中水平置中、靠上對齊，不改變匯報關係。[範例指令碼](../demo/build-svg-chart.js)負責工具列，透過 `getGraph()`、`OrgChart.compareGraphs()` 和 `init({ data })` 讀取、驗證並更新圖資料；元件本身不內建工具列。
+
+在同一條線的不同位置按右鍵可新增多則標註。每則標註的小尾巴都指向它在線上的位置。在標註或尾巴所指的位置按右鍵可編輯原文；清空文字只會刪除該則標註。**Save** 一併儲存線型與標註，**Cancel**、Esc 或點選選單外皆會捨棄本次修改。
+
+空間足夠時，同一主管下方的直屬部屬共用一條橫線。點選通往部屬的支線即可選取該關係；共用主幹和橫線不會選取任何連線。多位主管通往同一部屬的線會分別接入。手動擺放會保留節點位置；**Tidy layout** 會讓主管在部屬上方置中，並將共同部屬和其主管排列在一起。
+
+從格線空白處拖曳滑鼠可以框選節點。**Greedy（貪婪，預設）** 會選取與矩形相交的節點；**Non-greedy（非貪婪）** 只選取完整落在框內的節點。選取框使用目前的佈景主題色，不會選取連線。點選空白處可取消選取；按 **Delete** 可刪除選取的節點及其相連的線。
 
 **SVG 實驗流程：** [關係編輯與布線實驗台](../demo/review/relationship-editor.html)用六節點範例圖串接手動連線、單線樣式和註記、批次編輯、布線比較及帶有雙向續接編號的 A4 向量圖。在連線上按右鍵，或選取後開啟 **Line properties**，即可編輯單線外觀，並分別設定起點和終點符號。不改變預設圖表或匯出 API。
 
@@ -180,7 +186,7 @@ $ npm install orgchart
 
 - [我想把地理信息集成到組織結構圖裏](https://dabeng.github.io/OrgChart/integrate-map.html)
 
-這裏，我們需要求助于[OpenLayers](https://github.com/openlayers/ol3)。
+[地圖範例](../demo/integrate-map.html)使用 OpenLayers 繪製隨範例提供的美國州界資料（來自 [us-atlas](https://github.com/topojson/us-atlas)）。點選節點即可定位到對應的辦公城市，不需要線上圖磚服務或地圖 API 金鑰。
 
 - [我想編輯組織結構圖的節點或者某個分支](https://dabeng.github.io/OrgChart/edit-chart.html)
 

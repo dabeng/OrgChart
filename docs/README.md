@@ -71,7 +71,13 @@ OrgChart is a browser component for building, exploring and maintaining organiza
 - **Save the complete structure, not just the picture.** Retrieve [nested hierarchy data](../demo/get-hierarchy.html), including grouped family data, [flat records](../demo/get-flat-datasource.html) or the full multi-parent graph with its relationship types. Collapsed branches remain in the data, so an application can save, reload or process the full structure.
 - **Prepare a paper review of the relationships.** The unreleased [A4 relationship booklet example](../demo/review/relationship-booklet.html) paginates relationship tables and uses two-way page references. This is a separate review workflow, not an automatic paginated export of any chart.
 
-**Build from a blank canvas.** In the [SVG builder](../demo/build-svg-chart.html), drag a card type from the toolbar inside the container onto the 800 × 800 grid. The grid is centered at the top when it fits and scrolls within the container when it does not. Choose a solid or dashed reporting line, then drag from the manager to the report. **Tidy layout** discards the manual positions, not the relationships. The [demo controller](../demo/build-svg-chart.js) owns the toolbar and uses `getGraph()`, `OrgChart.compareGraphs()`, and `init({ data })` to read, validate, and update the graph. No toolbar is bundled into the component.
+**Build from a blank canvas.** In the [SVG builder](../demo/build-svg-chart.html), drag **Node** onto the grid. Drag a node to move it, or drag its bottom dot to a report to connect them. Hold Shift when starting for a dashed matrix line. Click a line to select it; right-click it to open its properties. Press **Delete** to remove a selected node or line; deleting a node removes its lines but keeps its reports. **Tidy layout** centers the layered chart near the top of the grid without changing relationships. The [demo controller](../demo/build-svg-chart.js) owns the toolbar and uses `getGraph()`, `OrgChart.compareGraphs()`, and `init({ data })` to read, validate, and update the graph. No toolbar is bundled into the component.
+
+Right-click different points on one line to add multiple notes. Each note has a small tail pointing to its spot on the line. Right-click a note or its anchor to edit it; clear the text to remove just that note. **Save** applies the line type and note together. **Cancel**, Escape, or clicking outside discards the draft.
+
+Direct reports below one manager share a horizontal bar when the space is clear. Click the branch leading to a report to select its relationship; the common trunk and bar do not select a line. Separate managers enter a shared report independently. Manual placement keeps your card positions; **Tidy layout** centers managers over their reports and groups shared reports with their managers.
+
+Drag from empty grid space to box-select nodes. **Greedy** (default) includes nodes the rectangle touches; **Non-greedy** includes only fully enclosed nodes. The box uses the current theme and never selects lines. Click empty space to clear the selection, or press **Delete** to remove the selected nodes and their incident lines.
 
 **Experimental SVG workflow:** The [relationship editor and routing lab](../demo/review/relationship-editor.html) brings manual connections, per-line styling and annotations, batch edits, layout comparison, and a cross-referenced vector A4 map together on a six-card sample. Right-click a line or open **Line properties** after selecting it; set start and end symbols independently. The lab does not change the default chart or export API.
 
@@ -220,7 +226,7 @@ You need to set crossorigin to anonymous for your img tags.
 
 - [I wanna itegrate organization chart with geographic information](https://dabeng.github.io/OrgChart/integrate-map.html)
 
-Here, we fall back on [OpenLayers](https://github.com/openlayers/ol3). It's the most aewsome open-source js library for Web GIS you sholdn't miss.
+The [map demo](../demo/integrate-map.html) uses OpenLayers and bundled US state boundaries from [us-atlas](https://github.com/topojson/us-atlas). Click a node to center the map on its office city. No tile service or map API key is required.
 
 - [I wanna edit orgchart](https://dabeng.github.io/OrgChart/edit-chart.html)
 

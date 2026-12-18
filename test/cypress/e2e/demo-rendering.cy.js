@@ -146,11 +146,28 @@ describe('Demo Rendering and Configuration', () => {
     cy.contains('#chart-container .node .title', 'Lao Lao').should('exist');
   });
 
-  it('renders the map integration page shell without requiring map tiles', () => {
-    cy.visit('demo/integrate-map.html');
-    cy.contains('h1', 'Map Integration Demo').should('be.visible');
-    cy.get('#map').should('exist');
-    cy.get('#chart-container').should('exist');
+  it('shows a full-width header and recenters the bundled map in the gallery', () => {
+    cy.viewport(1280, 900);
+    cy.visit('demo/index.html?demo=integrate-map');
+    const body = () => cy.get('#demo-preview').its('0.contentDocument.body');
+    body().find('.map-city').should('have.length', 9);
+    body().should(bodyEl => {
+      const bounds = selector => bodyEl.querySelector(selector).getBoundingClientRect();
+      expect(bounds('.demo-notes').width).to.be.greaterThan(420);
+      expect(bounds('.demo-notes').left).to.be.closeTo(bounds('#map').left, 1);
+      expect(bounds('.demo-notes').right).to.be.closeTo(bounds('#map').right, 1);
+      const canvas = bodyEl.querySelector('#map canvas');
+      const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      expect(pixels.some((red, i) => i % 4 === 0 && red === 237 && pixels[i + 1] === 242 && pixels[i + 2] === 232),
+        'state polygons are painted').to.equal(true);
+    });
+    body().find('#chart-container').contains('.title', 'Bo Miao').click();
+    body().find('#map').contains('.map-city', 'Detroit').should($label => {
+      const label = $label[0].getBoundingClientRect();
+      const map = $label[0].closest('#map').getBoundingClientRect();
+      expect(label.left + 4).to.be.closeTo(map.left + map.width / 2, 1);
+      expect(label.top + label.height / 2).to.be.closeTo(map.top + map.height / 2, 1);
+    });
   });
 
 });

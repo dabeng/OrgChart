@@ -129,6 +129,7 @@
     for (const resource of doc.querySelectorAll('script[src], link[rel="stylesheet"][href]')) {
       const url = new URL(resource.src || resource.href);
       if (url.origin !== root.origin || !url.pathname.startsWith(root.pathname)) continue;
+      if (url.pathname.startsWith(`${root.pathname}vendor/`)) continue;
       if (resource.tagName === 'SCRIPT' && nonExampleScripts.has(url.pathname.split('/').pop())) continue;
       if (resource.tagName === 'LINK' && url.pathname.startsWith(`${root.pathname}css/`)) continue;
       addFile(url);
