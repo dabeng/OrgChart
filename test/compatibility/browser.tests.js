@@ -456,6 +456,34 @@ describe('orgchart browser option compatibility', function () {
     chai.expect(await familyCards()).to.deep.equal(tidy);
   });
 
+  it('keeps the existing builder fork when a new report sits behind a sibling', async function () {
+    const { place, grid } = await familyFixture([[240, 32], [72, 254], [323, 274], [558, 244]],
+      [[1, 2], [1, 3], [1, 4]]);
+    const fork = () => page.$$eval('.builder-bus, .builder-branch:not([data-edge="builder-1:builder-5"])',
+      paths => paths.map(p => p.getAttribute('d')));
+    const original = await fork();
+    chai.expect(original).to.have.length(4);
+    await place(96, 423);
+    const positions = await familyCards();
+    await page.hover('#builder-1 .title');
+    await page.click('#builder-1 .builder-handle');
+    await page.click('#builder-5 .title');
+    chai.expect(await fork()).to.deep.equal(original);
+    chai.expect(await familyCards()).to.deep.equal(positions);
+    const [tap, end] = await ends(branch(1, 5));
+    chai.expect(tap[1]).to.equal((await ends(branch(1, 2)))[0][1]);
+    chai.expect(end).to.deep.equal(positions[5]);
+    const besideSibling = await page.$eval(branch(1, 5), p => {
+      const { offsetLeft: x, offsetTop: y, offsetWidth: w, offsetHeight: h } = document.querySelector('#builder-2');
+      const points = Array.from({ length: Math.ceil(p.getTotalLength()) }, (_, i) => p.getPointAtLength(i))
+        .filter(q => q.y >= y && q.y <= y + h);
+      return points.length && points.every(q => q.x <= x - 6 || q.x >= x + w + 6);
+    });
+    chai.expect(besideSibling).to.equal(true);
+    await page.mouse.click(grid.x + tap[0], grid.y + positions[2][1]);
+    chai.expect(await page.$eval('.builder-selected-line', p => p.dataset.edge)).to.equal('builder-1:builder-5');
+  });
+
   it('keeps seven manual builder cards still and tidies shared reports between independent managers', async function () {
     const positions = [[45, 160], [255, 160], [45, 306], [255, 306], [465, 306], [255, 28], [465, 160]];
     const { beforeEdges } = await familyFixture(positions, [[6, 1], [6, 2], [6, 7], [1, 3], [1, 4], [2, 5], [7, 5]]);
