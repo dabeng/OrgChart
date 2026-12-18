@@ -567,7 +567,8 @@ describe('Demo inventory', () => {
   it('puts the notes and full-width chart directly below the title and fits the preview to the content', () => {
     cy.viewport(1280, 900);
     cy.visit('demo/index.html?demo=local-datasource');
-    cy.get('.viewer-heading + iframe#demo-preview + #demo-files').should($frame => {
+    cy.get('.viewer-heading + iframe#demo-preview').should($frame => {
+      expect($frame.next().is('#demo-files')).to.equal(true);
       const frame = $frame[0], doc = frame.contentDocument;
       const notes = doc.querySelector('.demo-notes');
       const chart = doc.querySelector('#chart-container');
@@ -598,7 +599,7 @@ describe('Demo inventory', () => {
       .find('script').should('not.exist');
     cy.get('#demo-preview').then($frame => {
       const frame = $frame[0], doc = frame.contentDocument;
-      expect(frame.clientWidth).to.be.closeTo(frame.parentElement.clientWidth, 2);
+      expect(frame.clientWidth).to.be.closeTo($frame.parent().width(), 2);
       expect(doc.querySelector('.builder').clientWidth).to.be.closeTo(frame.clientWidth, 24);
       cy.wrap(doc.body).find('.demo-notes ol').should('contain.text', 'onto the grid');
       cy.wrap(doc.body).find('.demo-notes h1').should('not.be.visible');
