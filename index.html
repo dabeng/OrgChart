@@ -91,6 +91,7 @@
             <li><a href="matrix-reporting.html">Matrix reporting</a></li>
             <li><a href="layered-layout.html">Layered graph layout</a></li>
             <li><a href="live-svg-routing.html">Drag cards and watch SVG lines reroute</a></li>
+            <li><a href="build-svg-chart.html">Build an SVG org chart from scratch</a></li>
             <li><a href="review/relationship-editor.html">Relationship editor and routing lab</a></li>
             <li><a href="joint-ventures.html">Joint ventures and ownership</a></li>
             <li><a href="service-coverage.html">Service owners, backups and handover</a></li>
@@ -138,18 +139,15 @@
     </aside>
     <main id="viewer" hidden>
       <div class="viewer-heading">
-        <h1 id="demo-title"></h1>
+        <h1 id="demo-title" tabindex="-1"></h1>
         <a id="open-demo" target="_blank" rel="noopener">Open standalone</a>
       </div>
-      <div class="tabs" role="tablist" aria-label="Demo view">
-        <button id="demo-tab" type="button" role="tab" aria-selected="true" aria-controls="demo-panel">Demo</button>
-        <button id="source-tab" type="button" role="tab" aria-selected="false" aria-controls="source-panel" tabindex="-1">Source</button>
-      </div>
-      <div id="demo-panel" role="tabpanel" aria-labelledby="demo-tab" tabindex="0"></div>
-      <div id="source-panel" role="tabpanel" aria-labelledby="source-tab" tabindex="0" hidden>
-        <p id="source-status" role="status"></p>
-        <pre hidden><code id="source-code"></code></pre>
-      </div>
+      <iframe id="demo-preview" title="Interactive demo" hidden></iframe>
+      <section id="demo-files" aria-labelledby="demo-files-title">
+        <h2 id="demo-files-title">Example files</h2>
+        <div class="tabs" id="source-tabs" role="tablist" aria-labelledby="demo-files-title"></div>
+        <div id="source-panels"></div>
+      </section>
     </main>
   </div>
 </body>
