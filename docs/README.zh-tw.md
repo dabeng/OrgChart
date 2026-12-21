@@ -148,8 +148,8 @@ $ npm install orgchart
 | [追蹤直接與間接持股（資料：持股明細表；連線：SVG）](../demo/joint-ventures.html) | 投資方透過幾條路徑持有同一家合資公司？沿每條路徑連乘持股比例，再加總為經濟權益。 |
 | [主管交接評審](../demo/reorg-timeline.html) | 選擇兩個日期，在位置不變的圖上查看誰接任直屬主管、誰仍負責專案交付；可將此範例的完整關係清單與圖列印為 A4，不受瀏覽時收合分支的影響。 |
 | [使用自己的快照進行本機評審](../demo/review/snapshots.html) | 在瀏覽器開啟兩份去識別化的 `{ nodes, edges }` 檔，不會上傳。選擇 **Entire organization** 列印完整名冊與關係表，或選擇一個團隊，只列印其直屬主管關係圖與兩期職責對照表。以穩定 ID 識別改名，僅出現在一期的團隊也可選取。附範例檔案。 |
-| [結構化快照比較 API 演練](../demo/review/compare-api.html) | 編輯兩份 JSON，查看團隊改名、直屬主管更替、同一主管職責轉換及職責延續如何回傳。適合 HRIS 匯入對帳或審批頁面整合；比較不等於提交。 |
-| [可跨頁追溯的 A4 關係手冊](../demo/review/relationship-booklet.html) | 開啟即可查看需要續頁的服務責任冊。沿頁碼與同一 R 編號在兩個端點間往返，確認後再列印。適合職責交接及離線評審，不是切割畫布截圖。 |
+| [結構化快照比較 API 演練](../demo/review/compare-api.html) | 編輯兩份 JSON，對照前後組織圖與 API 回傳結果，區分主管更替與同一主管的職責變化。API 本身不依賴圖表渲染。 |
+| [可跨頁追溯的 A4 關係手冊](../demo/review/relationship-booklet.html) | 點選組織圖中的服務直達對應頁，沿頁碼與同一 R 編號在兩個端點間往返，確認後再列印關係索引。 |
 | [查找服務的主責與備援團隊（資料：服務 × 團隊矩陣；連線：SVG）](../demo/service-coverage.html) | 將非空儲存格轉為主責或備援關係，不必修改原表即可切換「找團隊／找服務」，或隱藏備援關係。 |
 
 - [我想平移/縮放組織結構圖，像在地圖應用上那樣](https://dabeng.github.io/OrgChart/pan-zoom.html)

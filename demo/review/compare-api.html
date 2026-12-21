@@ -3,8 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>OrgChart: Compare graph snapshots without rendering</title>
+  <title>OrgChart: Visual snapshot comparison API</title>
+  <link rel="stylesheet" href="../css/orgchart.css">
   <link rel="stylesheet" href="../css/style.css">
+  <link rel="stylesheet" href="review-charts.css">
   <style>
     .inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1rem; }
     label { display: grid; }
@@ -14,10 +16,13 @@
 </head>
 <body>
   <main class="demo-notes">
-    <h1>Compare graph snapshots without rendering</h1>
-    <p><strong>Core idea:</strong> compare identities and directed relationships, not pixels. A team can change its name without becoming a different team. A typed relationship can change duties without ending.</p>
-    <p><strong>Try it:</strong> the loaded example renames Studio, moves line management from Product to Design, changes Programs from backup to owner, and keeps Finance oversight. Edit either JSON input and compare again. Change a name to see a rename; change its stable ID and update its edge endpoints to see removal and addition instead.</p>
-    <p><strong>Use it for:</strong> HRIS reconciliation, service ownership reviews, or a proposed-vs-current approval screen. Call the static API in an application or in Node.js without creating a chart. The result is a diff, not a patch that writes back to the source.</p>
+    <h1>From two snapshots to a change report</h1>
+    <p>Which manager changed, and which one simply took on a new duty? Gray lines continue unchanged. Edit the JSON below and compare again to update both charts and the <a href="#result">API result</a>.</p>
+    <div class="review-pair" id="preview">
+      <section><h3>Before · Baseline</h3><div id="baseline-chart" class="chart-scroll"></div><ul></ul></section>
+      <section><h3>After · Comparison</h3><div id="comparison-chart" class="chart-scroll"></div><ul></ul></section>
+    </div>
+    <p><strong>Try it:</strong> change “Owner” back to “Backup” in the comparison. The Programs line should turn gray.</p>
     <form id="compare">
       <div class="inputs">
         <label>Baseline JSON <textarea id="before" spellcheck="false"></textarea></label>
@@ -27,11 +32,13 @@
     </form>
     <p role="status" id="status"></p>
     <h2>API result</h2>
+    <p><code>OrgChart.compareGraphs(before, after)</code> matches stable IDs without rendering or modifying either snapshot. The charts above illustrate the result.</p>
     <p><code>nodes</code> reports identity and name changes. <code>edges</code> separates started, ended, changed-duty and continuing relationships. A duty change has both <code>before</code> and <code>after</code> records.</p>
     <pre id="result"></pre>
     <p><a href="snapshots.html#sample">See how the business reviewer presents this kind of change</a></p>
   </main>
   <script src="../js/orgchart.js"></script>
+  <script src="review-charts.js"></script>
   <script>
     const nodes = ['Studio', 'Product', 'Design', 'Programs', 'Finance'].map(name => ({ id: name.toLowerCase(), name }));
     const edge = (from, kind) => ({ from, to: 'studio', kind });
@@ -43,14 +50,23 @@
     const before = document.getElementById('before'), after = document.getElementById('after');
     const output = document.getElementById('result'), status = document.getElementById('status');
     [before, after].forEach((input, i) => { input.value = JSON.stringify(inputs[i], null, 2); });
+    const charts = [], preview = document.getElementById('preview');
     function compare() {
+      for (const chart of charts.splice(0)) chart.destroy();
+      preview.hidden = true;
       output.textContent = '';
       try {
-        const diff = OrgChart.compareGraphs(JSON.parse(before.value), JSON.parse(after.value));
+        const baseline = JSON.parse(before.value), comparison = JSON.parse(after.value);
+        const diff = OrgChart.compareGraphs(baseline, comparison);
         output.textContent = JSON.stringify(diff, null, 2);
+        preview.hidden = false;
+        charts.push(drawSnapshot('baseline', baseline));
+        charts.push(drawSnapshot('comparison', comparison));
+        markChanges(diff);
         status.textContent = 'Comparison complete.';
       } catch (error) {
-        status.textContent = `Comparison failed: ${error.message}`;
+        preview.hidden = true;
+        status.textContent = `${output.textContent ? 'Chart preview failed' : 'Comparison failed'}: ${error.message}`;
       }
     }
     document.getElementById('compare').addEventListener('submit', event => { event.preventDefault(); compare(); });

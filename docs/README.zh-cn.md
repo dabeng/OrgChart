@@ -148,8 +148,8 @@ $ npm install orgchart
 | [追踪直接与间接持股（数据：持股明细表；连线：SVG）](../demo/joint-ventures.html) | 投资方通过几条路径持有同一家合资公司？沿每条路径连乘持股比例，再汇总为经济权益。 |
 | [主管交接评审](../demo/reorg-timeline.html) | 选择两个日期，在位置不变的图上查看谁接任直属主管、谁仍负责项目交付；可将此示例的完整关系清单和图打印为 A4，不受浏览时折叠分支的影响。 |
 | [用自己的快照做本地评审](../demo/review/snapshots.html) | 在浏览器中打开两份脱敏的 `{ nodes, edges }` 文件，不上传。选择 **Entire organization** 打印完整名册和关系表，或选择一个团队，只打印其直属主管关系图和两期职责对照表。按稳定 ID 识别改名，只在一期出现的团队也可选择。附样例文件。 |
-| [结构化快照对比 API 演练](../demo/review/compare-api.html) | 编辑两份 JSON，查看团队改名、直属主管更替、同一主管职责转换和职责延续分别如何返回。适合 HRIS 导入对账或审批页面集成；比较不等于提交。 |
-| [可跨页追溯的 A4 关系手册](../demo/review/relationship-booklet.html) | 打开就是需要续页的服务责任册。沿页码和同一 R 编号在两个端点之间往返，确认后再打印。适合职责交接和离线评审，不是对画布截图切片。 |
+| [结构化快照对比 API 演练](../demo/review/compare-api.html) | 编辑两份 JSON，对照前后组织图和 API 返回结果，区分主管更替与同一主管的职责变化。API 本身不依赖图表渲染。 |
+| [可跨页追溯的 A4 关系手册](../demo/review/relationship-booklet.html) | 点击组织图中的服务直达对应页，沿页码和同一 R 编号在两个端点之间往返，确认后再打印关系索引。 |
 | [查找服务的主责与后备团队（数据：服务 × 团队矩阵；连线：SVG）](../demo/service-coverage.html) | 将非空单元格转换为主责或后备关系，无需改表就能切换“找团队／找服务”，或隐藏后备关系。 |
 
 - [我想平移/缩放组织结构图，像在地图应用上那样](https://dabeng.github.io/OrgChart/pan-zoom.html)

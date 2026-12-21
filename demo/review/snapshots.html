@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="../css/orgchart.css">
   <link rel="stylesheet" href="../css/style.css">
   <link rel="stylesheet" href="booklet.css">
+  <link rel="stylesheet" href="review-charts.css">
   <style>
     main { max-width: 62rem; margin: auto; }
     form, label { display: grid; gap: .4rem; }
@@ -17,7 +18,10 @@
     table { width: 100%; border-collapse: collapse; table-layout: fixed; }
     th, td { padding: .35em; border-bottom: 1px solid #ccd3d9; text-align: left; vertical-align: top; }
     #report, #message { overflow-wrap: anywhere; }
-    .chart-scroll { overflow: auto; max-height: 28rem; }
+    #report.book-mode .review-pair { display: none; }
+    #report h2 { margin: 0; font-size: 1.1rem; }
+    #files { grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); align-items: end; }
+    #files label { min-width: 0; }
     #scope { width: fit-content; max-width: 100%; }
     #team-map { margin: 1rem 0; }
     #team-root, #team-map li { border: 1px solid #808b97; padding: .35rem .65rem; width: fit-content; max-width: 100%; box-sizing: border-box; }
@@ -41,29 +45,18 @@
 <body>
   <main>
     <section class="demo-notes screen-only">
-      <a href="../reorg-timeline.html">Back to the Studio handover</a>
       <h1>Review two local organization snapshots</h1>
-      <p>Choose two anonymized <code>{ nodes, edges }</code> JSON files, such as exports from <code>getGraph()</code>.
-        The files are read in this tab, not uploaded or saved. Use the same stable IDs in both files.</p>
-      <p><button id="try-sample" type="button">Try the Studio example without files</button></p>
-      <p>Or download a <a href="baseline.json" download>sample baseline</a> and
-        <a href="comparison.json" download>sample comparison</a> to try a supervisor change and a team rename.</p>
-      <details>
-        <summary>What this review answers</summary>
-        <p>Use it before approving a reorganization or handing off responsibility. Match the same unit by its permanent ID, not its name or position on the chart. In the example, Studio changes its name and line manager; Programs still owns project delivery.</p>
-        <p>Pick a team to discuss only its direct managers, or use <strong>Entire organization</strong> to reconcile both rosters and all supplied relationships. Print the current scope for a meeting; choose the booklet separately when readers must follow relationships across pages. This is a read-only comparison, not a workflow for approving or writing back changes.</p>
-        <p><a href="compare-api.html">Inspect the exact data returned by the API</a> or <a href="relationship-booklet.html">follow a cross-page reference in the print example</a>.</p>
-      </details>
-      <form id="files">
-        <label>Baseline snapshot <input id="before" type="file" accept=".json,application/json" required></label>
-        <label>Comparison snapshot <input id="after" type="file" accept=".json,application/json" required></label>
-        <div><button type="submit">Compare snapshots</button> <button type="reset">Clear files and report</button></div>
-      </form>
+      <p>Compare the charts, then pick a team to check who manages it. Gray lines continue unchanged.</p>
+      <p><button id="try-sample" type="button">Try the Studio example without files</button> or <a href="#files">use your own files</a></p>
       <p role="status" id="message"></p>
     </section>
     <article id="report" class="demo-notes" hidden>
       <h2 id="report-title">Organization change review</h2>
       <p id="sources"></p>
+      <div class="review-pair screen-only">
+        <section><h3>Before · Baseline</h3><div id="baseline-chart" class="chart-scroll"></div><ul></ul></section>
+        <section><h3>After · Comparison</h3><div id="comparison-chart" class="chart-scroll"></div><ul></ul></section>
+      </div>
       <div class="screen-only">
         <label>Review scope <select id="scope"><option value="">Entire organization</option></select></label>
         <p><button type="button" id="book-open" aria-expanded="false">Preview A4 booklet for all nodes</button>
@@ -97,20 +90,35 @@
         <thead><tr><th>Status</th><th>Stable ID</th><th>Baseline name</th><th>Comparison name</th></tr></thead>
         <tbody id="roster"></tbody>
       </table>
-      <section class="screen-only">
-        <h3>Explore each snapshot (not printed)</h3>
-        <h4>Baseline</h4><div id="baseline-chart" class="chart-scroll"></div>
-        <h4>Comparison</h4><div id="comparison-chart" class="chart-scroll"></div>
-      </section>
       </section>
       <section id="book-review" hidden>
         <p id="book-info" class="screen-only" role="status"></p>
         <div id="sheets"></div>
       </section>
     </article>
+    <section class="demo-notes screen-only">
+      <h2>Use your own files</h2>
+      <p>Choose two anonymized <code>{ nodes, edges }</code> JSON files, such as exports from <code>getGraph()</code>.
+        The files are read in this tab, not uploaded or saved. Use the same stable IDs in both files.</p>
+      <p>Or download a <a href="baseline.json" download>sample baseline</a> and
+        <a href="comparison.json" download>sample comparison</a> to try a supervisor change and a team rename.</p>
+      <details>
+        <summary>What this review answers</summary>
+        <p>Use it before approving a reorganization or handing off responsibility. Match the same unit by its permanent ID, not its name or position on the chart. In the example, Studio changes its name and line manager; Programs still owns project delivery.</p>
+        <p>Pick a team to discuss only its direct managers, or use <strong>Entire organization</strong> to reconcile both rosters and all supplied relationships. Print the current scope for a meeting; choose the booklet separately when readers must follow relationships across pages. This is a read-only comparison, not a workflow for approving or writing back changes.</p>
+        <p><a href="compare-api.html">Inspect the exact data returned by the API</a> or <a href="relationship-booklet.html">follow a cross-page reference in the print example</a>.</p>
+      </details>
+      <form id="files">
+        <label>Baseline snapshot <input id="before" type="file" accept=".json,application/json" required></label>
+        <label>Comparison snapshot <input id="after" type="file" accept=".json,application/json" required></label>
+        <div><button type="submit">Compare snapshots</button> <button type="reset">Clear files and report</button></div>
+      </form>
+      <p><a href="../reorg-timeline.html">Back to the Studio handover</a></p>
+    </section>
   </main>
   <script src="../js/orgchart.js"></script>
   <script src="booklet.js"></script>
+  <script src="review-charts.js"></script>
   <script src="snapshots.js"></script>
 </body>
 </html>

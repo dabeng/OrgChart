@@ -141,6 +141,24 @@ function assertSettled(node, targets, expanded) {
 const allPages = Cypress.expose('chartDemoPages');
 const pagePattern = Cypress.expose('collapsePagePattern');
 const pages = allPages.filter((page) => !pagePattern || new RegExp(pagePattern).test(page));
+
+function checkReviewLabels() {
+  const luminance = rgb => {
+    const [r, g, b] = rgb.match(/\d+/g).map(channel => {
+      const value = Number(channel) / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  cy.get('.chart-scroll .node .title, .chart-scroll .node .content').each($field => {
+    const text = $field.find('a').length ? $field.find('a') : $field;
+    const foreground = luminance(text.css('color'));
+    const background = luminance($field.css('background-color'));
+    const ratio = (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+    expect(ratio, $field.text() + ' contrast').to.be.at.least(4.5);
+    expect($field[0].scrollWidth, $field.text() + ' width').to.be.at.most($field[0].clientWidth);
+  });
+}
 const directionalPages = ['toggle-sibs-resp.html', 'options-horizontal-template.html', 'options-hybrid-navigation.html'];
 
 if (pages.includes('reorg-timeline.html')) describe('Local snapshot review', () => {
@@ -430,6 +448,11 @@ const businessGraphCases = {
     cy.get('#chart-container .routing-target').should('have.length', 1);
   },
   'review/compare-api.html'() {
+    checkReviewLabels();
+    cy.get('#comparison-chart path[data-change="Duty changed"]').should($path => {
+      expect($path[0].getTotalLength()).to.be.greaterThan(0);
+      expect($path.css('stroke')).not.to.equal('none');
+    });
     cy.get('#result').invoke('text').then(text => {
       const { nodes, edges } = JSON.parse(text);
       expect(nodes.find(n => n.id === 'studio')).to.include({ status: 'renamed', after: 'Design Studio' });
@@ -438,12 +461,20 @@ const businessGraphCases = {
       expect(edges.changed[0].after).to.include({ from: 'programs', kind: 'Owner' });
       expect(edges.continuing[0].from).to.equal('finance');
     });
+    cy.get('#after').then(input => input.val(input.val().replace('Owner', 'Backup')));
+    cy.contains('button', 'Compare JSON').click();
+    cy.get('#comparison-chart path[data-change="Duty changed"]').should('not.exist');
+    cy.get('#comparison-chart path[data-from]').should('have.length', 3);
     cy.get('#after').clear().type('{', { parseSpecialCharSequences: false });
     cy.contains('button', 'Compare JSON').click();
     cy.get('#status').should('contain.text', 'Comparison failed');
     cy.get('#result').should('be.empty');
+    cy.get('#preview').should('not.be.visible');
   },
   'review/relationship-booklet.html'() {
+    checkReviewLabels();
+    cy.contains('#service-chart a', 'Jobs').click();
+    cy.get('.book-sheet:target h3').should('contain.text', 'Jobs [Jobs]');
     cy.get('#sheets .book-sheet').should('have.length.greaterThan', 10);
     cy.get('#print').should('be.enabled');
     cy.contains('#sheets h3', 'Jobs [Jobs]').closest('.book-sheet')
@@ -457,6 +488,9 @@ const businessGraphCases = {
       });
   },
   'review/snapshots.html'() {
+    checkReviewLabels();
+    cy.get('#baseline-chart path[data-change="Ended"]').should('be.visible');
+    cy.get('#comparison-chart path[data-change="Started"]').should('be.visible');
     cy.get('#try-sample').click();
     cy.get('#team-root').should('have.text', 'Design Studio [s]');
     cy.get('#team-lines tr').should('have.length', 3);

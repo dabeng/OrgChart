@@ -4,9 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>OrgChart: Trace relationships across A4 sheets</title>
+  <link rel="stylesheet" href="../css/orgchart.css">
   <link rel="stylesheet" href="../css/style.css">
+  <link rel="stylesheet" href="review-charts.css">
   <link rel="stylesheet" href="booklet.css">
   <style>
+    #service-chart .orgchart { --oc-node-width: 80px; }
+    #service-chart [id="00-desk"] { --oc-node-width: 136px; }
+    #service-chart .node .edge { display: none; }
+    #service-chart .node a { display: block; color: inherit; }
+    #service-chart .node[data-change] .title { background: #914b00; }
+    @media screen { .book-sheet:target { border-color: #006747; } }
     @media print {
       html, body { height: auto; }
       .screen-only { display: none; }
@@ -18,9 +26,10 @@
   <main>
     <section class="demo-notes screen-only">
       <h1>Trace relationships across A4 sheets</h1>
-      <p><strong>Core idea:</strong> this booklet is a relationship index, not a chart sliced into tiles. Each endpoint gets a reference with the same R-number, the direction, the duty, and the actual sheet number of the other endpoint.</p>
-      <p><strong>Try it:</strong> the Operations desk covers nine services. Its duty descriptions force a continuation sheet. Follow a page link from the desk to a service, find the matching R-number, and follow it back. The two directional rows describe one relationship, not two. A changed duty is shown as before → after on both ends.</p>
-      <p><strong>Use it for:</strong> service handovers, responsibility registers and review packs where a reader must trace a relationship without the application. Print in A4 portrait at 100%. This does not paginate an arbitrary chart image or preserve its screen coordinates.</p>
+      <p>The Operations desk covers nine services. Select a card to open its A4 sheet. The booklet prints both ends of each relationship, not slices of the chart.</p>
+      <div id="service-chart" class="chart-scroll"></div>
+      <p><strong>Try Jobs:</strong> the desk moves from Backup to Primary owner. Follow the page number on the Jobs sheet to find the same R-number on the desk’s sheet, then follow it back.</p>
+      <p>Print in A4 portrait at 100%. Long entries continue on another sheet.</p>
       <p><button type="button" id="print" disabled>Print A4 booklet / Save PDF</button></p>
       <p id="status" role="status"></p>
       <p><a href="snapshots.html">Build a booklet from your own snapshots</a></p>
@@ -39,6 +48,24 @@
     const print = document.getElementById('print');
     try {
       const count = renderReviewBook(sheets, OrgChart.compareGraphs({ nodes, edges }, { nodes, edges: proposal }), 'Operations coverage: baseline and proposal');
+      const pages = new Map();
+      for (const sheet of sheets.children) {
+        if (!pages.has(sheet.dataset.unit)) pages.set(sheet.dataset.unit, sheet);
+      }
+      const cards = nodes.map(node => ({ ...node, page: `p. ${pages.get(node.id).dataset.page}` }));
+      new OrgChart('#service-chart', {
+        data: { ...cards[0], children: cards.slice(1) },
+        nodeContent: 'page',
+        createNode(card, node) {
+          for (const field of card.querySelectorAll('.title, .content')) {
+            const link = document.createElement('a');
+            link.href = `#${pages.get(node.id).id}`;
+            link.textContent = field.textContent;
+            field.replaceChildren(link);
+          }
+          if (node.id === 'Jobs') card.dataset.change = 'Duty changed';
+        }
+      });
       status.textContent = `${count} A4 sheets. Follow any page number to trace a relationship.`;
       print.disabled = false;
     } catch (error) {

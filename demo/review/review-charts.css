@@ -1,0 +1,48 @@
+.review-pair:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
+  gap: .75rem;
+  margin: .75rem 0;
+}
+.review-pair section, .chart-scroll {
+  background: white;
+  border: 1px solid #ccd7e1;
+  border-radius: .5rem;
+}
+.review-pair h3 { margin: .6rem .85rem 0; font-size: 1rem; }
+.review-pair ul { margin: 0 .8rem .65rem; padding: 0; list-style: none; font-size: .9rem; overflow-wrap: anywhere; }
+.review-pair .chart-scroll { border: none; }
+.chart-scroll { overflow: auto; max-height: 28rem; text-align: center; }
+.chart-scroll .orgchart {
+  background: white;
+  padding: 10px;
+  --oc-node-width: 110px;
+  --oc-node-background: #335775;
+  --oc-node-color: #fff;
+  --oc-node-content-color: #fff;
+  --oc-hover-color: #244765;
+  --oc-selected-color: #193853;
+  --oc-row-height: 34px;
+}
+.chart-scroll .node .title { font-size: 14px; }
+.review-pair .node .title {
+  width: max-content;
+  max-width: 14rem;
+  height: auto;
+  padding: 7px 8px;
+  line-height: 20px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#preview .node .title { min-width: 88px; }
+.chart-scroll .graph-toggle { display: none; }
+.chart-scroll .node[data-change] .title { background: #674098; }
+.chart-scroll .node[data-selected] .title { outline: 3px solid #e59817; outline-offset: 2px; }
+.review-pair [data-change="Ended"] { color: #52657c; stroke: #778ba3; stroke-dasharray: 4 3; }
+.review-pair [data-change="Started"] { color: #006747; stroke: #00845e; }
+.review-pair [data-change="Duty changed"] { color: #56518c; stroke: #7169ac; }
+.review-pair path[data-from] { stroke-width: 1.25; stroke-linejoin: round; }
+.review-pair path[data-from]:not([data-change]) { stroke: #647687; stroke-width: 1; }
+@media print {
+  .review-pair:not([hidden]) { display: none; }
+}

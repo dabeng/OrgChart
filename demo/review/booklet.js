@@ -30,7 +30,9 @@ function renderReviewBook(container, diff, sources) {
   const pageFor = (id, continuation) => {
     const sheet = el(container, 'section');
     sheet.className = 'book-sheet';
+    sheet.dataset.unit = id;
     sheet.id = `review-sheet-${++page}`;
+    sheet.dataset.page = page;
     numbers.push(el(sheet, 'strong', `Relationship review · Sheet ${page}`));
     el(sheet, 'h3', `${label(id)}${continuation ? ' (continued)' : ''}`);
     const node = people.get(id);
