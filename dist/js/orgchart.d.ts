@@ -21,6 +21,9 @@ interface OrgChart<T extends object = Record<string, unknown>> {
     getHierarchy(includeNodeData: true): OrgChart.Hierarchy<T> | string;
     getHierarchy(includeNodeData: boolean): OrgChart.Hierarchy | OrgChart.Hierarchy<T> | string;
     getGraph(): OrgChart.GraphData<T>;
+    addTextBox(options: OrgChart.TextBox): HTMLDivElement;
+    getTextBoxes(): Required<OrgChart.TextBox>[];
+    removeTextBox(box: HTMLElement): void;
     getEdges(filter?: Partial<OrgChart.GraphEdge>): OrgChart.GraphEdge[];
     getParents(node: HTMLElement): HTMLElement[];
     getFlatDatasource(): (T & {
@@ -81,6 +84,38 @@ declare namespace OrgChart {
         to: Id;
         kind?: string;
     };
+    type ContextTarget<T extends object = Record<string, unknown>> = {
+        type: 'canvas';
+    } | {
+        type: 'node';
+        node: HTMLElement;
+        data: NodeData<T>;
+    } | {
+        type: 'edge';
+        edge: GraphEdge;
+    } | {
+        type: 'textBox';
+        textBox: HTMLDivElement;
+        editor: HTMLTextAreaElement;
+    } | {
+        type: 'control';
+        control: Element;
+    };
+    type ContextMenuDetail<T extends object = Record<string, unknown>> = ContextTarget<T> & {
+        target: Element;
+        originalEvent: MouseEvent;
+    };
+    interface ContextMenuItem<T extends object = Record<string, unknown>> {
+        label: string;
+        disabled?: boolean;
+        keepOpen?: boolean;
+        action: (context: ContextMenuDetail<T>, event: MouseEvent) => void;
+    }
+    type ContextMenuResult<T extends object = Record<string, unknown>> = ContextMenuItem<T>[] | HTMLElement | false | null | undefined;
+    type ContextMenuRequest<T extends object = Record<string, unknown>> = ContextMenuDetail<T> & {
+        respondWith(result: Exclude<ContextMenuResult<T>, undefined>): void;
+    };
+    type ContextMenu<T extends object = Record<string, unknown>> = (context: ContextMenuDetail<T>) => ContextMenuResult<T>;
     type ReviewOptions = {
         nodeId?: string;
         nodeTitle?: string;
@@ -111,6 +146,11 @@ declare namespace OrgChart {
         x: number;
         y: number;
     };
+    type TextBox = GraphPosition & {
+        text?: string;
+        width?: number;
+        height?: number;
+    };
     type GraphData<T extends object = Record<string, unknown>> = {
         nodes: (NodeData<T> & {
             children?: never;
@@ -130,6 +170,7 @@ declare namespace OrgChart {
         data: DataSource<T>;
         dataFormat?: 'auto' | 'tree' | 'graph';
         edgeTypes?: Record<string, EdgeType>;
+        contextMenu?: ContextMenu<T> | false;
         chartContainer?: Container;
         container?: Container;
         direction?: 't2b' | 'b2t' | 'l2r' | 'r2l';

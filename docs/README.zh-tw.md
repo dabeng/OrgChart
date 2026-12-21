@@ -561,6 +561,13 @@ const oc = new OrgChart({
       <td>應該爲該選項提供一個節點結構模版生成函數，該函數只接收一個參數，就是涵蓋子樹渲染的數據源片段。</td>
     </tr>
     <tr>
+      <td>contextMenu</td>
+      <td>function / false</td>
+      <td>否</td>
+      <td>關閉</td>
+      <td>為畫布、節點或圖模式連線回傳選單項目或現有彈出視窗，詳見下方「右鍵選單」。</td>
+    </tr>
+    <tr>
       <td>createNode</td>
       <td>function</td>
       <td>否</td>
@@ -1248,9 +1255,54 @@ const records = oc.getFlatDatasource();
 #### exportPDF(canvas, exportFilename, exportScale)
 將準備好的 canvas 匯出為 PDF 下載。`exportScale` 是 canvas 的渲染縮放比例，用於保持 PDF 的邏輯尺寸；大多數情境應使用 `export()`。
 
+### 文字方塊
+
+樹狀圖和關係圖都內建純文字備註，不需要載入 SVG 建立範例。座標相對於圖表左上角，位置和尺寸以 CSS 像素為單位。預設尺寸為 192 × 64，省略 `text` 可直接輸入。
+
+```js
+const box = chart.addTextBox({ x: 12, y: 8, width: 160, height: 48, text: '草稿' });
+const notes = chart.getTextBoxes();
+chart.removeTextBox(box);
+```
+
+`init()` 保留文字方塊，`destroy()` 清除文字方塊。請將 `getTextBoxes()` 的結果與組織資料分開儲存，還原時逐筆呼叫 `addTextBox()`。空白文字方塊失焦後移除。
+
+### 右鍵選單
+
+在 SVG 建立範例中，以滑鼠右鍵點選畫布空白處，選擇 **Add text box** 新增文字節點。可點選或框選，拖曳框體移動，拖曳右下角調整大小。按兩下或按 Enter 編輯，按 Esc 結束編輯，選取後按 Delete 刪除。文字節點始終位於一般節點和連線下方，不能連線。
+
+[SVG 建立範例](../demo/build-svg-chart.html) 使用 `contextMenu` 在畫布右鍵位置新增節點或整理版面，在節點上開始連線或刪除節點，在連線或標註上開啟屬性表單。元件負責定位、按 Esc 或點選外部關閉，並在 `init()` 或 `destroy()` 時清理選單。
+
+```js
+chart.setOptions({
+  contextMenu(ctx) {
+    if (ctx.type === 'node') return [
+      { label: '聚焦節點', action: () => ctx.node.focus() }
+    ];
+    if (ctx.type === 'edge') return document.getElementById('line-actions');
+    return null; // 空白處保留瀏覽器選單
+  }
+});
+```
+
+`ctx.target` 是命中元素，`ctx.originalEvent` 提供視窗座標。`canvas` 表示空白；`node` 提供節點元素 `node` 和不含子節點的淺層複本 `data`；`edge` 提供連線淺層複本 `edge`（僅圖模式）；`textBox` 提供 `textBox` 和 `editor`；`control` 表示其他互動控制項或圖例。請明確判斷 `ctx.type`，不處理的目標回傳 `null`。圖內自訂熱區或標註可用 `data-oc-from` 和 `data-oc-to` 關聯既有連線。
+
+- 回傳 `{ label, action(ctx, click), disabled?, keepOpen? }` 陣列、新建的 HTML 元素（關閉時自動移除），或已掛載且帶有 `popover="auto"` 的元素。
+- 回傳 `false` 可禁止元件選單和原生選單，適合直接開啟自己的對話方塊。回傳 `null` 或 `[]` 保留原生選單。設定 `contextMenu: false` 則停用功能。瀏覽器不支援 Popover API 時仍可執行回呼，但無法顯示內建選單。
+- 只替換某一類右鍵行為時，在事件監聽器內同步呼叫 `detail.respondWith(result)`，即可略過原回呼，不影響其他目標。例如在 SVG 建立範例中：
+
+```js
+document.querySelector('#workspace').addEventListener('orgchart:contextmenu', ({ detail }) => {
+  if (detail.type !== 'edge') return;
+  detail.respondWith([{ label: '查看連線', action: () => console.log(detail.edge) }]);
+});
+```
+
 ### 事件
 
 OrgChart 會派發可冒泡的原生 `CustomEvent`。請使用 `addEventListener` 訂閱，事件參數位於 `event.detail`。
+
+啟用 `contextMenu` 後，圖表在回呼前派發 `orgchart:contextmenu`。在該自訂事件上呼叫 `preventDefault()` 可取消元件選單。`orgchart:contextmenuopen` 和 `orgchart:contextmenuclose` 提供 `detail.menu`。點選內建選單項目會派發 `orgchart:contextmenuaction`，提供 `menu`、`item` 和點選事件 `event`。取消該事件可阻止操作並保持選單開啟；否則預設先關閉再執行操作，設定 `keepOpen: true` 可保持開啟。
 
 ```js
 oc.chart.addEventListener('nodedrop.orgchart', function (event) {

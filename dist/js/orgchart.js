@@ -482,6 +482,8 @@ function createOrgChart(window, document) {
                 const path = svg.appendChild(doc.createElementNS(svgNS, 'path'));
                 path.setAttribute('data-from', String(from.data[chart.options.nodeId]));
                 path.setAttribute('data-to', String(to.data[chart.options.nodeId]));
+                if (chart.options.contextMenu)
+                    path.style.pointerEvents = 'visibleStroke';
                 if (edge.kind !== undefined) {
                     kinds.add(edge.kind);
                     path.setAttribute('data-kind', edge.kind);
@@ -1814,7 +1816,210 @@ function createOrgChart(window, document) {
             Promise.resolve().then(function () { finish(); });
         }
     }
+    function createTextBox(chart, root, { x, y, text = '', width = 192, height = 64 }) {
+        if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0 || typeof text !== 'string') {
+            throw new TypeError('Text boxes require finite coordinates, positive dimensions and plain text');
+        }
+        const doc = root.ownerDocument;
+        if (!chart.textLayer) {
+            chart.textLayer = root.appendChild(doc.createElement('div'));
+            chart.textLayer.className = 'oc-text-layer';
+        }
+        const layer = chart.textLayer;
+        const box = layer.appendChild(doc.createElement('div'));
+        box.className = 'oc-text-box';
+        box.tabIndex = 0;
+        box.setAttribute('aria-label', 'Text box. Press Enter to edit.');
+        const editor = box.appendChild(doc.createElement('textarea'));
+        editor.tabIndex = -1;
+        editor.setAttribute('aria-label', 'Canvas text');
+        editor.placeholder = 'Type here…';
+        editor.value = text;
+        const corner = box.appendChild(doc.createElement('span'));
+        corner.className = 'oc-text-resize';
+        function place(left, top) {
+            box.style.left = `${clampValue(left, 0, Math.max(0, layer.clientWidth - box.offsetWidth))}px`;
+            box.style.top = `${clampValue(top, 0, Math.max(0, layer.clientHeight - box.offsetHeight))}px`;
+        }
+        box.style.width = `${width}px`;
+        box.style.height = `${height}px`;
+        place(x, y);
+        function edit() {
+            box.classList.add('editing');
+            editor.focus({ preventScroll: true });
+        }
+        box.addEventListener('focusin', () => box.classList.add('selected'));
+        box.addEventListener('focusout', event => {
+            if (event.relatedTarget === box || event.relatedTarget === editor)
+                return;
+            box.classList.remove('selected');
+            if (!editor.value.trim() && layer.isConnected)
+                chart.removeTextBox(box);
+        });
+        editor.addEventListener('blur', () => box.classList.remove('editing'));
+        box.addEventListener('dblclick', event => {
+            if (event.target === box)
+                edit();
+        });
+        box.addEventListener('keydown', event => {
+            if (event.isComposing || event.defaultPrevented)
+                return;
+            if (event.key === 'Enter' && event.target === box) {
+                event.preventDefault();
+                edit();
+            }
+            else if (event.key === 'Escape')
+                box.focus({ preventScroll: true });
+            else if (event.key === 'Delete' && event.target === box) {
+                event.preventDefault();
+                chart.removeTextBox(box);
+            }
+        });
+        let drag;
+        box.addEventListener('pointerdown', event => {
+            if (!event.isPrimary || event.button !== 0 || event.target === editor)
+                return;
+            event.preventDefault();
+            box.focus({ preventScroll: true });
+            drag = { x: event.clientX, y: event.clientY, left: box.offsetLeft, top: box.offsetTop,
+                width: box.offsetWidth, height: box.offsetHeight, resize: event.target === corner };
+            box.setPointerCapture(event.pointerId);
+        });
+        box.addEventListener('pointermove', event => {
+            if (!box.hasPointerCapture(event.pointerId))
+                return;
+            const rect = layer.getBoundingClientRect();
+            const dx = (event.clientX - drag.x) * layer.clientWidth / rect.width;
+            const dy = (event.clientY - drag.y) * layer.clientHeight / rect.height;
+            if (drag.resize) {
+                box.style.width = `${clampValue(drag.width + dx, 0, layer.clientWidth - drag.left)}px`;
+                box.style.height = `${clampValue(drag.height + dy, 0, layer.clientHeight - drag.top)}px`;
+            }
+            else
+                place(drag.left + dx, drag.top + dy);
+        });
+        if (!text)
+            editor.focus({ preventScroll: true });
+        return box;
+    }
+    function contextTarget(chart, target) {
+        const textBox = target.closest('.oc-text-box');
+        if (textBox && chart.textLayer?.contains(textBox)) {
+            return { type: 'textBox', textBox, editor: textBox.querySelector('textarea') };
+        }
+        const node = target.closest('.node');
+        if (node && chart.chart?.contains(node)) {
+            return { type: 'node', node, data: { ...getState(node, 'nodeData') } };
+        }
+        const line = target.closest('.graph-lines > path[data-from][data-to], [data-oc-from][data-oc-to]');
+        if (line && chart.graph) {
+            const from = chart.graph.byId.get(line.getAttribute('data-oc-from') ?? line.getAttribute('data-from'));
+            const to = chart.graph.byId.get(line.getAttribute('data-oc-to') ?? line.getAttribute('data-to'));
+            const edge = from && to && from.children.get(to);
+            return edge && { type: 'edge', edge: { ...edge } };
+        }
+        const control = target.closest('.graph-legend, input, textarea, select, button, a, [contenteditable]');
+        return control ? { type: 'control', control } : { type: 'canvas' };
+    }
+    function actionMenu(root, items, context) {
+        const doc = root.ownerDocument;
+        const menu = doc.createElement('div');
+        menu.className = 'oc-context-menu';
+        menu.popover = 'auto';
+        menu.setAttribute('role', 'menu');
+        for (const item of items) {
+            const button = menu.appendChild(doc.createElement('button'));
+            button.type = 'button';
+            button.setAttribute('role', 'menuitem');
+            button.textContent = item.label;
+            button.disabled = !!item.disabled;
+            button.addEventListener('click', event => {
+                const detail = { ...context, menu, item, event };
+                if (!root.dispatchEvent(createTriggeredEvent('orgchart:contextmenuaction', detail)) || !menu.matches(':popover-open'))
+                    return;
+                if (!item.keepOpen)
+                    menu.hidePopover();
+                item.action(context, event);
+            });
+        }
+        menu.addEventListener('keydown', event => {
+            if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key))
+                return;
+            event.preventDefault();
+            const buttons = Array.from(menu.querySelectorAll('button:enabled'));
+            const index = buttons.findIndex(button => button === doc.activeElement);
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 :
+                (index + (event.key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length;
+            buttons[next]?.focus();
+        });
+        return menu;
+    }
+    function bindContextMenu(chart, root, container, resolve) {
+        const doc = root.ownerDocument;
+        let active;
+        function open(event) {
+            const target = event.target;
+            if (event.defaultPrevented || !isElementNode(target) ||
+                (target !== container && target.closest('.orgchart') !== root))
+                return;
+            const hit = contextTarget(chart, target);
+            if (!hit)
+                return;
+            active?.hidePopover();
+            const context = { ...hit, target, originalEvent: event };
+            let override;
+            const request = createTriggeredEvent('orgchart:contextmenu', {
+                ...context, respondWith(result) { override = result; }
+            });
+            if (!root.dispatchEvent(request) || chart.chart !== root)
+                return;
+            const result = override === undefined ? resolve(context) : override;
+            if (result === false)
+                event.preventDefault();
+            if (!result || chart.chart !== root || (Array.isArray(result) && !result.length) || typeof root.showPopover !== 'function')
+                return;
+            const menu = Array.isArray(result) ? actionMenu(root, result, context) : result;
+            const generated = !menu.parentNode;
+            if (generated) {
+                menu.popover = 'auto';
+                doc.body.append(menu);
+            }
+            if (!menu.isConnected || menu.popover !== 'auto') {
+                throw new TypeError('contextMenu requires a connected element with popover="auto"');
+            }
+            menu.style.position = 'fixed';
+            menu.style.margin = '0';
+            menu.style.inset = 'auto';
+            menu.showPopover();
+            if (!menu.matches(':popover-open')) {
+                if (generated)
+                    menu.remove();
+                return;
+            }
+            event.preventDefault();
+            active = menu;
+            const detail = { ...context, menu };
+            menu.addEventListener('beforetoggle', () => {
+                active = undefined;
+                if (generated)
+                    menu.remove();
+                root.dispatchEvent(createTriggeredEvent('orgchart:contextmenuclose', detail));
+            }, { once: true });
+            menu.style.left = `${clampValue(event.clientX, 0, doc.documentElement.clientWidth - menu.offsetWidth)}px`;
+            menu.style.top = `${clampValue(event.clientY, 0, doc.documentElement.clientHeight - menu.offsetHeight)}px`;
+            if (generated)
+                menu.querySelector('button:enabled')?.focus({ preventScroll: true });
+            root.dispatchEvent(createTriggeredEvent('orgchart:contextmenuopen', detail));
+        }
+        container.addEventListener('contextmenu', open);
+        chart.disposeContextMenu = () => {
+            container.removeEventListener('contextmenu', open);
+            active?.hidePopover();
+        };
+    }
     function releaseChart(orgChart) {
+        orgChart.disposeContextMenu?.();
+        orgChart.disposeContextMenu = undefined;
         orgChart.graph?.dispose?.();
         orgChart.graph = undefined;
         orgChart.detachMinimap();
@@ -1983,6 +2188,10 @@ function createOrgChart(window, document) {
             }
             if (graph)
                 renderGraph(this, chartElement, graph);
+            if (this.textLayer)
+                chartElement.append(this.textLayer);
+            if (chartContainerElement && options.contextMenu)
+                bindContextMenu(this, chartElement, chartContainerElement, options.contextMenu);
             // append the export button
             if (this.options.exportButton) {
                 if (!this.exportButtonElement || !this.exportButtonElement.parentElement) {
@@ -2009,6 +2218,7 @@ function createOrgChart(window, document) {
         },
         destroy: function () {
             releaseChart(this);
+            this.textLayer = undefined;
             if (this.exportButtonElement) {
                 this.exportButtonElement.remove();
                 this.exportButtonElement = null;
@@ -2519,13 +2729,15 @@ function createOrgChart(window, document) {
         panStartHandler: function (e) {
             const orgChart = this;
             const nativeEvent = nativeOf(e);
+            if ('button' in nativeEvent && nativeEvent.button === 2)
+                return;
             const chartElement = getElement(e.chart || nativeEvent.currentTarget);
             const targetElement = isElementNode(nativeEvent.target) ? nativeEvent.target : null;
             if (!chartElement) {
                 return;
             }
             this.panEndHandler({ chart: chartElement });
-            if ((targetElement && typeof targetElement.closest === 'function' && targetElement.closest('.node')) || ('touches' in nativeEvent && nativeEvent.touches.length > 1)) {
+            if ((targetElement && typeof targetElement.closest === 'function' && targetElement.closest('.node, .oc-text-box')) || ('touches' in nativeEvent && nativeEvent.touches.length > 1)) {
                 setState(chartElement, 'panning', false);
                 return;
             }
@@ -2970,6 +3182,28 @@ function createOrgChart(window, document) {
             return collectHierarchy(this, nodeElement, includeNodeData);
         },
         //
+        addTextBox: function (options) {
+            if (!this.chart)
+                throw new Error('addTextBox() requires an initialized chart');
+            return createTextBox(this, this.chart, options);
+        },
+        getTextBoxes: function () {
+            if (!this.textLayer)
+                return [];
+            return Array.from(this.textLayer.querySelectorAll('.oc-text-box'), box => ({
+                x: parseFloat(box.style.left), y: parseFloat(box.style.top),
+                width: box.offsetWidth, height: box.offsetHeight, text: box.querySelector('textarea').value
+            }));
+        },
+        removeTextBox: function (box) {
+            if (!this.textLayer || box.parentElement !== this.textLayer)
+                throw new Error('Text box does not belong to this chart');
+            box.remove();
+            if (!this.textLayer.childElementCount) {
+                this.textLayer.remove();
+                this.textLayer = undefined;
+            }
+        },
         getGraph: function () {
             if (!this.graph)
                 throw new Error('getGraph() requires a graph datasource');

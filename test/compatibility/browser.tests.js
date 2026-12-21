@@ -47,6 +47,230 @@ describe('orgchart browser option compatibility', function () {
     }
   });
 
+  it('routes context menus to graph edges and tree nodes, with cancellation and lifecycle cleanup', async function () {
+    await page.evaluate(() => {
+      const host = document.querySelector('#chart-container');
+      window.events = [];
+      for (const name of ['contextmenu', 'contextmenuopen', 'contextmenuclose']) {
+        host.addEventListener(`orgchart:${name}`, event => events.push(`${name}:${event.detail.type}`));
+      }
+      window.chart = new OrgChart(host, {
+        data: { nodes: [{ id: 0, name: 'Manager' }, { id: 1, name: 'Team' }], edges: [{ from: 0, to: 1 }] },
+        contextMenu(ctx) {
+          const label = ctx.type === 'edge' ? `${ctx.edge.from} to ${ctx.edge.to}` : ctx.data.name;
+          return [{ label, action: () => events.push(label) }];
+        }
+      });
+    });
+    const point = await page.$eval('.graph-lines path[data-from]', path => {
+      const p = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+      return { x: p.x, y: p.y };
+    });
+    await page.mouse.click(point.x, point.y, { button: 'right' });
+    await page.keyboard.press('Enter');
+    chai.expect(await page.evaluate(() => events)).to.deep.equal([
+      'contextmenu:edge', 'contextmenuopen:edge', 'contextmenuclose:edge', '0 to 1'
+    ]);
+    await page.evaluate(() => {
+      chart.init({ data: { id: 'root', name: 'Root' } });
+      chart.chart.addEventListener('orgchart:contextmenu', event => event.preventDefault(), { once: true });
+    });
+    await page.click('#root .title', { button: 'right' });
+    chai.expect(await page.$('.oc-context-menu')).to.equal(null);
+    await page.click('#root .title', { button: 'right' });
+    chai.expect(await page.$eval('.oc-context-menu', el => el.textContent)).to.equal('Root');
+    await page.evaluate(() => chart.destroy());
+    chai.expect(await page.$('.oc-context-menu')).to.equal(null);
+    chai.expect(await page.evaluate(() => events.slice(4))).to.deep.equal([
+      'contextmenu:node', 'contextmenu:node', 'contextmenuopen:node', 'contextmenuclose:node'
+    ]);
+  });
+
+  it('lets callers replace one right-click target, cancel actions or bypass both menus', async function () {
+    const result = await page.evaluate(() => {
+      const calls = [];
+      const chart = new OrgChart('#chart-container', {
+        data: { name: 'Lead' },
+        contextMenu(ctx) {
+          calls.push(ctx.type);
+          if (ctx.type === 'textBox') {
+            calls.push(ctx.editor.value);
+            return false;
+          }
+          return null;
+        }
+      });
+      const box = chart.addTextBox({ x: 0, y: 0, text: 'Draft' });
+      const rightClick = el => el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      const native = rightClick(chart.chart);
+      const suppressed = rightClick(box);
+      chart.chart.addEventListener('orgchart:contextmenu', ({ detail }) => {
+        if (detail.type === 'node') detail.respondWith([{
+          label: 'Inspect', keepOpen: true, action: (ctx, event) => calls.push(ctx.data.name, event.type)
+        }]);
+      });
+      chart.chart.addEventListener('orgchart:contextmenuaction', event => event.preventDefault(), { once: true });
+      rightClick(chart.chart.querySelector('.title'));
+      const button = document.querySelector('.oc-context-menu button');
+      button.click();
+      button.click();
+      const open = button.parentElement.matches(':popover-open');
+      chart.destroy();
+      return { native, suppressed, calls, open };
+    });
+    chai.expect(result).to.deep.equal({
+      native: true, suppressed: false, calls: ['canvas', 'textBox', 'Draft', 'Lead', 'click'], open: true
+    });
+  });
+
+  it('replaces the builder line form with custom DOM without selecting the line or leaving stale UI', async function () {
+    await familyFixture([[150, 80], [150, 250]], [[1, 2]]);
+    await page.evaluate(() => {
+      document.querySelector('#workspace').addEventListener('orgchart:contextmenu', ({ detail }) => {
+        if (detail.type !== 'edge') return;
+        const panel = document.createElement('section');
+        panel.id = 'custom-panel';
+        panel.textContent = `${detail.edge.from} → ${detail.edge.to}`;
+        detail.respondWith(panel);
+      });
+    });
+    const point = await page.$eval('#workspace .graph-hit', path => {
+      const p = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+      return { x: p.x, y: p.y };
+    });
+    await page.mouse.click(point.x, point.y, { button: 'right' });
+    chai.expect(await page.$eval('#custom-panel:popover-open', el => el.textContent)).to.equal('builder-1 → builder-2');
+    chai.expect(await page.$('.builder-selected-line, #line-actions:popover-open')).to.equal(null);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#custom-panel', { hidden: true });
+    chai.expect(await page.$('#custom-panel')).to.equal(null);
+  });
+
+  it('edits standalone OrgChart text boxes without builder scripts or changes to tree and graph data', async function () {
+    await page.evaluate(() => {
+      window.chart = new OrgChart('#chart-container', { data: { id: 'root', name: 'Lead' }, pan: true });
+      window.note = chart.addTextBox({ x: 10, y: 5, width: 140, height: 44, text: 'Initial' });
+    });
+    await page.click('.oc-text-box', { count: 2 });
+    await page.$eval('.oc-text-box textarea', field => field.select());
+    await page.keyboard.type('New text');
+    await page.keyboard.press('Escape');
+    const result = await page.evaluate(() => {
+      const tree = chart.getHierarchy();
+      const data = { nodes: [{ id: 'root', name: 'Lead' }], edges: [] };
+      chart.init({ data });
+      const notes = chart.getTextBoxes();
+      chart.removeTextBox(note);
+      const empty = chart.getTextBoxes();
+      chart.addTextBox(notes[0]);
+      const restored = chart.getTextBoxes();
+      const graph = chart.getGraph();
+      chart.destroy();
+      return { tree, graph, notes, empty, restored, destroyed: chart.getTextBoxes() };
+    });
+    chai.expect(result.tree).to.deep.equal({ id: 'root' });
+    chai.expect(result.graph).to.deep.equal({ nodes: [{ id: 'root', name: 'Lead' }], edges: [] });
+    chai.expect(result.notes).to.deep.equal([{ x: 10, y: 5, width: 140, height: 44, text: 'New text' }]);
+    chai.expect(result.restored).to.deep.equal(result.notes);
+    chai.expect(result.empty).to.deep.equal([]);
+    chai.expect(result.destroyed).to.deep.equal([]);
+  });
+
+  it('places and moves editable builder text boxes independently of graph updates', async function () {
+    await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo', 'build-svg-chart.html')).href);
+    await page.$eval('.builder', el => el.scrollIntoView({ block: 'center' }));
+    const grid = await (await page.$('#workspace')).boundingBox();
+    const x = grid.x + 120, y = grid.y + 100;
+    await page.mouse.click(x, y, { button: 'right' });
+    await page.click('::-p-aria(Add text box[role="menuitem"])');
+    const box = await page.$('#workspace textarea:focus');
+    const frame = await page.$('#workspace .oc-text-box');
+    const bounds = await frame.boundingBox();
+    chai.expect(bounds.x).to.be.closeTo(x, 1);
+    chai.expect(bounds.y).to.be.closeTo(y, 1);
+    await page.keyboard.type('Team overview');
+    await page.mouse.move(x + 24, y + 20);
+    await page.mouse.down();
+    await page.mouse.move(x + 64, y + 100, { steps: 6 });
+    await page.mouse.up();
+    const moved = await frame.boundingBox();
+    chai.expect(moved.x).to.be.closeTo(bounds.x + 40, 1);
+    chai.expect(moved.y).to.be.closeTo(bounds.y + 80, 1);
+    const corner = await (await frame.$('.oc-text-resize')).boundingBox();
+    await page.mouse.move(corner.x + 8, corner.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(corner.x + 48, corner.y + 38, { steps: 5 });
+    await page.mouse.up();
+    const resized = await frame.boundingBox();
+    chai.expect(resized.width).to.equal(moved.width + 40);
+    chai.expect(resized.height).to.equal(moved.height + 30);
+    await page.mouse.click(x + 250, y, { button: 'right' });
+    await page.click('.oc-context-menu button:first-child');
+    chai.expect(await page.$$('#workspace .node')).to.have.length(1);
+    chai.expect(await box.evaluate(el => el.value)).to.equal('Team overview');
+    chai.expect(await frame.boundingBox()).to.deep.equal(resized);
+    await frame.click({ count: 2 });
+    chai.expect(await box.evaluate(el => el === document.activeElement)).to.equal(true);
+    await box.evaluate(el => el.select());
+    await page.keyboard.press('Delete');
+    await page.mouse.click(x, y + 140);
+    chai.expect(await page.$('#workspace textarea')).to.equal(null);
+  });
+
+  it('keeps text behind pickable nodes and edges and excludes it from connection targets', async function () {
+    const { grid } = await familyFixture([[150, 80], [150, 250]], [[1, 2]]);
+    const x = grid.x + 400, y = grid.y + 80;
+    await page.mouse.click(x, y, { button: 'right' });
+    await page.click('::-p-aria(Add text box[role="menuitem"])');
+    await page.keyboard.type('Background');
+    await page.mouse.move(x + 20, y + 20);
+    await page.mouse.down();
+    await page.mouse.move(grid.x + 130, y + 20, { steps: 6 });
+    await page.mouse.up();
+    const title = await (await page.$('#builder-1 .title')).boundingBox();
+    const cx = title.x + title.width / 2;
+    const behind = await page.$eval('.oc-text-box.selected', box => {
+      const r = box.getBoundingClientRect();
+      return [r.left, r.right, r.bottom];
+    });
+    chai.expect(cx).to.be.within(behind[0], behind[1]);
+    chai.expect(title.y + title.height + 14).to.be.lessThan(behind[2]);
+    await page.mouse.click(cx, title.y + title.height + 14);
+    chai.expect(await page.$('.builder-selected-line')).not.to.equal(null);
+    await page.hover('#builder-1 .title');
+    await page.click('#builder-1 .builder-handle');
+    chai.expect(await page.$eval('#builder-status', el => el.textContent)).to.include('Source: Node 1');
+    await page.mouse.click(grid.x + 120, y + 24);
+    chai.expect(await page.$$('#workspace path[data-from]')).to.have.length(1);
+    await page.keyboard.press('Delete');
+    chai.expect(await page.$('.oc-text-box')).to.equal(null);
+    chai.expect(await page.$$('#workspace .graph-stage > .node')).to.have.length(2);
+  });
+
+  it('uses builder context menus to place, connect and delete cards', async function () {
+    await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo', 'build-svg-chart.html')).href);
+    await page.$eval('.builder', el => el.scrollIntoView({ block: 'center' }));
+    const grid = await (await page.$('#workspace')).boundingBox();
+    for (const y of [45, 250]) {
+      await page.mouse.click(grid.x + 140, grid.y + y, { button: 'right' });
+      chai.expect(await page.$eval('.oc-context-menu button:last-child', el => el.disabled)).to.equal(y === 45);
+      await page.click('.oc-context-menu button:first-child');
+    }
+    await page.click('#builder-1 .title', { button: 'right' });
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.click('#builder-2 .title');
+    chai.expect(await page.$('#workspace path[data-kind="matrix"]')).not.to.equal(null);
+    await page.click('#builder-2 .title', { button: 'right' });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.oc-context-menu', { hidden: true });
+    await page.click('#builder-2 .title', { button: 'right' });
+    await page.click('.oc-context-menu button:last-child');
+    chai.expect(await page.$('#builder-2')).to.equal(null);
+    chai.expect(await page.$('#builder-1')).not.to.equal(null);
+    chai.expect(await page.$('#workspace path[data-from]')).to.equal(null);
+  });
+
   it('builds a chart from a blank grid by dragging palette cards and typed reporting lines, then tidies it', async function () {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));

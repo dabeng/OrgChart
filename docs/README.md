@@ -618,6 +618,13 @@ The `createNode` callback runs without prebuilt interaction controls; customize 
       <td>It's a template generation function used to customize any complex internal structure of node. It receives only one parameter: "data" stands for json datasoure which will be used to render one node.</td>
     </tr>
     <tr>
+      <td>contextMenu</td>
+      <td>function / false</td>
+      <td>no</td>
+      <td>off</td>
+      <td>Return action items or an existing popover for the canvas, a node or a graph edge. See Context menus below.</td>
+    </tr>
+    <tr>
       <td>createNode</td>
       <td>function</td>
       <td>no</td>
@@ -1342,8 +1349,53 @@ Exports a prepared canvas as a PNG download. This helper is useful when applicat
 #### exportPDF(canvas, exportFilename, exportScale)
 Exports a prepared canvas as a PDF download. `exportScale` is the canvas render scale and is used to preserve the PDF's logical dimensions; most users should call `export()` instead.
 
+### Text boxes
+
+Tree and graph charts support plain-text notes without the SVG builder. Coordinates and dimensions are in chart-local CSS pixels. The default size is 192 × 64. Omit `text` to start typing immediately.
+
+```js
+const box = chart.addTextBox({ x: 12, y: 8, width: 160, height: 48, text: 'Draft' });
+const notes = chart.getTextBoxes();
+chart.removeTextBox(box);
+```
+
+`init()` preserves the boxes; `destroy()` clears them. Save `getTextBoxes()` separately from the graph or hierarchy and restore each record with `addTextBox()`. Empty boxes disappear on blur.
+
+### Context menus
+
+In the SVG builder, right-click empty space and choose **Add text box**. Click or box-select text nodes, drag the body to move, and drag the lower-right corner to resize. Double-click or press Enter to edit, Esc to finish, and Delete to remove a selected box. Text nodes stay behind cards and lines and cannot be connected.
+
+The [SVG builder](../demo/build-svg-chart.html) uses `contextMenu` to add a card at the pointer or tidy the canvas, connect or delete a node, and edit a line or note in a form. The chart manages positioning, Escape, outside clicks and cleanup on `init()` or `destroy()`.
+
+```js
+chart.setOptions({
+  contextMenu(ctx) {
+    if (ctx.type === 'node') return [
+      { label: 'Focus node', action: () => ctx.node.focus() }
+    ];
+    if (ctx.type === 'edge') return document.getElementById('line-actions');
+    return null; // keep the browser menu on the canvas
+  }
+});
+```
+
+`ctx.target` is the hit element; `ctx.originalEvent` supplies viewport coordinates. `canvas` covers blank space; `node` supplies `node` and a shallow `data` copy without children; `edge` supplies a shallow `edge` copy (graph mode). `textBox` exposes `textBox` and `editor`. `control` covers other interactive elements and the legend. Check `ctx.type` explicitly; return `null` for unhandled targets. Custom hit areas and notes can identify an edge with `data-oc-from` and `data-oc-to`.
+
+- Return items `{ label, action(ctx, click), disabled?, keepOpen? }`, a newly created HTML element (removed on close), or an existing connected `popover="auto"` element.
+- Return `false` to suppress both menus, e.g. after opening your own dialog. Return `null` or `[]` for the browser menu. `contextMenu: false` disables the feature. Callbacks still run without Popover API support, but built-in menus require that API.
+- To replace just one behavior, synchronously call `detail.respondWith(result)` before the configured callback runs. Other targets keep their existing behavior. Example for the SVG builder:
+
+```js
+document.querySelector('#workspace').addEventListener('orgchart:contextmenu', ({ detail }) => {
+  if (detail.type !== 'edge') return;
+  detail.respondWith([{ label: 'Inspect line', action: () => console.log(detail.edge) }]);
+});
+```
+
 ### Events
 OrgChart dispatches bubbling native `CustomEvent` objects. Subscribe with `addEventListener`; event payloads are available on `event.detail`.
+
+With `contextMenu` enabled, `orgchart:contextmenu` fires before the callback. Call `preventDefault()` on this custom event to skip the chart menu. `orgchart:contextmenuopen` and `orgchart:contextmenuclose` include `detail.menu`. Generated items emit `orgchart:contextmenuaction` with `menu`, `item` and the click `event`. Cancel it to skip the action and leave the menu open. Otherwise the menu closes before the action unless `keepOpen: true`.
 
 ```js
 oc.chart.addEventListener('nodedrop.orgchart', function (event) {

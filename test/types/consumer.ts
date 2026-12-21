@@ -6,9 +6,21 @@ const chart = new OrgChart<Employee>('#chart', {
   nodeId: 'key',
   data: [{ key: 0, parent_id: null, department: 'Engineering' }],
   createNode(node, employee) { node.dataset.department = employee.department.toLowerCase(); },
+  contextMenu(context) {
+    if (context.type === 'node') return [{ label: context.data.department, keepOpen: true, action(ctx, click) {
+      if (ctx.type === 'node' && !click.shiftKey) ctx.node.focus();
+    } }];
+    if (context.type === 'textBox') return context.editor.readOnly ? false : null;
+    if (context.type === 'edge') return document.getElementById(String(context.edge.to));
+    return null;
+  },
   compact: employee => employee.key === 0
 });
 const root = document.createElement('div');
+const note: HTMLDivElement = chart.addTextBox({ x: 10, y: 20, text: 'Notes' });
+const notes: Required<OrgChart.TextBox>[] = chart.getTextBoxes();
+chart.removeTextBox(note);
+chart.addTextBox(notes[0]);
 chart.setOptions({ sortableSiblings: true, draggable: false });
 chart.addSiblings(root, [{ key: 3, department: 'Design' }], 'after');
 // @ts-expect-error Positions refer to data order, not a screen direction.

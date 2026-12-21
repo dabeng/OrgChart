@@ -561,6 +561,13 @@ const oc = new OrgChart({
       <td>应该为该选项提供一个节点结构模版生成函数，该函数只接收一个参数，就是涵盖子树渲染的数据源片段。</td>
     </tr>
     <tr>
+      <td>contextMenu</td>
+      <td>function / false</td>
+      <td>否</td>
+      <td>关闭</td>
+      <td>为画布、节点或图模式连线返回菜单项或已有弹层，详见下方“右键菜单”。</td>
+    </tr>
+    <tr>
       <td>createNode</td>
       <td>function</td>
       <td>否</td>
@@ -1248,9 +1255,54 @@ const records = oc.getFlatDatasource();
 #### exportPDF(canvas, exportFilename, exportScale)
 将准备好的 canvas 导出为 PDF 下载。`exportScale` 是 canvas 的渲染缩放比例，用于保持 PDF 的逻辑尺寸；大多数场景应使用 `export()`。
 
+### 文本框
+
+树图和关系图都内置纯文本备注，无需加载 SVG 搭建示例。坐标相对图表左上角，位置和尺寸单位为 CSS 像素。默认尺寸为 192 × 64，省略 `text` 可直接输入。
+
+```js
+const box = chart.addTextBox({ x: 12, y: 8, width: 160, height: 48, text: '草稿' });
+const notes = chart.getTextBoxes();
+chart.removeTextBox(box);
+```
+
+`init()` 保留文本框，`destroy()` 清除文本框。请将 `getTextBoxes()` 的结果与组织数据分开保存，恢复时逐条调用 `addTextBox()`。空白文本框失焦后移除。
+
+### 右键菜单
+
+在 SVG 搭建示例中，右键点击画布空白处，选择 **Add text box** 添加文本节点。可单击或框选，拖动框体移动，拖动右下角调整大小。双击或按 Enter 编辑，按 Esc 结束编辑，选中后按 Delete 删除。文本节点始终位于普通节点和连线下方，不能连线。
+
+[SVG 搭建示例](../demo/build-svg-chart.html) 使用 `contextMenu` 在画布右键位置添加节点或整理布局，在节点上发起连线或删除节点，在连线或标注上打开属性表单。组件负责定位、按 Esc 或点击外部关闭，并在 `init()` 或 `destroy()` 时清理菜单。
+
+```js
+chart.setOptions({
+  contextMenu(ctx) {
+    if (ctx.type === 'node') return [
+      { label: '聚焦节点', action: () => ctx.node.focus() }
+    ];
+    if (ctx.type === 'edge') return document.getElementById('line-actions');
+    return null; // 空白处保留浏览器菜单
+  }
+});
+```
+
+`ctx.target` 是命中元素，`ctx.originalEvent` 提供视口坐标。`canvas` 表示空白；`node` 提供节点元素 `node` 和不含子节点的浅拷贝 `data`；`edge` 提供连线浅拷贝 `edge`（仅图模式）；`textBox` 提供 `textBox` 和 `editor`；`control` 表示其他交互控件或图例。请显式判断 `ctx.type`，不处理的目标返回 `null`。图内自定义热区或标注可用 `data-oc-from` 和 `data-oc-to` 关联已有连线。
+
+- 返回 `{ label, action(ctx, click), disabled?, keepOpen? }` 数组、新建的 HTML 元素（关闭时自动移除），或已挂载且带 `popover="auto"` 的元素。
+- 返回 `false` 可禁止组件菜单和原生菜单，适合直接打开自己的对话框。返回 `null` 或 `[]` 保留原生菜单。配置 `contextMenu: false` 则禁用功能。浏览器不支持 Popover API 时仍可执行回调，但无法显示内置菜单。
+- 只替换某一类右键行为时，在事件监听器内同步调用 `detail.respondWith(result)`，即可跳过原回调，不影响其他目标。例如在 SVG 搭建示例中：
+
+```js
+document.querySelector('#workspace').addEventListener('orgchart:contextmenu', ({ detail }) => {
+  if (detail.type !== 'edge') return;
+  detail.respondWith([{ label: '查看连线', action: () => console.log(detail.edge) }]);
+});
+```
+
 ### 事件
 
 OrgChart 会派发可冒泡的原生 `CustomEvent`。请使用 `addEventListener` 订阅，事件参数位于 `event.detail`。
+
+启用 `contextMenu` 后，图表在回调前派发 `orgchart:contextmenu`。在该自定义事件上调用 `preventDefault()` 可取消组件菜单。`orgchart:contextmenuopen` 和 `orgchart:contextmenuclose` 提供 `detail.menu`。点击内置菜单项会派发 `orgchart:contextmenuaction`，提供 `menu`、`item` 和点击事件 `event`。取消该事件可阻止操作并保持菜单打开；否则默认先关闭再执行操作，设置 `keepOpen: true` 可保持打开。
 
 ```js
 oc.chart.addEventListener('nodedrop.orgchart', function (event) {

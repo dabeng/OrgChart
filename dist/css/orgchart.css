@@ -185,6 +185,107 @@
   pointer-events: none;
 }
 
+.orgchart:has(> .oc-text-layer):not(.l2r, .r2l) {
+  position: relative;
+}
+.orgchart:has(> .oc-text-layer) > .nodes, .orgchart:has(> .oc-text-layer) > .graph-stage {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+.orgchart:has(> .oc-text-layer) > .nodes .node, .orgchart:has(> .oc-text-layer) > .graph-stage > .node {
+  pointer-events: auto;
+}
+
+.oc-text-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.oc-text-box {
+  position: absolute;
+  min-width: 5rem;
+  min-height: 2.5rem;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  box-sizing: border-box;
+  border: 1px solid #94a3b8;
+  border-radius: 0.3rem;
+  background: white;
+}
+.oc-text-box.selected, .oc-text-box:focus-visible {
+  outline: 2px solid var(--oc-focus-color);
+}
+.oc-text-box:active {
+  cursor: grabbing;
+}
+.oc-text-box textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0.4rem;
+  border: 0;
+  outline: none;
+  border-radius: inherit;
+  background: white;
+  color: #18364f;
+  font: 14px/1.4 system-ui, sans-serif;
+  resize: none;
+  pointer-events: none;
+  user-select: text;
+}
+.oc-text-box.editing textarea {
+  pointer-events: auto;
+}
+
+.oc-text-resize {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 55%, #64748b 56% 62%, transparent 63% 72%, #64748b 73% 79%, transparent 80%);
+}
+
+.oc-context-menu {
+  box-sizing: border-box;
+  min-width: min(11rem, 100vw);
+  max-width: 100vw;
+  max-height: 100vh;
+  padding: 0.3rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.55rem;
+  box-shadow: 0 6px 20px rgba(28, 48, 65, 0.18);
+  background: #fff;
+  color: #18364f;
+  font: 14px/1.5 system-ui, sans-serif;
+}
+.oc-context-menu button {
+  display: block;
+  width: 100%;
+  padding: 0.45rem 0.75rem;
+  border: none;
+  border-radius: 0.3rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.oc-context-menu button:disabled {
+  color: #64748b;
+  cursor: default;
+}
+.oc-context-menu button:enabled:hover, .oc-context-menu button:focus-visible {
+  background: #e5f1fa;
+}
+
 .orgchart.graph-chart .graph-toggle {
   position: relative;
   vertical-align: middle;

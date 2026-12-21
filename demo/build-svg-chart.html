@@ -13,7 +13,7 @@
     .builder-viewport { overflow: auto; max-height: min(800px, calc(var(--demo-viewport-height, 100vh) * .65)); }
     #workspace {
       box-sizing: content-box; width: max-content; min-width: 800px; min-height: 600px; margin-inline: auto;
-      overflow: visible;
+      position: relative; overflow: visible;
     }
     #workspace > .orgchart { position: relative; min-width: inherit; min-height: inherit; margin: 0; padding: 0; }
     #workspace :is(.graph-toggle, .graph-legend) { display: none; }
@@ -105,6 +105,7 @@
 <body>
   <section class="demo-notes">
     <h1>Build an SVG org chart from scratch</h1>
+    <p><strong>Right-click</strong> the grid to add a node, add a text box or tidy the layout, a node to connect or delete it, or a line or note to edit its properties. Drag a text box to move it, double-click to edit, or drag its lower-right corner to resize. Press Esc to finish editing. Text boxes stay behind nodes and lines and cannot be connected.</p>
     <ol>
       <li>Drag the <strong>Node</strong> card from the toolbar onto the grid, or select it and click an empty spot. Drag a node to move it.</li>
       <li>Hover over a manager or Tab to its connection dot. Drag the dot to a report, or select the dot and then the report. The preview arrow points to the report; a thin solid line keeps the previewed route without the arrow. Hold Shift when starting for a dashed matrix line.</li>
@@ -147,7 +148,7 @@
       <label><input type="radio" name="kind" value="direct"> Solid</label>
       <label><input type="radio" name="kind" value="matrix"> Dashed</label>
     </fieldset>
-    <label class="note-field">Note at this point <input type="text" name="annotation" maxlength="60"></label>
+    <label class="note-field">Note at this point <input type="text" name="annotation" maxlength="60" autofocus></label>
     <div class="actions">
       <button type="button" value="cancel">Cancel</button>
       <button type="submit">Save</button>
