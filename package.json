@@ -49,8 +49,10 @@
   },
   "homepage": "https://github.com/dabeng/OrgChart#readme",
   "dependencies": {
+    "@leafer-in/viewport": "2.3.5",
     "html2canvas": "^1.4.1",
-    "jspdf": "^4.2.1"
+    "jspdf": "^4.2.1",
+    "leafer-ui": "2.3.5"
   },
   "devDependencies": {
     "browser-sync": "^3.0.4",

@@ -118,6 +118,8 @@
           chartContainer: '#chart-container',
           data: datasource,
           'verticalLevel': 3,
+          'pan': true,
+          'zoom': true,
           initCompleted: function () {
             requestAnimationFrame(function () {
               const renderEnd = performance.now();

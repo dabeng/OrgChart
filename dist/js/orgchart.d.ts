@@ -4,6 +4,11 @@ interface OrgChart<T extends object = Record<string, unknown>> {
     readonly chartContainer: HTMLElement | null;
     init(options?: Partial<OrgChart.Options<T>>): this;
     destroy(): this;
+    resetView(fit?: boolean): void;
+    selectNode(id: OrgChart.Id): void;
+    clearSelection(): void;
+    getSelectedNode(): OrgChart.NodeSnapshot<T> | null;
+    resetCanvasView(fit?: boolean): void;
     setOptions(options: Partial<OrgChart.Options<T>>): this;
     setOptions<K extends keyof OrgChart.Options<T>>(name: K, value: OrgChart.Options<T>[K]): this;
     attachMinimap(): void;
@@ -11,11 +16,11 @@ interface OrgChart<T extends object = Record<string, unknown>> {
     updateMinimap(forceRefresh?: boolean): void;
     addAncestors(data: OrgChart.NodeData<T>, parentId: OrgChart.Id): void;
     addDescendants(data: OrgChart.Branches<T>, parent: HTMLElement): void;
-    addParent(root: HTMLElement, data: OrgChart.NodeData<T>): void;
-    addChildren(node: HTMLElement, data: OrgChart.Branches<T>): void;
-    addSiblings(node: HTMLElement, data: OrgChart.Branches<T> | OrgChart.NodeData<T>): void;
-    addSiblings(node: HTMLElement, data: OrgChart.Branches<T>, position?: OrgChart.SiblingPosition): void;
-    removeNodes(node: HTMLElement): void;
+    addParent(root: HTMLElement | OrgChart.Id, data: OrgChart.NodeData<T>): void;
+    addChildren(node: HTMLElement | OrgChart.Id, data: OrgChart.Branches<T>): void;
+    addSiblings(node: HTMLElement | OrgChart.Id, data: OrgChart.Branches<T> | OrgChart.NodeData<T>): void;
+    addSiblings(node: HTMLElement | OrgChart.Id, data: OrgChart.Branches<T>, position?: OrgChart.SiblingPosition): void;
+    removeNodes(node: HTMLElement | OrgChart.Id): void;
     updateNode(id: OrgChart.Id, patch: OrgChart.NodePatch<T>): HTMLElement | null;
     getHierarchy(includeNodeData?: false): OrgChart.Hierarchy | string;
     getHierarchy(includeNodeData: true): OrgChart.Hierarchy<T> | string;
@@ -29,28 +34,35 @@ interface OrgChart<T extends object = Record<string, unknown>> {
     canPaste(): boolean;
     removeTextBox(box: HTMLElement): void;
     getEdges(filter?: Partial<OrgChart.GraphEdge>): OrgChart.GraphEdge[];
+    getParents(id: OrgChart.Id): OrgChart.NodeSnapshot<T>[];
     getParents(node: HTMLElement): HTMLElement[];
     getFlatDatasource(): (T & {
         id: OrgChart.Id;
         parent_id: OrgChart.Id | null;
         family_id?: string;
     })[] | string;
-    getNodeState(node: HTMLElement, relation?: OrgChart.Relation | 'self'): {
+    getNodeState(node: HTMLElement | OrgChart.Id, relation?: OrgChart.Relation | 'self'): {
         exist: boolean;
         visible: boolean;
     };
+    getParent(id: OrgChart.Id): OrgChart.NodeSnapshot<T> | null;
+    getChildren(id: OrgChart.Id): OrgChart.NodeSnapshot<T>[];
+    getSiblings(id: OrgChart.Id): OrgChart.NodeSnapshot<T>[];
+    getRelatedNodes(id: OrgChart.Id, relation: 'parent'): OrgChart.NodeSnapshot<T> | null;
+    getRelatedNodes(id: OrgChart.Id, relation: 'siblings' | 'children'): OrgChart.NodeSnapshot<T>[];
+    getRelatedNodes(id: OrgChart.Id, relation: OrgChart.Relation): OrgChart.NodeSnapshot<T> | OrgChart.NodeSnapshot<T>[] | null;
     getParent(node: HTMLElement): HTMLElement | null;
     getChildren(node: HTMLElement): HTMLElement[];
     getSiblings(node: HTMLElement): HTMLElement[];
     getRelatedNodes(node: HTMLElement, relation: 'parent'): HTMLElement | null;
     getRelatedNodes(node: HTMLElement, relation: 'siblings' | 'children'): HTMLElement[];
     getRelatedNodes(node: HTMLElement, relation: OrgChart.Relation): HTMLElement | HTMLElement[] | null;
-    hideParent(node: HTMLElement): void;
-    showParent(node: HTMLElement): void;
-    hideChildren(node: HTMLElement): void;
-    showChildren(node: HTMLElement): void;
-    hideSiblings(node: HTMLElement, direction?: 'left' | 'right'): void;
-    showSiblings(node: HTMLElement, direction?: 'left' | 'right'): void;
+    hideParent(node: HTMLElement | OrgChart.Id): void;
+    showParent(node: HTMLElement | OrgChart.Id): void;
+    hideChildren(node: HTMLElement | OrgChart.Id): void;
+    showChildren(node: HTMLElement | OrgChart.Id): void;
+    hideSiblings(node: HTMLElement | OrgChart.Id, direction?: 'left' | 'right'): void;
+    showSiblings(node: HTMLElement | OrgChart.Id, direction?: 'left' | 'right'): void;
     setChartScale(chart: HTMLElement | null, multiplier: number, anchor?: {
         x: number;
         y: number;
@@ -61,6 +73,7 @@ interface OrgChart<T extends object = Record<string, unknown>> {
 }
 declare namespace OrgChart {
     type Id = string | number;
+    type NodeSnapshot<T extends object = Record<string, unknown>> = Omit<NodeData<T>, 'children' | 'parentId' | 'level'>;
     type NodePatch<T extends object = Record<string, unknown>> = Partial<T & {
         name: string;
         title: string;
@@ -92,7 +105,7 @@ declare namespace OrgChart {
         type: 'canvas';
     } | {
         type: 'node';
-        node: HTMLElement;
+        node: HTMLElement | null;
         data: NodeData<T>;
     } | {
         type: 'edge';
@@ -171,6 +184,7 @@ declare namespace OrgChart {
     type Hierarchy<T extends object = object> = HierarchyNode<T> | HierarchyNode<T>[][];
     type Icon = 'theme' | 'parentNode' | 'expandToUp' | 'collapseToDown' | 'collapseToLeft' | 'expandToRight' | 'backToCompact' | 'backToLoose' | 'collapsed' | 'expanded' | 'spinner';
     interface ChartOptions<T extends object = Record<string, unknown>> {
+        renderer?: 'dom' | 'canvas';
         data: DataSource<T>;
         dataFormat?: 'auto' | 'tree' | 'graph';
         edgeTypes?: Record<string, EdgeType>;

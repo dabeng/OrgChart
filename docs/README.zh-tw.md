@@ -445,6 +445,32 @@ const oc = new OrgChart({
   </tbody>
 </table>
 
+### Canvas 相容範圍
+
+一般單根樹可用 `selectNode(id)` 依 `nodeId` 選取節點。找不到 ID 時拋出 `RangeError`，原選取不變。`getSelectedNode()` 回傳不含 `children`、`level`、`parentId` 的淺層快照，未選取時回傳 `null`。`clearSelection()` 取消選取。點擊或呼叫這些方法改變選取時，觸發冒泡的 `selectionchange.orgchart`。在容器上監聽即可透過 `event.detail.previous` 和 `event.detail.data` 讀取前後快照或 `null`。切換引擎保留選取，不重複觸發事件。
+
+一般樹的兩種引擎共用編輯模型。`updateNode(id, patch)` 成功套用非空更新時會觸發一次冒泡的 `update.orgchart` 事件。兩種引擎都可透過 `event.detail.data` 讀取更新後的紀錄。`event.detail.node` 在 DOM 模式下是原節點元素，在 Canvas 模式下為 `null`。空更新不觸發事件。
+
+單根樹可透過 ID 共用程式碼。`getParent`、`getParents`、`getChildren`、`getSiblings` 和 `getRelatedNodes` 傳入 ID 時回傳淺複製的節點快照，不含 `children`、`level`、`parentId`。DOM 模式傳元素仍回傳元素。`getNodeState(id, relation)` 判斷邏輯可見性，不要求在視窗內。
+
+`addParent`、`addChildren`、`addSiblings`、`hideParent` / `showParent`、`hideSiblings` / `showSiblings` 也支援 ID，同層顯隱可指定 `'left'` 或 `'right'`。Canvas 會快取最近查詢過的路徑，首次查找可能遍歷整棵樹。
+
+`renderer: 'canvas'` 不會自動切回 DOM。使用 `orgchart.css` 和有明確高度的容器。
+
+- 支援 `t2b` 單根巢狀樹、`parent_id` 扁平樹和 HTML 清單，支援 `nodeId`、`nodeTitle`、`nodeContent`、`visibleLevel`、`verticalLevel`、`collapsed` 和 `hybrid`。`chartClass` 套用於容器，`icons` 用於懸停控制項。
+- `getHierarchy()`、`getHierarchy(true)` 和 `getFlatDatasource()` 需要有效 ID，會為所有節點分配記憶體，包含摺疊及畫面外的節點。修改資料後呼叫 `init({ data })`。
+- 兩種引擎都支援 `setChartScale()`、`resetView()`（恢復 100%）和 `resetView(true)`（讓目前可見的樹符合容器大小），均受縮放上下限約束。Canvas 保留 `resetCanvasView()`。支援 `initCompleted` 和 `destroy()`。用 `setOptions()` 調整 `pan`、`zoom`、`zoominLimit`、`zoomoutLimit` 不會重建樹；更換資料或配置會重新初始化。
+- 單根樹呼叫 `chart.setOptions('renderer', 'canvas')` 或 `chart.setOptions('renderer', 'dom')` 時，會保留編輯結果、子層展開摺疊、隱藏的祖先與兄弟、選取狀態和縮放比例（受新上下限約束）。切換時以可見的選取節點或目前可見的根節點定位。替換資料樹、改變 `nodeId` 或 `visibleLevel` 時會依新設定初始化。
+- `showParent(id)` 每次顯示一層父層。`showSiblings(id, 'left')` 或 `showSiblings(id, 'right')` 恢復單側兄弟節點。兩種引擎的箭頭事件（如 `hide-children.orgchart`）都可透過 `event.detail.data` 讀取節點淺層快照。
+- `export()` 和匯出按鈕、名稱、檔名、格式及比例選項可匯出目前展開的整棵樹，不含格線和懸停控制項。大圖會限制解析度並簡化細節，PDF 仍需 jsPDF。
+- 兩種引擎都支援 `hideChildren(id)`、`showChildren(id)`、`updateNode(id, patch)` 和 `removeNodes(id)`，傳入 `nodeId` 指定的字串或數字。Canvas 在整棵樹中查找，包含隱藏節點，找不到時拋出 `RangeError`。刪除根節點會銷毀圖表。
+- `toggleSiblingsResp` 分別控制左右兄弟。`draggable` 允許更換父節點，`sortableSiblings` 允許同層排序。兩者同時啟用時，拖到卡片中間一半區域更換父節點，拖到邊緣排序。Canvas 支援指標拖到卡片上，不支援間隙落點或外部 DOM 拖入。
+- 兩種引擎都支援 `direction` 的四個值：`t2b`、`b2t`、`l2r`、`r2l`。Canvas 在畫面和匯出圖片中均保持文字正向。
+- **小地圖與快顯選單**：`minimap: true` 支援拖曳視窗框和滾輪縮放，`setOptions('minimap', true)` 不重建樹。`contextMenu` 的節點操作可使用 `ctx.data` 和設定的節點 ID。`ctx.node` 在 DOM 下為 `HTMLElement`，在 Canvas 下為 `null`。
+- 可設定 `compact: true`、提供 `compact(data)` 判斷函式，或在分支資料中標記 `compact: true`。緊湊群組預設收合，`showChildren(id)` 展開網格，`hideChildren(id)` 收合並重設巢狀群組。直排配置優先。
+- **文字範本**：Canvas 原生繪製 [custom-template.html](../demo/custom-template.html) 中的文字結構。`nodeTemplate` 必須回傳一個 `div.title`，可另含一個 `div.content` 和一個 `span.office`。元素內限純文字或 HTML 實體，不能有額外屬性。初始化時檢查根節點，其餘卡片在繪製或更新時檢查。不支援的結構會拋出 `TypeError`。範本結果會快取，請使用純函式；僅含標題的範本也預留兩行高度。
+- 不支援圖資料、家庭分組、任意 HTML/CSS、圖片、`createNode`、`dropCriteria`、圖專用選項和相依於真實節點元素的 API。
+
 ### 選項
 <table>
   <thead>
@@ -471,6 +497,10 @@ const oc = new OrgChart({
     <tr>
       <td>edgeTypes</td><td>物件</td><td>否</td><td></td>
       <td>僅用於圖資料。以 kind 為鍵設定可選的圖例文字 label 與線型 lineStyle（'solid' 或 'dashed'）；圖例只列出資料中出現的類型。</td>
+    </tr>
+    <tr>
+      <td>renderer</td><td>string</td><td>否</td><td>dom</td>
+      <td>設為 <code>canvas</code> 時，在有明確高度的容器中繪製單根樹。保留 orgchart.css，在 OrgChart 前依序載入 leafer-ui/dist/web.min.js 和 @leafer-in/viewport/dist/viewport.min.js。點擊節點以選取，使用懸停箭頭展開或摺疊父層、同層及子層。支援 compact、direction、verticalLevel、visibleLevel、collapsed、pan 和 zoom。呼叫 <code>resetView(true)</code> 查看目前整棵樹，呼叫 <code>resetView()</code> 重設視圖。僅支援文字範本。<a href="../demo/1000000-nodes-canvas.html">百萬節點範例</a></td>
     </tr>
     <tr>
       <td>pan</td>
@@ -736,8 +766,8 @@ OrgChart 預設在**四周各預留三格（60 CSS 像素）**，從卡片量到
 | `oc.setOptions('sortableSiblings', enabled)` | 布林值，預設為 `false`，獨立於 `draggable`。 | 拖到插入線即可調整同一上級下的順序，子樹隨節點移動。若同時開啟 `draggable`，拖到反白的節點中央則會變更上級。[同層拖曳排序範例](https://dabeng.github.io/OrgChart/sort-siblings.html) |
 | `oc.addSiblings(node, data, position?)` | 已渲染的參照節點、同層節點資料，以及可省略的 `'before'` 或 `'after'`。 | 依傳入順序整批插入，不需啟用拖曳。省略 `position` 即維持原有行為，無回傳值。[指定位置插入範例](https://dabeng.github.io/OrgChart/insert-siblings.html) |
 | `oc.addChildren(node, data)` | 已渲染的父節點及子節點資料陣列。 | 新增子節點，無回傳值。 |
-| `oc.removeNodes(node)` | 要刪除的已渲染 `.node`。 | 刪除該節點及其後代；無回傳值。 |
-| `oc.updateNode(id, patch)` | 節點 ID（字串或數字）及要修改的欄位。 | 就地更新內容，回傳原節點元素；找不到時回傳 `null`。 |
+| `oc.removeNodes(node)` | 節點 ID 或 DOM 元素。 | 刪除該節點及其後代；無回傳值。 |
+| `oc.updateNode(id, patch)` | 節點 ID（字串或數字）及要修改的欄位。 | DOM 回傳原元素，找不到時回傳 `null`；Canvas 成功回傳 `null`，找不到時拋出 `RangeError`。 |
 | `oc.getHierarchy(includeNodeData)` | 可選布林值，預設 `false`。 | 樹狀資料回傳層級物件，家譜資料回傳分組陣列；圖表或必要節點 id 不可用時回傳錯誤字串。 |
 | `oc.getFlatDatasource()` | 無。 | 回傳包含節點資料和目前 parent_id 的平面記錄陣列，根節點為 null；家譜分組額外產生 family_id。錯誤回傳與 getHierarchy() 一致。 |
 | `oc.getGraph()` | 僅限圖資料來源。 | 依輸入順序回傳 `{ nodes, edges }`，包括隱藏的員工和匯報線。圖模式下 `getHierarchy()` 和 `getFlatDatasource()` 會回傳錯誤字串，不會捨棄匯報關係。 |
@@ -747,7 +777,7 @@ OrgChart 預設在**四周各預留三格（60 CSS 像素）**，從卡片量到
 | `oc.getParent(node)` | 已渲染 `.node`。 | 回傳父 `.node`，不存在時回傳 `null`。 |
 | `oc.getChildren(node)`<br>`oc.getSiblings(node)` | 已渲染 `.node`。 | 回傳直接子節點或兄弟節點 `.node` 元素陣列。 |
 | `oc.getRelatedNodes(node, relation)` | 已渲染 `.node`；`relation` 為 `parent`、`children` 或 `siblings`。 | 通用關聯查詢；parent 回傳節點或 `null`，其他關係回傳陣列。 |
-| `oc.hideParent(node)` / `oc.showParent(node)`<br>`oc.hideChildren(node)` / `oc.showChildren(node)` | 已渲染 `.node`。 | 透過圖表過渡隱藏或顯示關聯分支；無回傳值。 |
+| `oc.hideParent(node)` / `oc.showParent(node)`<br>`oc.hideChildren(node)` / `oc.showChildren(node)` | 已渲染 `.node`；子層方法在兩種引擎中也接受 ID。 | 隱藏或顯示關聯分支；無回傳值。 |
 | `oc.hideSiblings(node, direction)`<br>`oc.showSiblings(node, direction)` | 已渲染 `.node`；可選 `direction` 為 `left` 或 `right`。 | 隱藏或顯示指定一側的兄弟節點；省略方向時處理全部兄弟節點；無回傳值。 |
 | `oc.setChartScale(chart, multiplier, zoomAnchor)` | 通常傳入 `oc.chart`；正數的相對縮放倍數；可選視口座標 `{ x, y }`。 | 在配置的縮放範圍內縮放，提供 `zoomAnchor` 時固定該點。 |
 | `oc.export(filename, extension)` | 可選檔案名稱和 `png` 或 `pdf` 副檔名。 | 回傳 Promise，下載後完成並提供渲染 canvas；不可用或忙碌時回傳 `false`。錯誤使 Promise 拒絕，並觸發帶 `detail.error` 的 `export-error.orgchart`；成功和失敗都會清理遮罩。需要 html2canvas；PDF 還需要 jsPDF。 |
@@ -956,7 +986,7 @@ const json = JSON.stringify(oc.getHierarchy(true)); // 儲存更新後的樹
 const rows = oc.getFlatDatasource();                // 或儲存平面資料
 ```
 
-ID 是畫面上的節點 ID，通常為 `nodeId` 設定指定的欄位值。成功時回傳原節點元素，找不到時回傳 `null`。ID 或更新物件無效，或嘗試修改識別、結構或版面欄位（如 `children`、`parent_id`、`collapsed`）時，會拋出 `TypeError`，不會套用其他欄位。
+ID 是 `nodeId` 設定指定的欄位值。DOM 成功時回傳原節點元素，找不到時回傳 `null`；Canvas 成功時回傳 `null`，找不到時拋出 `RangeError`。ID 或更新物件無效，或嘗試修改識別、結構或版面欄位（如 `children`、`parent_id`、`collapsed`）時，會拋出 `TypeError`，不會套用其他欄位。
 
 預設標題和內容以純文字顯示。使用 `nodeTemplate` 時，只會重新渲染該節點的範本。`createNode` 不會再次執行；若要同步自訂控制項，可監聽向上傳遞的 `update.orgchart` 事件，從 `event.detail.node` 和 `event.detail.data` 取得節點及新資料。使用 `contenteditable` 時，請在儲存時明確呼叫 `updateNode`，圖表不會從自訂 HTML 推測要寫回的欄位。[查看範例](../demo/update-node.html)。
 
@@ -1286,7 +1316,7 @@ chart.removeTextBox(box);
 chart.setOptions({
   contextMenu(ctx) {
     if (ctx.type === 'node') return [
-      { label: '聚焦節點', action: () => ctx.node.focus() }
+      { label: '聚焦節點', disabled: !ctx.node, action: () => ctx.node?.focus() }
     ];
     if (ctx.type === 'edge') return document.getElementById('line-actions');
     return null; // 空白處保留瀏覽器選單
@@ -1330,7 +1360,7 @@ oc.chart.addEventListener('nodedrop.orgchart', function (event) {
   <tbody>
     <tr>
       <td>nodedrop.orgchart</td>
-      <td><code>event.detail</code>：draggedNode、dragZone、dropZone；僅同層排序時含有 <code>position</code>，值為 <code>'before'</code> 或 <code>'after'</code>。</td>
+      <td>一般樹的 <code>event.detail</code> 包含拖曳節點、原父節點與目標節點的淺層快照 <code>draggedData</code>、<code>parentData</code>（可能為空）、<code>targetData</code>。只有 DOM 提供 draggedNode、dragZone、dropZone 元素。僅同層排序時含有 <code>position</code>，值為 <code>'before'</code> 或 <code>'after'</code>。兩種引擎皆可呼叫 <code>event.preventDefault()</code> 取消拖放。</td>
       <td>在節點移動前於圖表元素上觸發。呼叫 <code>event.preventDefault()</code> 可取消本次拖放。</td>
     </tr>
     <tr>

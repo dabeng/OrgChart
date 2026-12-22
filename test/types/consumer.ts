@@ -8,7 +8,7 @@ const chart = new OrgChart<Employee>('#chart', {
   createNode(node, employee) { node.dataset.department = employee.department.toLowerCase(); },
   contextMenu(context) {
     if (context.type === 'node') return [{ label: context.data.department, keepOpen: true, action(ctx, click) {
-      if (ctx.type === 'node' && !click.shiftKey) ctx.node.focus();
+      if (ctx.type === 'node' && !click.shiftKey) ctx.node?.focus();
     } }];
     if (context.type === 'textBox') return context.editor.readOnly ? false : null;
     if (context.type === 'edge') return document.getElementById(String(context.edge.to));
@@ -28,7 +28,22 @@ chart.addSiblings(root, [{ key: 3, department: 'Design' }], 'after');
 // @ts-expect-error Positions refer to data order, not a screen direction.
 chart.addSiblings(root, [], 'left');
 const parent: HTMLElement | null = chart.getRelatedNodes(root, 'parent');
+const parentData: OrgChart.NodeSnapshot<Employee> | null = chart.getParent(2);
+chart.getChildren('0').forEach(child => child.department.toLowerCase());
+chart.resetView();
+chart.resetView(true);
+chart.selectNode(0);
+chart.getSelectedNode()?.department.toLowerCase();
+chart.clearSelection();
+chart.getRelatedNodes(2, 'siblings').forEach(peer => peer.key.toFixed());
+chart.addChildren(0, [{ key: 2, department: 'Sales' }]);
+chart.addSiblings(2, [{ key: 3, department: 'Support' }], 'before');
+chart.hideSiblings(2);
+chart.showParent(2);
 const edited: HTMLElement | null = chart.updateNode(0, { name: 'Taylor', department: 'Engineering' });
+chart.hideChildren(0);
+chart.showChildren('0');
+chart.removeNodes(3);
 // @ts-expect-error Keep the application's field types when patching a node.
 chart.updateNode(0, { department: 42 });
 // @ts-expect-error Content updates cannot replace a branch.

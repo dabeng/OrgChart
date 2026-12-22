@@ -502,6 +502,44 @@ The `createNode` callback runs without prebuilt interaction controls; customize 
   </tbody>
 </table>
 
+### Canvas compatibility
+
+For single-root trees, `selectNode(id)` uses `nodeId` and throws `RangeError` for a missing ID without changing selection. `getSelectedNode()` returns a shallow snapshot without `children`, `level` or `parentId`, or `null`. `clearSelection()` deselects. Clicks and these calls emit a bubbling `selectionchange.orgchart` only when the selection changes. Listen on the container for `event.detail.previous` and `event.detail.data` (snapshots or `null`). Switching renderers preserves selection without emitting another event.
+
+For ordinary trees, both renderers use the same model for edits. `updateNode(id, patch)` emits one bubbling `update.orgchart` event for a nonempty patch. Read `event.detail.data` for the updated record in either renderer. `event.detail.node` is the existing element in DOM mode and `null` in Canvas mode. Empty patches do not emit an event.
+
+For a single-root tree, use IDs to share application code between renderers. `getParent`, `getParents`, `getChildren`, `getSiblings` and `getRelatedNodes` return shallow record snapshots without `children`, `level` or `parentId` for ID arguments. Passing an element still returns elements in DOM mode. `getNodeState(id, relation)` reports logical visibility, not whether the node is inside the viewport.
+
+```js
+const chart = new OrgChart({
+  chartContainer: '#chart-container',
+  renderer: 'canvas', // or 'dom'
+  data: { id: 'team', name: 'Team', children: [{ id: 'lead', name: 'Lead' }] }
+});
+chart.addParent('team', { id: 'org', name: 'Organization' });
+chart.addChildren('lead', [{ id: 1, name: 'Alex' }]);
+chart.addSiblings(1, [{ id: 2, name: 'Sam' }], 'after');
+console.log(chart.getChildren('lead'));
+```
+
+Use IDs for `hideParent` / `showParent` and `hideSiblings` / `showSiblings` (optionally `'left'` or `'right'`). Canvas caches recent lookup paths; the first lookup can scan the entire tree.
+
+`renderer: 'canvas'` never falls back to DOM. Keep `orgchart.css` and give the container a height.
+
+- Single-root `t2b` trees accept nested data, flat `parent_id` rows or HTML lists. Use `nodeId`, `nodeTitle`, `nodeContent`, `visibleLevel`, `verticalLevel`, `collapsed` and `hybrid`. `chartClass` styles the wrapper; `icons` applies to hover controls.
+- `getHierarchy()`, `getHierarchy(true)` and `getFlatDatasource()` require IDs and allocate space for all nodes, including collapsed and offscreen nodes. Edit the data and call `init({ data })` to replace the tree.
+- Both renderers support `setChartScale()`, `resetView()` (return to 100%) and `resetView(true)` (fit the visible tree), subject to the zoom limits. `resetCanvasView()` remains available for Canvas. `setOptions()` changes `pan`, `zoom`, `zoominLimit` and `zoomoutLimit` without rebuilding. Data or layout changes reinitialize the chart. `initCompleted` and `destroy()` work with both renderers.
+- On a single-root tree, `chart.setOptions('renderer', 'canvas')` and `chart.setOptions('renderer', 'dom')` preserve edits, child expansion, hidden ancestors and siblings, selection and zoom within the new limits. The visible selection or the visible root anchors the view. A replacement tree, a different `nodeId` or a new `visibleLevel` starts from the configured defaults.
+- `showParent(id)` restores one level. `showSiblings(id, 'left')` or `showSiblings(id, 'right')` restores one side. Arrow events such as `hide-children.orgchart` expose a shallow node snapshot in `event.detail.data` in both renderers.
+- `export()` and the export button, name, filename, extension and scale options render the expanded tree without the grid or hover controls. Large images use bounded resolution and reduced detail. PDF requires jsPDF.
+- Both renderers accept a string or numeric `nodeId` value for `hideChildren(id)`, `showChildren(id)`, `updateNode(id, patch)` and `removeNodes(id)`. Canvas searches the full tree, including hidden nodes, without allocating per-node elements. Missing IDs throw `RangeError` on Canvas. Removing the root destroys the chart.
+- `toggleSiblingsResp` controls each side separately. Use `draggable` to change parents and `sortableSiblings` to reorder siblings. With both enabled, drop in the middle half of a card to change parents, or on its edges to sort. Canvas supports pointer drops on cards, not gaps or external DOM items.
+- Both renderers support all four `direction` values: `t2b`, `b2t`, `l2r` and `r2l`. Canvas keeps text upright on screen and in exports.
+- `minimap: true` enables a draggable overview with wheel zoom. Toggle it with `setOptions('minimap', true)` without rebuilding. For `contextMenu` node actions use `ctx.data` and the configured node ID. `ctx.node` is an `HTMLElement` in DOM mode and `null` on Canvas.
+- Use `compact: true`, a `compact(data)` predicate or a branch's `compact: true` to start groups closed. `showChildren(id)` opens a grid; `hideChildren(id)` closes it and resets nested groups. Vertical layout takes precedence.
+- Canvas draws the text template from [custom-template.html](../demo/custom-template.html) natively. Return one `div.title` and optionally one `div.content` and one `span.office` from `nodeTemplate`. Use plain text or HTML entities inside each element, with no extra attributes. The root is checked at initialization, other cards when drawn or updated. Unsupported markup throws `TypeError`. Templates should be pure: results are cached, and a two-row height is reserved even for title-only cards.
+- Graphs, family groups, arbitrary HTML/CSS, images, `createNode`, `dropCriteria`, graph options and APIs requiring node elements are unsupported.
+
 ### Options
 <table>
   <thead>
@@ -528,6 +566,10 @@ The `createNode` callback runs without prebuilt interaction controls; customize 
     <tr>
       <td>edgeTypes</td><td>object</td><td>no</td><td></td>
       <td>Graph only. Map kind names to an optional label and lineStyle ('solid' or 'dashed'); shown in the legend for kinds present in the data.</td>
+    </tr>
+    <tr>
+      <td>renderer</td><td>string</td><td>no</td><td>dom</td>
+      <td>Use <code>canvas</code> for a single-root tree in a container with a defined height. Keep orgchart.css and load leafer-ui/dist/web.min.js and @leafer-in/viewport/dist/viewport.min.js before OrgChart. Click to select a node; use the arrows on hover to toggle parents, siblings or children. Supports compact, direction, verticalLevel, visibleLevel, collapsed, pan and zoom. Call <code>resetView(true)</code> to fit the visible tree or <code>resetView()</code> to reset. Only text templates are supported. <a href="../demo/1000000-nodes-canvas.html">Million-node demo</a></td>
     </tr>
     <tr>
       <td>pan</td>
@@ -793,8 +835,8 @@ The standalone script groups implementation methods by lifecycle, minimap, viewp
 | `oc.setOptions('sortableSiblings', enabled)` | Boolean, default `false`; independent of `draggable`. | Drag a subtree to an insertion line to reorder it under the same parent. With `draggable: true`, dropping on a highlighted center changes its parent instead. [Drag sorting demo](https://dabeng.github.io/OrgChart/sort-siblings.html) |
 | `oc.addSiblings(node, data, position?)` | Rendered anchor, sibling data, optional `'before'` or `'after'`. | Inserts the batch in input order without enabling drag sorting. Omit `position` for the original behavior. No return value. [Positioned insertion demo](https://dabeng.github.io/OrgChart/insert-siblings.html) |
 | `oc.addChildren(node, data)` | Rendered parent and an array of child data. | Adds child nodes; no return value. |
-| `oc.removeNodes(node)` | Rendered `.node` to remove. | Removes the node and its descendants; no return value. |
-| `oc.updateNode(id, patch)` | Node ID (string or number) and fields to change. | Updates content in place; returns the existing node, or `null` if not found. |
+| `oc.removeNodes(node)` | ID or DOM node. | Removes the node and its descendants; no return value. |
+| `oc.updateNode(id, patch)` | Node ID (string or number) and fields to change. | DOM: existing element or `null` if absent. Canvas: `null` on success, `RangeError` if absent. |
 | `oc.getHierarchy(includeNodeData)` | Optional boolean, default `false`. | Returns a hierarchy object for tree sources or grouped arrays for family sources; returns an error string when the chart or required node ids are unavailable. |
 | `oc.getFlatDatasource()` | None. | Returns node data as flat records with current parent_id references, null for roots, and generated family_id values for grouped family sources. Validation errors match getHierarchy(). |
 | `oc.getGraph()` | Graph datasource only. | Returns `{ nodes, edges }` in input order, including hidden reports. Graph mode returns an error string from `getHierarchy()` and `getFlatDatasource()` rather than discarding relationships. |
@@ -804,7 +846,7 @@ The standalone script groups implementation methods by lifecycle, minimap, viewp
 | `oc.getParent(node)` | Rendered `.node`. | Returns its parent `.node`, or `null`. |
 | `oc.getChildren(node)`<br>`oc.getSiblings(node)` | Rendered `.node`. | Returns an array of direct child or sibling `.node` elements. |
 | `oc.getRelatedNodes(node, relation)` | Rendered `.node`; `relation` is `parent`, `children`, or `siblings`. | Equivalent generalized query; parent returns a node or `null`, other relations return arrays. |
-| `oc.hideParent(node)` / `oc.showParent(node)`<br>`oc.hideChildren(node)` / `oc.showChildren(node)` | Rendered `.node`. | Hides or reveals the related branch with the chart transition; no return value. |
+| `oc.hideParent(node)` / `oc.showParent(node)`<br>`oc.hideChildren(node)` / `oc.showChildren(node)` | Rendered `.node`; child methods also accept IDs in both renderers. | Hides or reveals the related branch; no return value. |
 | `oc.hideSiblings(node, direction)`<br>`oc.showSiblings(node, direction)` | Rendered `.node`; optional `direction` is `left` or `right`. | Hides or reveals siblings on one side, or all siblings when omitted; no return value. |
 | `oc.setChartScale(chart, multiplier, zoomAnchor)` | Usually pass `oc.chart`; positive relative scale multiplier; optional viewport point `{ x, y }`. | Scales within configured zoom limits and keeps `zoomAnchor` fixed when supplied. |
 | `oc.export(filename, extension)` | Optional filename and `png` or `pdf` extension. | Returns a Promise resolving to the rendered canvas after download, or `false` when unavailable/busy. Errors reject the Promise and dispatch `export-error.orgchart` with `detail.error`; success and failure both clear the mask. Requires html2canvas, and jsPDF for PDF. |
@@ -1013,7 +1055,7 @@ const json = JSON.stringify(oc.getHierarchy(true)); // Save the updated tree
 const rows = oc.getFlatDatasource();                // Or save flat records
 ```
 
-Use the rendered node's ID (normally the configured `nodeId` value). The method returns the same node element, or `null` if the chart has no such node. An invalid ID or patch, or an attempt to change identity, structure or layout (such as `children`, `parent_id` or `collapsed`), throws `TypeError` without applying the patch.
+Use the configured `nodeId` value. DOM returns the same element or `null` if absent. Canvas returns `null` on success and throws `RangeError` for a missing ID. An invalid ID or patch, or an attempt to change identity, structure or layout (such as `children`, `parent_id` or `collapsed`), throws `TypeError` without applying the patch.
 
 Default fields render as text. With `nodeTemplate`, only the edited node's template markup is regenerated. `createNode` is not called again; to refresh custom UI, listen for the bubbling `update.orgchart` event (`event.detail.node` and `event.detail.data`). For a `contenteditable` field, pass its value to `updateNode` when saving: the chart does not read arbitrary HTML back into the data. [Try the demo](../demo/update-node.html).
 
@@ -1380,7 +1422,7 @@ The [SVG builder](../demo/build-svg-chart.html) uses `contextMenu` to add a card
 chart.setOptions({
   contextMenu(ctx) {
     if (ctx.type === 'node') return [
-      { label: 'Focus node', action: () => ctx.node.focus() }
+      { label: 'Focus node', disabled: !ctx.node, action: () => ctx.node?.focus() }
     ];
     if (ctx.type === 'edge') return document.getElementById('line-actions');
     return null; // keep the browser menu on the canvas
@@ -1423,7 +1465,7 @@ oc.chart.addEventListener('nodedrop.orgchart', function (event) {
   <tbody>
     <tr>
       <td>nodedrop.orgchart</td>
-      <td><code>event.detail</code>: draggedNode, dragZone, dropZone; <code>position</code> is <code>'before'</code> or <code>'after'</code> only when sorting siblings.</td>
+      <td>For tree nodes, <code>event.detail</code> includes shallow snapshots <code>draggedData</code>, <code>parentData</code> and <code>targetData</code> (previous parent may be null). Only DOM supplies draggedNode, dragZone and dropZone elements. <code>position</code> is <code>'before'</code> or <code>'after'</code> only when sorting siblings. Call <code>event.preventDefault()</code> to reject the drop in either renderer.</td>
       <td>Fires on the chart before a node is moved. Call <code>event.preventDefault()</code> to cancel the drop.</td>
     </tr>
     <tr>

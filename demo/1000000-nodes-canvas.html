@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart 1,000,000 Nodes - Leafer UI Canvas</title>
+  <link rel="icon" href="img/logo.png">
+  <link rel="stylesheet" href="css/orgchart.css">
+  <link rel="stylesheet" href="css/style.css">
+  <script defer src="theme-picker.js"></script>
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #f3f5f7;
+      color: #1f2933;
+    }
+    .page-header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      padding: 16px 20px;
+      background: rgba(255, 255, 255, 0.95);
+      border-bottom: 1px solid #d9e2ec;
+      backdrop-filter: blur(8px);
+    }
+    .page-header h1 { margin: 0 0 8px; font-size: 22px; }
+    .page-header p { margin: 0; font-size: 14px; line-height: 1.5; color: #52606d; }
+    #status { margin-top: 12px; color: #0b6e4f; font-weight: 700; }
+    #chart-container {
+      min-height: calc(var(--demo-viewport-height, 100vh) - 150px);
+      padding: 24px;
+      box-sizing: border-box;
+      overflow: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="page-header">
+    <h1>1,000,000 Nodes</h1>
+    <p>This demo generates exactly 1,000,000 nodes and starts rendering on Canvas immediately after the page loads. The render duration is written to the browser console after initialization completes.</p>
+    <p>Use this page to gauge large-chart initialization cost on your machine and compare console timings after performance-related changes.</p>
+    <div id="status" role="status">Preparing demo...</div>
+  </div>
+  <div id="chart-container"></div>
+  <script src="js/web.min.js"></script>
+  <script src="js/viewport.min.js"></script>
+  <script src="js/orgchart.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      const status = document.getElementById('status');
+      if (!window.OrgChart || !window.LeaferUI || !window.LeaferIN?.viewport) {
+        status.textContent = 'Missing demo scripts. Run npm run addAssets and reload.';
+        return;
+      }
+      function createDatasource() {
+        const branchCount = 999;
+        const leafCountPerBranch = 1000;
+        const root = { id: 'n1', name: 'n1', children: new Array(branchCount) };
+        let nextId = 2;
+        for (let i = 0; i < branchCount; i++) {
+          const branchLabel = 'n' + nextId++;
+          const leaves = new Array(leafCountPerBranch);
+          for (let j = 0; j < leafCountPerBranch; j++) {
+            const leafLabel = 'n' + nextId++;
+            leaves[j] = { id: leafLabel, name: leafLabel };
+          }
+          root.children[i] = { id: branchLabel, name: branchLabel, children: leaves };
+        }
+        if (nextId - 1 !== 1000000) throw new Error('Unexpected node count: ' + (nextId - 1));
+        return root;
+      }
+
+      const start = performance.now();
+      const data = createDatasource();
+      const renderStart = performance.now();
+      window.largeOrgChart = new OrgChart({
+        chartContainer: '#chart-container',
+        data,
+        renderer: 'canvas',
+        verticalLevel: 3,
+        pan: true,
+        zoom: true,
+        zoomoutLimit: 0.0005,
+        zoominLimit: 4,
+        initCompleted: function () {
+          const duration = (performance.now() - renderStart).toFixed(2);
+          const generation = (renderStart - start).toFixed(2);
+          status.textContent = 'Initialization completed. Check the browser console for timing details.';
+          console.log('[1000000-nodes-canvas] datasource generation time: ' + generation + 'ms');
+          console.log('[1000000-nodes-canvas] orgchart render time: ' + duration + 'ms');
+        }
+      });
+    });
+  </script>
+</body>
+</html>

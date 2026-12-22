@@ -26,6 +26,14 @@ OrgChart is a browser component for building, exploring and maintaining organiza
 
 ### Explore and trace relationships
 
+For single-root trees, use IDs instead of DOM elements to [switch between DOM and Canvas](docs/README.md#canvas-compatibility). With Leafer UI and its viewport plugin loaded, both renderers support `direction: 't2b'`, `'b2t'`, `'l2r'` and `'r2l'`. Try the [million-node Canvas example](https://dabeng.github.io/OrgChart/1000000-nodes-canvas.html).
+
+Use `chart.resetView()` to return to the root or `chart.resetView(true)` to fit the visible tree in either renderer. Both respect the configured zoom limits.
+
+Select a node by ID with `chart.selectNode(id)`, read its data with `chart.getSelectedNode()` and clear it with `chart.clearSelection()`. Listen for `selectionchange.orgchart` on the container so the listener survives renderer changes.
+
+Switching renderers on the same tree preserves hidden ancestors and siblings. Use `showParent(id)` to reveal one level at a time and `showSiblings(id, 'left')` or `showSiblings(id, 'right')` to restore one side.
+
 - **Reveal just the branches you need.** Start with a [collapsed chart](https://dabeng.github.io/OrgChart/default-collapsed.html) or [open it to a chosen depth](https://dabeng.github.io/OrgChart/expand-to-given-depth.html). In tree mode, reveal or hide managers, reports or [peers on one side](https://dabeng.github.io/OrgChart/toggle-sibs-resp.html) with animated transitions. Use mouse or touch controls, or [operate branch controls with the keyboard](https://dabeng.github.io/OrgChart/keyboard-navigation.html).
 - **Navigate a large chart without losing context.** Use [pan and zoom](https://dabeng.github.io/OrgChart/pan-zoom.html) with a mouse or touch gestures and move around with a [minimap](https://dabeng.github.io/OrgChart/minimap.html). Apps can [center on the selected card](https://dabeng.github.io/OrgChart/center-on-selected-node.html), [filter records](https://dabeng.github.io/OrgChart/filter-node.html), [highlight related people](https://dabeng.github.io/OrgChart/get-related-nodes.html) or [trace the reporting path](https://dabeng.github.io/OrgChart/report-path.html). In graph mode they can look up all direct managers and filter labeled relationships.
 
