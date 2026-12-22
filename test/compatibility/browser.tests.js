@@ -123,7 +123,7 @@ describe('orgchart browser option compatibility', function () {
     });
   });
 
-  it('replaces the builder line form with custom DOM without selecting the line or leaving stale UI', async function () {
+  it('replaces the builder line menu with custom DOM without selecting the line or leaving stale UI', async function () {
     await familyFixture([[150, 80], [150, 250]], [[1, 2]]);
     await page.evaluate(() => {
       document.querySelector('#workspace').addEventListener('orgchart:contextmenu', ({ detail }) => {
@@ -404,6 +404,7 @@ describe('orgchart browser option compatibility', function () {
         return { x: point.x, y: point.y };
       });
       await page.mouse.move(x, y);
+      return { x, y };
     };
     const accents = new Set();
     for (const theme of ['green', 'red', 'blue']) {
@@ -419,22 +420,21 @@ describe('orgchart browser option compatibility', function () {
       accents.add(dot);
     }
     chai.expect(accents.size).to.equal(3);
-    const clickLine = async (button = 'left', from = 1) => {
-      await hoverLine(from);
-      await page.mouse.down({ button });
-      await page.mouse.up({ button });
+    const clickLine = async (from = 1, count = 1) => {
+      const { x, y } = await hoverLine(from);
+      await page.mouse.click(x, y, { count });
     };
-    await clickLine('left', 2);
+    await clickLine(2);
     const selectedLine = await page.waitForSelector('#workspace .builder-selected-line');
     chai.expect(await selectedLine.evaluate(path => getComputedStyle(path).strokeWidth)).to.equal('1.5px');
     chai.expect(await selectedLine.evaluate(path => path.dataset.from)).to.equal('builder-2');
     chai.expect(await page.$('#line-actions:popover-open')).to.equal(null);
-    await clickLine('right');
+    await clickLine(1, 2);
     chai.expect(await page.$('#line-actions:popover-open')).not.to.equal(null);
     await page.click('#line-actions [value="matrix"]');
     await page.click('#line-actions [type="submit"]');
     chai.expect((await edges())[0][2]).to.equal('matrix');
-    await clickLine('right');
+    await clickLine(1, 2);
     chai.expect(await page.$eval('#line-actions', form => form.innerText)).not.to.include('Delete line');
     await page.keyboard.press('Delete');
     chai.expect(await edges()).to.have.length(2);
@@ -483,7 +483,7 @@ describe('orgchart browser option compatibility', function () {
         const point = p.getPointAtLength(p.getTotalLength() * t).matrixTransform(p.getScreenCTM());
         return { x: point.x, y: point.y };
       }, fraction);
-      await page.mouse.click(x, y, { button: 'right' });
+      await page.mouse.click(x, y, { count: 2 });
     };
     const notes = () => page.$$eval(note, items => items.map(el => el.textContent));
     const openNote = async () => {
@@ -491,7 +491,7 @@ describe('orgchart browser option compatibility', function () {
         const box = document.querySelector(selector).getBoundingClientRect();
         return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
       }, note);
-      await page.mouse.click(x, y, { button: 'right' });
+      await page.mouse.click(x, y, { count: 2 });
     };
     const tailSide = () => page.evaluate((selector, edge) => {
       const bubble = document.querySelector(selector), path = document.querySelector(edge);
@@ -551,6 +551,48 @@ describe('orgchart browser option compatibility', function () {
     await page.keyboard.press('Delete');
     await page.click(save);
     chai.expect(await notes()).to.deep.equal(['At the report']);
+  });
+
+  it('selects builder endpoints without recentering and deletes the line with its notes but not the cards', async function () {
+    await familyFixture([[70, 40], [70, 250]], [[1, 2]]);
+    const click = async (fraction, options) => {
+      const { x, y } = await page.$eval('#workspace .graph-hit', (path, t) => {
+        const p = path.getPointAtLength(path.getTotalLength() * t).matrixTransform(path.getScreenCTM());
+        return { x: p.x, y: p.y };
+      }, fraction);
+      await page.mouse.click(x, y, options);
+    };
+    for (const fraction of [.25, .75]) {
+      await click(fraction, { count: 2 });
+      await page.type('#line-actions [name="annotation"]', 'Note');
+      await page.click('#line-actions [type="submit"]');
+    }
+    chai.expect(await page.$$('.builder-line-note')).to.have.length(2);
+    const buttons = '.oc-context-menu button';
+    const grid = () => page.$eval('#workspace', el => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return [x, y, width, height];
+    });
+    const initial = await grid();
+    for (const id of [1, 2]) {
+      await click(.5, { button: 'right' });
+      chai.expect(await page.$$eval(buttons, list => list.map(el => el.textContent))).to.deep.equal([
+        'Go to source [Node 1]', 'Go to target [Node 2]', 'Delete'
+      ]);
+      await page.click(`${buttons}:nth-child(${id})`);
+      chai.expect(await page.$$eval('#workspace .node.selected', cards => cards.map(c => c.id))).to.deep.equal([`builder-${id}`]);
+      chai.expect(await grid()).to.deep.equal(initial);
+    }
+    await page.$eval('.builder-viewport', panel => { panel.scrollTop = 80; });
+    await click(.5, { button: 'right' });
+    await page.click(`${buttons}:first-child`);
+    const top = await page.$eval('#builder-1', card =>
+      card.getBoundingClientRect().top - card.closest('.builder-viewport').getBoundingClientRect().top);
+    chai.expect(top).to.be.closeTo(0, 1);
+    await click(.5, { button: 'right' });
+    await page.click(`${buttons}:last-child`);
+    chai.expect(await page.$$('#workspace path[data-from], .builder-line-note')).to.have.length(0);
+    chai.expect(await page.$$('#workspace .node')).to.have.length(2);
   });
 
   async function familyFixture(positions, edges) {
@@ -663,18 +705,18 @@ describe('orgchart browser option compatibility', function () {
     chai.expect(new Set([2, 3, 4, 5].map(i => tidy[i][1])).size).to.equal(1);
     chai.expect(tidy[3][0] - tidy[2][0]).to.equal(tidy[5][0] - tidy[4][0]);
     const [[x, bar], [, end]] = await ends(branch(1, 2));
-    const click = (cx, cy, button = 'left') => page.mouse.click(grid.x + cx, grid.y + cy, { button });
+    const click = (cx, cy, count = 1) => page.mouse.click(grid.x + cx, grid.y + cy, { count });
     await click(x, (bar + end) / 2);
     chai.expect(await page.$('.builder-selected-line')).not.to.equal(null);
     await click((x + tidy[3][0]) / 2, bar);
     await page.keyboard.press('Delete');
     chai.expect(await page.$$('.builder-branch')).to.have.length(4);
-    await click(x, (bar + end) / 2, 'right');
+    await click(x, (bar + end) / 2, 2);
     await page.type('#line-actions [name="annotation"]', 'first report');
     await page.click('#line-actions [type="submit"]');
     chai.expect(await page.$eval('.builder-line-note', n => n.dataset.edge)).to.equal('builder-1:builder-2');
-    await page.click('.builder-line-note');
-    await page.keyboard.press('Delete');
+    await page.click('.builder-line-note', { button: 'right' });
+    await page.click('.oc-context-menu button:last-child');
     chai.expect(await page.$('.builder-line-note')).to.equal(null);
     chai.expect(await page.$$('.builder-branch')).to.have.length(3);
     chai.expect(await familyCards()).to.deep.equal(tidy);

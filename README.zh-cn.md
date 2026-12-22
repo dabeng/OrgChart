@@ -30,7 +30,7 @@ OrgChart 是用于构建、浏览和维护组织架构、家谱及其他层级�
 - **直接在树图上维护结构。** 可[添加上级、后代或同级节点，删除分支](https://dabeng.github.io/OrgChart/edit-chart.html)，也可[原位更新卡片](https://dabeng.github.io/OrgChart/update-node.html)，无需重新展开已折叠的分支。支持[拖动子树换上级](https://dabeng.github.io/OrgChart/drag-drop.html)、[调整同级顺序](https://dabeng.github.io/OrgChart/sort-siblings.html)及[在指定卡片前后插入同级](https://dabeng.github.io/OrgChart/insert-siblings.html)，还可[限制拖拽目标](https://dabeng.github.io/OrgChart/options-compact-drag.html)。拖拽换上级和同级排序不适用于多主管关系图。
 - **按业务数据设计卡片。** 可选定节点标识、标题及内容字段，用[自定义模板](https://dabeng.github.io/OrgChart/custom-template.html)展示头像、徽标和操作，用[配色区分部门](https://dabeng.github.io/OrgChart/color-coded.html)，并[替换控件图标](https://dabeng.github.io/OrgChart/custom-icons.html)。也可通过[卡片创建回调](https://dabeng.github.io/OrgChart/option-createNode.html)添加自己的交互。
 - **把图嵌入自己的应用。** 原生浏览器渲染，不依赖 jQuery；支持 npm 安装或直接加载独立构建产物，自带 TypeScript 类型。同一页面可挂载多个图实例，按需更新数据和选项、销毁实例；通过初始化、展收、更新和拖放事件接入业务流程，例如[选中地点时联动地图](https://dabeng.github.io/OrgChart/integrate-map.html)。
-- **搭建和布局 SVG 组织图。** 在[空白画布](./demo/build-svg-chart.html)上添加卡片、连接上下级并整理布局。[实时布线示例](https://dabeng.github.io/OrgChart/live-svg-routing.html)使用尚未发布的 `graphDraggable: true` 选项，拖动卡片时连线会自动调整，汇报关系保持不变。
+- **搭建和布局 SVG 组织图。** 在[空白画布](./demo/build-svg-chart.html)上添加卡片、连接上下级并整理布局。右键点击连线可选中起点或终点节点，也可删除连线及其全部标注。[实时布线示例](https://dabeng.github.io/OrgChart/live-svg-routing.html)使用尚未发布的 `graphDraggable: true` 选项，拖动卡片时连线会自动调整，汇报关系保持不变。
 - **编辑汇报关系线。** 在实验性的[关系编辑与布线实验台](https://dabeng.github.io/OrgChart/review/relationship-editor.html)中，可添加连线标注、批量设置样式、比较布局和撤销修改。应用还可[自定义连线菜单](https://dabeng.github.io/OrgChart/docs/#custom-line-menu)。
 
 ### 分析与评审

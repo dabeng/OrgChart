@@ -1,5 +1,6 @@
 (() => {
   const workspace = document.getElementById('workspace');
+  const viewport = workspace.closest('.builder-viewport');
   const tools = document.getElementById('builder-tools');
   const status = document.getElementById('builder-status');
   const tidy = document.getElementById('tidy-layout');
@@ -231,7 +232,6 @@
       const positions = new Map(cards.map(({ id, x, y }) => [id, { x: x + dx, y: y + dy }]));
       for (const node of graph.nodes) node.graphPosition = positions.get(node.id);
       if (apply(graph, true)) {
-        const viewport = workspace.closest('.builder-viewport');
         viewport.scrollTo((viewport.scrollWidth - viewport.clientWidth) / 2, 0);
         announce('Layout tidied. Reporting relationships are unchanged.');
       }
@@ -410,8 +410,20 @@
   let noteDraft;
   const fields = actions.elements;
   const lineTarget = '.graph-hit, .builder-line-note';
-  workspace.addEventListener('orgchart:contextmenuclose', event => {
-    if (event.detail.menu === actions) noteDraft = undefined;
+  actions.addEventListener('beforetoggle', event => {
+    if (event.newState === 'closed') noteDraft = undefined;
+  });
+  function positionPopup(menu, { clientX, clientY }) {
+    const root = document.documentElement;
+    menu.style.left = `${Math.max(0, Math.min(clientX, root.clientWidth - menu.offsetWidth))}px`;
+    menu.style.top = `${Math.max(0, Math.min(clientY, root.clientHeight - menu.offsetHeight))}px`;
+  }
+  let edgeRequest;
+  workspace.addEventListener('orgchart:contextmenuopen', ({ detail }) => {
+    if (detail.originalEvent !== edgeRequest) return;
+    edgeRequest = undefined;
+    detail.menu.classList.add('builder-edge-menu');
+    positionPopup(detail.menu, detail.originalEvent);
   });
   function dismissProperties() {
     actions.hidePopover();
@@ -453,7 +465,13 @@
     workspace.focus({ preventScroll: true });
     announce(`Deleted ${cards.length} ${cards.length === 1 ? 'node' : 'nodes'} and associated reporting lines.`);
   }
-  function contextMenu({ type, originalEvent, target, node, edge }) {
+  function goToCard(card) {
+    resetSelection();
+    card.focus({ preventScroll: true });
+    card.classList.add('selected');
+    card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  function contextMenu({ type, originalEvent, node, edge }) {
     if (connection || marquee || paletteDrag) return null;
     const point = local(originalEvent.clientX, originalEvent.clientY);
     if (type === 'canvas') return [
@@ -468,7 +486,21 @@
     ];
     // Preserve native editing menus unless the host supplies its own response.
     if (type !== 'edge') return null;
+    edgeRequest = originalEvent;
     const key = routing.edgeKey(edge);
+    const from = document.getElementById(edge.from), to = document.getElementById(edge.to);
+    return [
+      { label: `Go to source [${from.querySelector('.title').textContent}]`, action: () => goToCard(from) },
+      { label: `Go to target [${to.querySelector('.title').textContent}]`, action: () => goToCard(to) },
+      { label: 'Delete', action: () => deleteLine(key) }
+    ];
+  }
+  workspace.addEventListener('dblclick', event => {
+    const { target, clientX, clientY } = event;
+    if (!target.matches(lineTarget) || connection || marquee || paletteDrag) return;
+    const key = target.dataset.edge;
+    const edge = chart.getGraph().edges.find(item => routing.edgeKey(item) === key);
+    const point = local(clientX, clientY);
     selectLine(key);
     const path = selectedLine();
     const notes = edge.appearance?.annotations ?? [];
@@ -485,8 +517,9 @@
     noteDraft = { key, index, anchor: notes[index] ?? anchor };
     fields.kind.value = edge.kind;
     fields.annotation.value = notes[index]?.text ?? '';
-    return actions;
-  }
+    actions.showPopover();
+    positionPopup(actions, event);
+  });
   workspace.addEventListener('click', event => {
     if (suppressClick || event.target.closest('.oc-text-box')) return;
     const card = event.target.closest('.node');

@@ -11,6 +11,17 @@
   <style>
     .builder { position: relative; margin: 1rem auto; max-width: 60rem; border: 1px solid #718096; }
     .builder-viewport { overflow: auto; max-height: min(800px, calc(var(--demo-viewport-height, 100vh) * .65)); }
+    .builder-edge-menu {
+      padding: .55rem .45rem; border: none; border-radius: .3rem; color: #101235;
+      font-size: 1rem; box-shadow: 0 3px 14px rgb(0 0 0 / 18%);
+    }
+    .builder-edge-menu button { padding: .45rem; }
+    .builder-edge-menu button:last-child {
+      position: relative; margin-top: 2rem; color: #c8102e;
+    }
+    .builder-edge-menu button:last-child::before {
+      content: ""; position: absolute; inset: -1rem .45rem auto; border-top: 1px solid #e1e4ec;
+    }
     #workspace {
       box-sizing: content-box; width: max-content; min-width: 800px; min-height: 600px; margin-inline: auto;
       position: relative; overflow: visible;
@@ -47,7 +58,7 @@
       border: 1px solid var(--oc-focus-color); background: color-mix(in srgb, var(--oc-focus-color) 12%, transparent);
     }
     #line-actions {
-      position: fixed; margin: 0; padding: .65rem; max-width: calc(100vw - 1rem);
+      position: fixed; inset: auto; margin: 0; padding: .65rem; max-width: calc(100vw - 1rem);
       box-sizing: border-box; border: 1px solid #718096; border-radius: .5rem;
     }
     #line-actions fieldset { display: flex; gap: .6rem; margin: 0; }
@@ -105,11 +116,11 @@
 <body>
   <section class="demo-notes">
     <h1>Build an SVG org chart from scratch</h1>
-    <p><strong>Right-click</strong> the grid to add a node, add a text box or tidy the layout, a node to connect or delete it, or a line or note to edit its properties. Drag a text box to move it, double-click to edit, or drag its lower-right corner to resize. Press Esc to finish editing. Text boxes stay behind nodes and lines and cannot be connected.</p>
+    <p><strong>Right-click</strong> the grid to add a node, add a text box or tidy the layout, or a node to connect or delete it. Right-click a line to select its source or target, or delete the line and its notes. Drag a text box to move it, double-click to edit, or drag its lower-right corner to resize. Press Esc to finish editing. Text boxes stay behind nodes and lines and cannot be connected.</p>
     <ol>
       <li>Drag the <strong>Node</strong> card from the toolbar onto the grid, or select it and click an empty spot. Drag a node to move it.</li>
       <li>Hover over a manager or Tab to its connection dot. Drag the dot to a report, or select the dot and then the report. The preview arrow points to the report; a thin solid line keeps the previewed route without the arrow. Hold Shift when starting for a dashed matrix line.</li>
-      <li>Direct reports can share a horizontal bar. If a new report sits below a sibling, its branch can bend around that card without moving the others. Select or right-click the branch leading to a report, not the shared bar. Right-click to change the line type or add a note; clear a note to remove it. Choose <strong>Save</strong> to apply changes, or click outside to discard them.</li>
+      <li>Direct reports can share a horizontal bar. Select the branch leading to a report, not the shared bar. Double-click a line or note to change the line type or edit notes. Clear a note to remove it. Choose <strong>Save</strong> to apply changes, or click outside to discard them.</li>
       <li>Click a line or node and press <kbd>Delete</kbd> to remove it. Deleting a node removes its lines, not its reports. <strong>Tidy layout</strong> centers the layered chart near the top of the grid without changing relationships.</li>
     </ol>
     <p>Drag on empty grid space to select nodes, never lines. <strong>Greedy</strong> selects any node the box touches; <strong>Non-greedy</strong> requires the whole node to fit. Click empty space to clear the selection. Card height does not indicate rank; duplicate connections and cycles are not allowed.</p>
