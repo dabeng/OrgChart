@@ -309,9 +309,8 @@ var datascource = [
 - 運行命令 `npm install`來安裝必要的依賴。
 - 圖表樣式在 `src/scss/orgchart.scss`，示範頁樣式在 `src/scss/style.scss`。執行 `npm run build:css` 即可編譯、檢查並壓縮樣式。使用者仍可直接載入 `dist/css/orgchart.min.css`，無需安裝 Sass。
 - 更新[線上示範](https://dabeng.github.io/OrgChart/)時，在開發分支執行 `npm run deploy:demo`。指令會先執行單元與整合測試、建置示範資源，再將 `demo/` 的內容發佈到 `origin/gh-pages` 的根目錄，僅在線上存在的舊頁面會保留。需要對 `origin` 有推送權限，並在 GitHub Pages 中選擇 `gh-pages` 分支的 `/ (root)`。此指令不會發佈 npm 版本。
-- 運行命令`npm test`來跑所有的測試（單元測試，集成測試，端到端測試，以及視覺回歸測試）
-- 運行命令`npm run build`來生成生産版本的js,css文件。
-- 運行命令`npm start`來啓動本地web server，在這個地址http://localhost:3000 上查看滿足不同場景需求的Demo。
+- 執行 `npm start` 啟動開發預覽，開啟 BrowserSync 顯示的網址（通常為 http://localhost:3000）。修改 TypeScript 或 Sass 只重新編譯對應的示範資源，修改範例則直接重新整理瀏覽器。可透過原始碼對應在 `src/orgchart.ts` 設定中斷點。文件缺少或過期時才重新產生。
+- 開發預覽略過型別檢查、測試、程式碼檢查和壓縮。執行 `npm run test:types` 檢查型別，`npm test` 執行測試，`npm run build` 執行包含測試的完整正式版建置。
 
 ### 展開摺疊回歸測試
 

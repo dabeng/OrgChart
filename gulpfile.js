@@ -2,13 +2,7 @@ const gulp = require('gulp');
 const { spawn, execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const browserSync = require('browser-sync').create();
-const uglify = require('gulp-uglify');
-const rename = require("gulp-rename");
-const { ESLint } = require('eslint');
 const sass = require('sass');
-const cleanCSS = require('gulp-clean-css');
-const cypress = require('cypress');
-const jest = require('gulp-jest').default;
 const deletePaths = (patterns) => import('del').then(({ deleteAsync }) => deleteAsync(patterns));
 const runMocha = (files) => new Promise(function (resolve, reject) {
   const mochaProcess = spawn(process.execPath, [
@@ -27,7 +21,7 @@ const runMocha = (files) => new Promise(function (resolve, reject) {
 });
 const paths = {
   src: 'src',
-  srcFiles: 'src/**/*',
+  srcTS: 'src/**/*.ts',
   srcHTML: 'src/**/*.html',
   srcSCSS: 'src/scss/**/*.scss',
   compiledCSS: 'dist/css/orgchart.css',
@@ -49,23 +43,32 @@ const paths = {
 
 const tsc = (project) => execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), '-p', project], { stdio: 'inherit' });
 
-function compileStyles(done) {
+function writeDemoStyles() {
   const chart = sass.compile('src/scss/orgchart.scss', { charset: false }).css + '\n';
   const demo = sass.compile('src/scss/style.scss', { charset: false }).css + '\n';
-  fs.mkdirSync(paths.distCSSFolder, { recursive: true });
   fs.mkdirSync(paths.demoCSSFolder, { recursive: true });
-  fs.writeFileSync(paths.compiledCSS, chart);
   fs.writeFileSync(paths.demoCSSFolder + '/orgchart.css', chart);
   fs.writeFileSync(paths.demoCSSFolder + '/style.css', demo);
+  return chart;
+}
+
+function compileStyles(done) {
+  const chart = writeDemoStyles();
+  fs.mkdirSync(paths.distCSSFolder, { recursive: true });
+  fs.writeFileSync(paths.compiledCSS, chart);
   done();
+}
+
+function browserBundle(compiled) {
+  return '(function (module) {\n' + compiled +
+    '\n})(typeof module === "object" && typeof module.exports === "object" ? module : { set exports(value) { window.OrgChart = value; } });\n';
 }
 
 gulp.task('compile', function (done) {
   tsc('tsconfig.json');
   fs.mkdirSync(paths.distJSFolder, { recursive: true });
   const compiled = fs.readFileSync('.build/orgchart.js', 'utf8');
-  fs.writeFileSync(paths.compiledJS, '(function (module) {\n' + compiled +
-    '\n})(typeof module === "object" && typeof module.exports === "object" ? module : { set exports(value) { window.OrgChart = value; } });\n');
+  fs.writeFileSync(paths.compiledJS, browserBundle(compiled));
   fs.writeFileSync('dist/js/orgchart.d.ts', fs.readFileSync('.build/orgchart.d.ts', 'utf8') + '\nexport as namespace OrgChart;\n');
   done();
 });
@@ -89,13 +92,12 @@ gulp.task('integration-tests', gulp.series('unit-tests', function () {
   return runMocha(['test/integration/*.js']);
 }));
 
+const demoDependencies = [
+  'node_modules/html2canvas/dist/html2canvas.min.js',
+  'node_modules/jspdf/dist/jspdf.umd.min.js'
+];
 function copyDemoScripts() {
-  return gulp.src([
-      paths.compiledJS,
-      'node_modules/html2canvas/dist/html2canvas.min.js',
-      'node_modules/jspdf/dist/jspdf.umd.min.js'
-    ])
-    .pipe(gulp.dest(paths.demoJSFolder));
+  return gulp.src([paths.compiledJS, ...demoDependencies]).pipe(gulp.dest(paths.demoJSFolder));
 }
 
 gulp.task('compatibility-tests', gulp.series('type-tests', compileStyles, copyDemoScripts, function () {
@@ -105,13 +107,14 @@ gulp.task('compatibility-tests', gulp.series('type-tests', compileStyles, copyDe
 gulp.task('addAssets', gulp.series('integration-tests', compileStyles, copyDemoScripts));
 
 gulp.task('visual-regression', function () {
+  const jest = require('gulp-jest').default;
   return gulp.src('test').pipe(jest({
     "testMatch": ['**/test/visual-regression/**/test.js']
   }));
 });
 
 gulp.task('e2e-tests', gulp.series('addAssets', function () {
-  return cypress.run({
+  return require('cypress').run({
     spec: 'test/cypress/e2e/**/*.cy.js',
     browser: process.env.CYPRESS_BROWSER || 'chrome',
     config: { trashAssetsBeforeRuns: false }
@@ -123,7 +126,7 @@ gulp.task('e2e-tests', gulp.series('addAssets', function () {
 }));
 
 gulp.task('collapse-e2e-tests', gulp.series('addAssets', function () {
-  return cypress.run({
+  return require('cypress').run({
     spec: 'test/cypress/e2e/demo-collapse.cy.js',
     browser: process.env.CYPRESS_BROWSER || 'chrome',
     reporter: 'dot',
@@ -136,7 +139,7 @@ gulp.task('collapse-e2e-tests', gulp.series('addAssets', function () {
 }));
 
 gulp.task('family-tree-e2e-tests', gulp.series('addAssets', function () {
-  return cypress.run({
+  return require('cypress').run({
     spec: 'test/cypress/e2e/family-tree.cy.js',
     reporter: 'dot',
     config: { trashAssetsBeforeRuns: false }
@@ -150,6 +153,7 @@ gulp.task('family-tree-e2e-tests', gulp.series('addAssets', function () {
 gulp.task('test', gulp.series('compatibility-tests', 'e2e-tests'));
 
 gulp.task('eslint', async function () {
+  const { ESLint } = require('eslint');
   const eslint = new ESLint({ overrideConfigFile: true, overrideConfig: { languageOptions: { sourceType: 'script' } } });
   const results = await eslint.lintFiles(paths.compiledJS);
   const report = (await eslint.loadFormatter('stylish')).format(results);
@@ -158,6 +162,8 @@ gulp.task('eslint', async function () {
 });
 
 gulp.task('minifyJS', function () {
+  const uglify = require('gulp-uglify');
+  const rename = require('gulp-rename');
   return gulp.src(paths.compiledJS, { sourcemaps: true })
     .pipe(uglify())
     .pipe(rename('orgchart.min.js'))
@@ -196,6 +202,8 @@ gulp.task('csslint', gulp.series(compileStyles, async function lintStyles() {
 }));
 
 gulp.task('css', gulp.series('csslint', function () {
+  const cleanCSS = require('gulp-clean-css');
+  const rename = require('gulp-rename');
   return gulp.src(paths.compiledCSS)
     .pipe(cleanCSS())
     .pipe(rename('orgchart.min.css'))
@@ -209,13 +217,68 @@ gulp.task('reload', function (done) {
   done();
 });
 
-gulp.task('serve', gulp.series('build', function () {
-  browserSync.init({
-    server: {
-      baseDir: paths.demo
-    }
+// Development only: transpile the single entry point without running the release pipeline.
+async function devScript() {
+  const ts = require('typescript');
+  const fileName = 'src/orgchart.ts';
+  const { target, module: moduleKind } = require('./tsconfig.json').compilerOptions;
+  const result = ts.transpileModule(fs.readFileSync(fileName, 'utf8'), {
+    fileName, reportDiagnostics: true,
+    compilerOptions: { target, module: moduleKind, sourceMap: true, inlineSources: true }
   });
-  gulp.watch([paths.srcFiles, '!' + paths.srcSCSS], gulp.series('build'));
-  gulp.watch(paths.srcSCSS, gulp.series('css'));
-  gulp.watch(paths.demoFiles, gulp.series('reload'));
+  if (result.diagnostics.length) {
+    throw new Error(ts.formatDiagnostics(result.diagnostics, {
+      getCanonicalFileName: name => name, getCurrentDirectory: process.cwd, getNewLine: () => '\n'
+    }));
+  }
+  const map = JSON.parse(result.sourceMapText);
+  map.mappings = ';' + map.mappings; // Account for the browser wrapper's first line.
+  map.sources = ['../../' + fileName];
+  const code = browserBundle(result.outputText.replace(/\/\/# sourceMappingURL=.*$/, ''));
+  fs.mkdirSync(paths.demoJSFolder, { recursive: true });
+  fs.writeFileSync(paths.demoJSFolder + '/orgchart.js', code +
+    '//# sourceMappingURL=data:application/json;base64,' + Buffer.from(JSON.stringify(map)).toString('base64') + '\n');
+}
+
+async function devStyles() {
+  writeDemoStyles();
+}
+
+function devDependencies() {
+  return gulp.src(demoDependencies).pipe(gulp.dest(paths.demoJSFolder));
+}
+
+const docsSources = ['docs/README.md', 'docs/README.zh-cn.md', 'docs/README.zh-tw.md', 'scripts/build-docs.mjs'];
+const docsOutputs = ['demo/docs/index.html', 'demo/docs/zh-cn/index.html', 'demo/docs/zh-tw/index.html'];
+
+function devDocs() {
+  return spawn(process.execPath, ['scripts/build-docs.mjs'], { stdio: 'inherit' });
+}
+
+function prepareDocs() {
+  const latest = Math.max(...docsSources.map(file => fs.statSync(file).mtimeMs));
+  if (docsOutputs.some(file => !fs.existsSync(file) || fs.statSync(file).mtimeMs < latest)) return devDocs();
+  // Windows preserves the source timestamp when copying the cover.
+  if (!fs.existsSync('demo/docs/cover.png') || fs.statSync('demo/docs/cover.png').mtimeMs < fs.statSync('cover.png').mtimeMs) {
+    return fs.promises.copyFile('cover.png', 'demo/docs/cover.png');
+  }
+  return Promise.resolve();
+}
+
+gulp.task('serve', gulp.series(gulp.parallel(prepareDocs, devDependencies, devScript, devStyles), function serve() {
+  browserSync.init({
+    server: { baseDir: paths.demo },
+    reloadDebounce: 80,
+    open: process.env.BROWSER !== 'none'
+  });
+  function watch(files, task) {
+    gulp.watch(files, { delay: 80 }, task).on('error', error => {
+      console.error(error.message);
+      browserSync.notify('Build failed. Check the terminal and save again.');
+    });
+  }
+  watch(paths.srcTS, devScript);
+  watch(paths.srcSCSS, devStyles);
+  watch([...docsSources, 'cover.png'], devDocs);
+  watch(paths.demoFiles, gulp.series('reload'));
 }));

@@ -352,9 +352,8 @@ Enable the `minimap` option to display an overview navigator. Drag its viewport 
 - run ```npm install``` to install necessary dependencies
 - Edit `src/scss/orgchart.scss` for the chart or `src/scss/style.scss` for the demos. Run `npm run build:css` to compile, lint and minify the styles. Applications can keep loading `dist/css/orgchart.min.css` without installing Sass.
 - To update the [live demos](https://dabeng.github.io/OrgChart/), run `npm run deploy:demo` from your development branch. It runs the unit and integration tests, builds the demo assets, then publishes the contents of `demo/` to the root of `origin/gh-pages`. Existing Pages-only files are preserved. You need push access to `origin`, and GitHub Pages must serve the `gh-pages` branch from `/ (root)`. This does not publish an npm release.
-- run ```npm test``` to run all tests including unit tests, integration tests and e2e tests
-- run ```npm run build``` to generate production js&css files of plugin
-- run ```npm start``` to start up local web server to host all the demos
+- Run `npm start` for local development. Open the URL printed by BrowserSync (usually http://localhost:3000). TypeScript and Sass changes rebuild the corresponding demo assets; demo edits reload the browser directly. Use the source map to debug `src/orgchart.ts`. Documentation is rebuilt only when missing or outdated.
+- Development skips type checks, tests, linting and minification. Run `npm run test:types` for type checks, `npm test` for the test suite, or `npm run build` for the full production build including tests.
 
 ### expand/collapse regression tests
 

@@ -23,7 +23,6 @@
     "deploy:demo": "gh-pages -d demo --add --nojekyll",
     "build:css": "gulp css",
     "build": "gulp build",
-    "prestart": "npm run build:docs",
     "start": "gulp serve",
     "cypress:open": "cypress open"
   },
