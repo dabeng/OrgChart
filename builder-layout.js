@@ -17,7 +17,27 @@ window.builderLayout = (() => {
   // Only install a family when its strokes have daylight from cards and unrelated lines.
   const bounds = ([a, b]) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
   const near = (a, b, pad) => a[0] < b[2] + pad && b[0] < a[2] + pad && a[1] < b[3] + pad && b[1] < a[3] + pad;
-  function families({ cards, routes }, edges) {
+  function* branchOptions(target, bar, shared, cards, taps, width, sourceX) {
+    const { x, card } = target, end = [x, card.y];
+    yield [[x, bar], end];
+    if (!shared) return;
+
+    // Drop beside an intervening card, then turn back to the report's top port.
+    const lanes = new Set(taps.flatMap(tap => [tap - 14, tap + 14]));
+    for (const c of cards) {
+      if (c === card || c.y >= card.y || c.y + c.h < bar) continue;
+      lanes.add(c.x - 6);
+      lanes.add(c.x + c.w + 6);
+    }
+    const byDistance = (a, b) => Math.abs(a - x) - Math.abs(b - x) || Math.abs(a - sourceX) - Math.abs(b - sourceX);
+    for (const lane of [...lanes].sort(byDistance)) {
+      if (lane === x || lane < 0 || lane > width) continue;
+      for (const stub of [Math.min(16, Math.floor((card.y - bar) / 2)), 6]) {
+        yield [[lane, bar], [lane, card.y - stub], [x, card.y - stub], end];
+      }
+    }
+  }
+  function families({ cards, routes, width }, edges) {
     const byId = new Map(cards.map(c => [c.id, c]));
     const parents = groupBy(edges, e => e.to), children = groupBy(edges, e => e.from);
     const port = edge => {
@@ -34,30 +54,36 @@ window.builderLayout = (() => {
       if (!shared && parents.get(reports[0].to).length === 1) continue;
       if (reports.some(e => e.kind !== 'direct' || parents.get(e.to).some(p => p.kind !== 'direct'))) continue;
       const source = byId.get(id), x = center(source), y = source.y + source.h;
-      const targets = reports.map(edge => ({ edge, card: byId.get(edge.to), x: port(edge) }));
-      const bottom = Math.min(...targets.map(t => t.card.y));
-      if (bottom - y < 24 || targets.some((a, i) => targets.slice(i + 1).some(b => Math.abs(a.x - b.x) < 14))) continue;
+      const targets = reports.map(edge => ({ edge, card: byId.get(edge.to), x: port(edge) }))
+        .sort((a, b) => a.card.y - b.card.y);
+      const bottom = targets[0].card.y;
+      if (bottom - y < 24) continue;
       const offset = Math.min(shared ? 30 : 16, Math.round((bottom - y) / 2));
       const bar = shared ? bottom - offset : y + offset;
-      const xs = [x, ...targets.map(t => t.x)];
-      const bus = shared ? `M ${x} ${y} V ${bar} M ${Math.min(...xs)} ${bar} H ${Math.max(...xs)}` : '';
-      const paths = new Map(), boxes = [];
+      const paths = new Map(), boxes = [], branchBoxes = [], taps = [];
       for (const t of targets) {
-        const points = [[x, y], [x, bar], [t.x, bar], [t.x, t.card.y]];
-        const branch = shared ? points.slice(2) : points;
-        paths.set(edgeKey(t.edge), { full: pathData(points), branch: pathData(branch), parts: [branch],
-          hit: shared ? `M ${t.x} ${bar + 3} V ${t.card.y}` : pathData(points) });
-        for (const segment of segments([points])) {
-          const box = bounds(segment);
-          if (cards.some(c => c !== source && c !== t.card && near(box, [c.x, c.y, c.x + c.w, c.y + c.h], 6))) {
-            paths.clear();
-            break;
-          }
-          boxes.push(box);
+        const obstacles = cards.filter(c => c !== source && c !== t.card).map(c => [c.x, c.y, c.x + c.w, c.y + c.h]);
+        for (const drop of branchOptions(t, bar, shared, cards, taps, width, x)) {
+          const tap = drop[0][0];
+          if (taps.some(other => Math.abs(tap - other) < 14)) continue;
+          const points = [[x, y], [x, bar], ...drop];
+          const strokes = segments([points]).map(bounds);
+          if (strokes.some(s => obstacles.some(o => near(s, o, 6)))) continue;
+          const legs = strokes.slice(2);
+          if (legs.some(s => branchBoxes.some(b => near(s, b, 6)))) continue;
+          const branch = shared ? drop : points;
+          paths.set(edgeKey(t.edge), { full: pathData(points), branch: pathData(branch), parts: [branch],
+            hit: shared ? pathData([[tap, bar + 3], ...drop.slice(1)]) : pathData(points) });
+          boxes.push(...strokes);
+          branchBoxes.push(...legs);
+          taps.push(tap);
+          break;
         }
-        if (!paths.size) break;
+        if (!paths.has(edgeKey(t.edge))) break;
       }
-      if (paths.size) plans.set(id, { bus, paths, boxes });
+      if (paths.size !== reports.length) continue;
+      const bus = shared ? `M ${x} ${y} V ${bar} M ${Math.min(x, ...taps)} ${bar} H ${Math.max(x, ...taps)}` : '';
+      plans.set(id, { bus, paths, boxes });
     }
     const occupied = [];
     const keepNative = edge => occupied.push(...segments(routes.get(edgeKey(edge))).map(bounds));

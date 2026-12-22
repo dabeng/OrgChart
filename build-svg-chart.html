@@ -11,9 +11,21 @@
   <style>
     .builder { position: relative; margin: 1rem auto; max-width: 60rem; border: 1px solid #718096; }
     .builder-viewport { overflow: auto; max-height: min(800px, calc(var(--demo-viewport-height, 100vh) * .65)); }
+    .builder-edge-menu {
+      padding: .55rem .45rem; border: none; border-radius: .3rem; color: #101235;
+      font-size: 1rem; box-shadow: 0 3px 14px rgb(0 0 0 / 18%);
+    }
+    .builder-edge-menu button { padding: .45rem; }
+    .builder-edge-menu button:last-child { color: #c8102e; }
+    .builder-edge-menu button:last-child:not(:only-child) {
+      position: relative; margin-top: 2rem;
+    }
+    .builder-edge-menu button:last-child:not(:only-child)::before {
+      content: ""; position: absolute; inset: -1rem .45rem auto; border-top: 1px solid #e1e4ec;
+    }
     #workspace {
       box-sizing: content-box; width: max-content; min-width: 800px; min-height: 600px; margin-inline: auto;
-      overflow: visible;
+      position: relative; overflow: visible;
     }
     #workspace > .orgchart { position: relative; min-width: inherit; min-height: inherit; margin: 0; padding: 0; }
     #workspace :is(.graph-toggle, .graph-legend) { display: none; }
@@ -47,7 +59,7 @@
       border: 1px solid var(--oc-focus-color); background: color-mix(in srgb, var(--oc-focus-color) 12%, transparent);
     }
     #line-actions {
-      position: fixed; margin: 0; padding: .65rem; max-width: calc(100vw - 1rem);
+      position: fixed; inset: auto; margin: 0; padding: .65rem; max-width: calc(100vw - 1rem);
       box-sizing: border-box; border: 1px solid #718096; border-radius: .5rem;
     }
     #line-actions fieldset { display: flex; gap: .6rem; margin: 0; }
@@ -105,13 +117,15 @@
 <body>
   <section class="demo-notes">
     <h1>Build an SVG org chart from scratch</h1>
+    <p><strong>Right-click a selected node or text box</strong> to cut, copy or delete the group. Right-click another item to select it alone, or Ctrl/⌘-right-click to add it. Right-click the grid to clear the selection. Paste appears only for valid chart items and places the group at the pointer, shifting it just enough to fit the full canvas. Right-click a line to select its source or target, or delete the line and its notes.</p>
+    <p>Drag a text box to move it, double-click to edit, or drag its lower-right corner to resize. Press Esc to finish editing. Text boxes stay behind nodes and lines and cannot be connected.</p>
     <ol>
       <li>Drag the <strong>Node</strong> card from the toolbar onto the grid, or select it and click an empty spot. Drag a node to move it.</li>
       <li>Hover over a manager or Tab to its connection dot. Drag the dot to a report, or select the dot and then the report. The preview arrow points to the report; a thin solid line keeps the previewed route without the arrow. Hold Shift when starting for a dashed matrix line.</li>
-      <li>Direct reports can share a horizontal bar. Select or right-click the branch leading to a report, not the shared bar. Right-click to change the line type or add a note; clear a note to remove it. Choose <strong>Save</strong> to apply changes, or click outside to discard them.</li>
-      <li>Click a line or node and press <kbd>Delete</kbd> to remove it. Deleting a node removes its lines, not its reports. <strong>Tidy layout</strong> centers the layered chart near the top of the grid without changing relationships.</li>
+      <li>Direct reports can share a horizontal bar. Select the branch leading to a report, not the shared bar. Double-click a line or note to change the line type or edit notes. Clear a note to remove it. Choose <strong>Save</strong> to apply changes, or click outside to discard them.</li>
+      <li>Ctrl/⌘-click lines to select them, then right-click any selected line and choose <strong>Delete</strong> or press <kbd>Delete</kbd>. This removes the selected lines and notes, not the nodes. Right-clicking an unselected line selects only that line. Cut and Copy are disabled; Paste is hidden. <strong>Tidy layout</strong> centers the layered chart near the top of the grid without changing relationships.</li>
     </ol>
-    <p>Drag on empty grid space to select nodes, never lines. <strong>Greedy</strong> selects any node the box touches; <strong>Non-greedy</strong> requires the whole node to fit. Click empty space to clear the selection. Card height does not indicate rank; duplicate connections and cycles are not allowed.</p>
+    <p>Drag on empty grid space or hold Ctrl/⌘ and click to select nodes and text boxes together. Drag any selected node or text box to move the whole group. Use Ctrl/⌘ + C, X or V to copy, cut or paste the group. Lines and notes travel with the group only when both endpoints are selected. <strong>Greedy</strong> selects any item the box touches; <strong>Non-greedy</strong> requires the whole item to fit. Click empty space to clear the selection. Card height does not indicate rank; duplicate connections and cycles are not allowed.</p>
   </section>
   <section class="builder" aria-label="Org chart builder">
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
@@ -147,7 +161,7 @@
       <label><input type="radio" name="kind" value="direct"> Solid</label>
       <label><input type="radio" name="kind" value="matrix"> Dashed</label>
     </fieldset>
-    <label class="note-field">Note at this point <input type="text" name="annotation" maxlength="60"></label>
+    <label class="note-field">Note at this point <input type="text" name="annotation" maxlength="60" autofocus></label>
     <div class="actions">
       <button type="button" value="cancel">Cancel</button>
       <button type="submit">Save</button>

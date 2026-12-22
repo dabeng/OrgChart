@@ -1,5 +1,6 @@
 (() => {
   const workspace = document.getElementById('workspace');
+  const viewport = workspace.closest('.builder-viewport');
   const tools = document.getElementById('builder-tools');
   const status = document.getElementById('builder-status');
   const tidy = document.getElementById('tidy-layout');
@@ -23,9 +24,13 @@
       card.append(handle);
     }
   };
-  const chart = new OrgChart(workspace, { ...options, data: { nodes: [], edges: [] } });
+  const chart = new OrgChart(workspace, { ...options, contextMenu, data: { nodes: [], edges: [] } });
   const svg = () => chart.chart.querySelector('.graph-lines');
-  const selectedLine = () => svg().querySelector('.builder-selected-line');
+  const selectedLines = () => svg().querySelectorAll('.builder-selected-line');
+  const selectedKeys = () => new Set(Array.from(selectedLines(), lineKey));
+  function clearLines() {
+    for (const line of selectedLines()) line.classList.remove('builder-selected-line');
+  }
   const local = (x, y) => new DOMPoint(x, y).matrixTransform(svg().getScreenCTM().inverse());
   const cardAt = (x, y) => document.elementFromPoint(x, y)?.closest('#workspace .node');
   const distance = (start, event) => Math.hypot(event.clientX - start.x, event.clientY - start.y);
@@ -53,17 +58,19 @@
   function resetSelection() {
     clearConnection();
     clearBoxSelection();
-    selectedLine()?.classList.remove('builder-selected-line');
+    clearLines();
     source = undefined;
     nodeButton.setAttribute('aria-pressed', 'false');
   }
-  function drawNotes(overlay, path, notes) {
+  function drawNotes(overlay, path, edge) {
     const length = path.getTotalLength();
-    notes.forEach(({ text, position }, index) => {
+    edge.appearance.annotations.forEach(({ text, position }, index) => {
       const { x, y } = path.getPointAtLength(position * length);
       const bubble = document.createElement('span');
       bubble.className = 'builder-line-note';
       bubble.dataset.edge = lineKey(path);
+      bubble.dataset.ocFrom = edge.from;
+      bubble.dataset.ocTo = edge.to;
       bubble.dataset.note = index;
       bubble.textContent = text;
       overlay.append(bubble);
@@ -79,9 +86,8 @@
   const lineKey = path => path.dataset.edge ?? routing.edgeKey(path.dataset);
   function redrawLines() {
     const layer = svg();
-    const selected = selectedLine();
-    const selectedKey = selected && lineKey(selected);
-    selected?.classList.remove('builder-selected-line');
+    const selected = selectedKeys();
+    clearLines();
     rendered.clear();
     layer.querySelector('.builder-arrows')?.remove();
     const stage = layer.parentElement;
@@ -92,7 +98,7 @@
     }
     overlay.replaceChildren();
     const edges = chart.getGraph().edges;
-    const notes = new Map(edges.map(edge => [routing.edgeKey(edge), edge.appearance?.annotations]));
+    const annotated = new Map(edges.filter(edge => edge.appearance?.annotations?.length).map(edge => [routing.edgeKey(edge), edge]));
     const group = routing.svgNode('g', { class: 'builder-arrows', 'aria-hidden': 'true' });
     const geometry = routing.capture(chart.chart);
     const family = layout.families(geometry, edges);
@@ -103,16 +109,17 @@
       const ink = route ? group.appendChild(routing.svgNode('path', { class: 'builder-branch', d: route.branch, 'data-edge': key })) : path;
       const parts = route?.parts ?? geometry.routes.get(key);
       rendered.set(key, { ink, parts });
-      if (key === selectedKey) ink.classList.add('builder-selected-line');
+      if (selected.has(key)) ink.classList.add('builder-selected-line');
       if (path.dataset.kind === 'matrix') {
         group.append(...routing.directionSymbol(parts, getComputedStyle(path).stroke));
       }
       group.append(routing.svgNode('path', { class: 'graph-hit', d: route?.hit ?? path.getAttribute('d'), fill: 'none',
-        stroke: 'transparent', 'stroke-width': 12, 'data-edge': key }));
+        stroke: 'transparent', 'stroke-width': 12, 'data-edge': key,
+        'data-oc-from': path.dataset.from, 'data-oc-to': path.dataset.to }));
     }
     layer.append(group);
     for (const [key, { ink }] of rendered) {
-      if (notes.get(key)?.length) drawNotes(overlay, ink, notes.get(key));
+      if (annotated.has(key)) drawNotes(overlay, ink, annotated.get(key));
     }
   }
   const observed = new WeakMap();
@@ -169,7 +176,7 @@
   }
   function addCard(x, y) {
     const graph = placedGraph();
-    const node = { id: `builder-${nextId}`, name: `Node ${nextId}`,
+    const node = { name: `Node ${nextId}`, id: `builder-${nextId}`,
       graphPosition: { x: Math.max(0, Math.round(x)), y: Math.max(0, Math.round(y)) } };
     graph.nodes.push(node);
     if (!apply(graph, true)) return;
@@ -228,7 +235,6 @@
       const positions = new Map(cards.map(({ id, x, y }) => [id, { x: x + dx, y: y + dy }]));
       for (const node of graph.nodes) node.graphPosition = positions.get(node.id);
       if (apply(graph, true)) {
-        const viewport = workspace.closest('.builder-viewport');
         viewport.scrollTo((viewport.scrollWidth - viewport.clientWidth) / 2, 0);
         announce('Layout tidied. Reporting relationships are unchanged.');
       }
@@ -278,7 +284,8 @@
     addCard(point.x, point.y);
   });
 
-  const boxedCards = () => chart.chart.querySelectorAll('.graph-stage > .node.selected');
+  const selectable = ':is(.graph-stage > .node, .oc-text-box)';
+  const boxedCards = () => chart.chart.querySelectorAll(`${selectable}.selected`);
   function clearBoxSelection() {
     for (const card of boxedCards()) card.classList.remove('selected');
   }
@@ -300,7 +307,7 @@
     const y = Math.min(drag.start.y, end.y), bottom = Math.max(drag.start.y, end.y);
     Object.assign(drag.box.style, { left: `${x}px`, top: `${y}px`, width: `${right - x}px`, height: `${bottom - y}px` });
     const origin = chart.chart.getBoundingClientRect();
-    for (const card of chart.chart.querySelectorAll('.graph-stage > .node')) {
+    for (const card of chart.chart.querySelectorAll(selectable)) {
       const r = card.getBoundingClientRect();
       const hit = greedy.checked ? r.right >= origin.left + x && r.left <= origin.left + right &&
         r.bottom >= origin.top + y && r.top <= origin.top + bottom :
@@ -322,9 +329,11 @@
     if (event.target.name === 'box-mode' && (source || nodeButton.ariaPressed === 'true')) resetSelection();
   });
   workspace.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0) return;
+    if (event.button === 0 && !event.target.matches(lineTarget)) clearLines();
+  }, true);
+  workspace.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0 || event.target.closest('.oc-text-box')) return;
     clearBoxSelection();
-    if (!event.target.matches('.graph-hit')) selectedLine()?.classList.remove('builder-selected-line');
     if (event.pointerType === 'mouse' && !marquee && !connection && !paletteDrag && !source &&
       nodeButton.ariaPressed !== 'true' && !event.target.closest(`.node, ${lineTarget}`)) {
       workspace.focus({ preventScroll: true });
@@ -386,27 +395,47 @@
     resetSelection();
     link(result);
   }
-  function selectLine(hit) {
-    resetSelection();
-    rendered.get(hit.dataset.edge).ink.classList.add('builder-selected-line');
+  function selectLine(key, toggle = false) {
+    if (!toggle || !selectedLines().length) resetSelection();
+    const { ink } = rendered.get(key);
+    ink.classList.toggle('builder-selected-line', !toggle || !ink.classList.contains('builder-selected-line'));
     workspace.focus({ preventScroll: true });
   }
+  workspace.addEventListener('mousedown', event => {
+    // Keep focus from changing the selection before the menu resolves its target.
+    if (event.button === 2 && !event.target.closest('textarea, input, [contenteditable]')) event.preventDefault();
+  });
   workspace.addEventListener('focusin', event => {
+    if (event.target.closest('.oc-text-box')) resetSelection();
     if (event.target.closest('.node')) {
       clearBoxSelection();
-      selectedLine()?.classList.remove('builder-selected-line');
+      clearLines();
     }
-  });
-  function deleteLine(key) {
+  }, true);
+  function deleteLines(keys) {
     const graph = placedGraph();
-    graph.edges = graph.edges.filter(edge => routing.edgeKey(edge) !== key);
-    if (apply(graph, true)) announce('Reporting line deleted.');
+    graph.edges = graph.edges.filter(edge => !keys.has(routing.edgeKey(edge)));
+    if (!apply(graph, true)) return;
+    resetSelection();
+    workspace.focus({ preventScroll: true });
+    announce(keys.size === 1 ? 'Reporting line deleted.' : `${keys.size} reporting lines deleted.`);
   }
   let noteDraft;
   const fields = actions.elements;
   const lineTarget = '.graph-hit, .builder-line-note';
   actions.addEventListener('beforetoggle', event => {
     if (event.newState === 'closed') noteDraft = undefined;
+  });
+  function positionPopup(menu, { clientX, clientY }) {
+    const root = document.documentElement;
+    menu.style.left = `${Math.max(0, Math.min(clientX, root.clientWidth - menu.offsetWidth))}px`;
+    menu.style.top = `${Math.max(0, Math.min(clientY, root.clientHeight - menu.offsetHeight))}px`;
+  }
+  let edgeRequest;
+  workspace.addEventListener('orgchart:contextmenuopen', ({ detail }) => {
+    if (detail.originalEvent !== edgeRequest) return;
+    edgeRequest = undefined;
+    detail.menu.classList.add('builder-edge-menu');
   });
   function dismissProperties() {
     actions.hidePopover();
@@ -430,17 +459,122 @@
       announce('Reporting line updated.');
     }
   });
-  workspace.addEventListener('contextmenu', event => {
-    if (!event.target.matches(lineTarget) || connection) return;
-    event.preventDefault();
-    selectLine(event.target);
-    const path = selectedLine(), key = event.target.dataset.edge;
+  function startLink(card, kind) {
+    resetSelection();
+    source = { card, kind };
+    announce(`Source: ${card.querySelector('.title').textContent}. Select the report.`);
+  }
+  workspace.addEventListener('orgchart:clipboard', ({ detail: { action, count } }) => {
+    if (action !== 'copy') {
+      clearConnection();
+      source = undefined;
+      nodeButton.setAttribute('aria-pressed', 'false');
+      refresh();
+      workspace.focus({ preventScroll: true });
+    }
+    const verb = { copy: 'Copied', cut: 'Cut', paste: 'Pasted' }[action];
+    announce(`${verb} ${count} ${count === 1 ? 'item' : 'items'}.`);
+  });
+  workspace.addEventListener('orgchart:clipboardblocked', ({ detail }) => {
+    if (detail?.error) {
+      announce('The clipboard does not contain valid chart items.', true);
+      return;
+    }
+    refresh();
+    announce('Not enough room. Right-click an empty spot to paste.', true);
+  });
+  function deleteNodes(cards) {
+    const ids = new Set(cards.filter(card => card.matches('.node')).map(card => card.id));
+    if (ids.size) {
+      const graph = placedGraph();
+      graph.nodes = graph.nodes.filter(node => !ids.has(node.id));
+      graph.edges = graph.edges.filter(edge => !ids.has(edge.from) && !ids.has(edge.to));
+      if (!apply(graph, true)) return false;
+    }
+    for (const card of cards) if (card.matches('.oc-text-box')) chart.removeTextBox(card);
+    resetSelection();
+    workspace.focus({ preventScroll: true });
+    announce(`Deleted ${cards.length} ${cards.length === 1 ? 'node' : 'nodes'} and associated reporting lines.`);
+    return true;
+  }
+  function goToCard(card) {
+    resetSelection();
+    card.focus({ preventScroll: true });
+    card.classList.add('selected');
+    card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  function contextItems(item, event) {
+    const items = new Set(boxedCards());
+    const active = chart.chart.querySelector('.node.graph-selected');
+    if (active) items.add(active);
+    if (!items.has(item) && !event.ctrlKey && !event.metaKey) items.clear();
+    items.add(item);
+    // A focused text box releases its selection on blur. Restore the resolved
+    // group only after moving focus to the workspace, before the popover opens.
+    workspace.focus({ preventScroll: true });
+    resetSelection();
+    for (const el of items) el.classList.add('selected');
+    return Array.from(items);
+  }
+  function contextMenu({ type, originalEvent, node, textBox, edge }) {
+    if (connection || marquee || paletteDrag) return null;
+    const point = local(originalEvent.clientX, originalEvent.clientY);
+    if (type === 'canvas') {
+      workspace.focus({ preventScroll: true });
+      resetSelection();
+      return [
+        { label: 'Add node here', action: () => addCard(point.x, point.y) },
+        { label: 'Add text box', action: () => chart.addTextBox(boxPoint(originalEvent)) },
+        { label: 'Cut', disabled: true, action: () => chart.cutSelection() },
+        { label: 'Copy', disabled: true, action: () => chart.copySelection() },
+        ...(chart.canPaste() ? [{ label: 'Paste', action: () => chart.pasteSelection(point) }] : []),
+        { label: 'Delete', disabled: true, action: () => deleteNodes(Array.from(boxedCards())) },
+        { label: 'Tidy layout', disabled: tidy.disabled, action: () => tidy.click() }
+      ];
+    }
+    if (type === 'textBox' && textBox.matches('.editing')) return null;
+    if (type === 'node' || type === 'textBox') {
+      const items = contextItems(node ?? textBox, originalEvent);
+      return [
+        { label: 'Cut', action: () => chart.cutSelection(items) },
+        { label: 'Copy', action: () => {
+          chart.copySelection(items);
+          workspace.focus({ preventScroll: true });
+        } },
+        { label: 'Delete', action: () => deleteNodes(items) }
+      ];
+    }
+    // Preserve native editing menus unless the host supplies its own response.
+    if (type !== 'edge') return null;
+    edgeRequest = originalEvent;
+    const key = routing.edgeKey(edge);
+    if (!rendered.get(key).ink.classList.contains('builder-selected-line')) selectLine(key);
+    const keys = selectedKeys();
+    const lineActions = [
+      { label: 'Cut', disabled: true, action: () => chart.cutSelection() },
+      { label: 'Copy', disabled: true, action: () => chart.copySelection() },
+      { label: 'Delete', action: () => deleteLines(keys) }
+    ];
+    if (keys.size > 1) return lineActions;
+    const from = document.getElementById(edge.from), to = document.getElementById(edge.to);
+    return [
+      { label: `Go to source [${from.querySelector('.title').textContent}]`, action: () => goToCard(from) },
+      { label: `Go to target [${to.querySelector('.title').textContent}]`, action: () => goToCard(to) },
+      ...lineActions
+    ];
+  }
+  workspace.addEventListener('dblclick', event => {
+    const { target, clientX, clientY } = event;
+    if (!target.matches(lineTarget) || connection || marquee || paletteDrag) return;
+    const key = target.dataset.edge;
     const edge = chart.getGraph().edges.find(item => routing.edgeKey(item) === key);
+    const point = local(clientX, clientY);
+    selectLine(key);
+    const path = rendered.get(key).ink;
     const notes = edge.appearance?.annotations ?? [];
-    const point = local(event.clientX, event.clientY);
     const anchor = routing.annotationAnchor(rendered.get(key).parts, point);
     let index = -1, nearest = 14;
-    if (event.target.hasAttribute('data-note')) index = Number(event.target.dataset.note);
+    if (target.hasAttribute('data-note')) index = Number(target.dataset.note);
     else {
       const length = path.getTotalLength();
       notes.forEach((note, i) => {
@@ -452,20 +586,16 @@
     fields.kind.value = edge.kind;
     fields.annotation.value = notes[index]?.text ?? '';
     actions.showPopover();
-    actions.style.left = `${Math.max(0, Math.min(event.clientX, innerWidth - actions.offsetWidth))}px`;
-    actions.style.top = `${Math.max(0, Math.min(event.clientY, innerHeight - actions.offsetHeight))}px`;
-    fields.annotation.focus({ preventScroll: true });
+    positionPopup(actions, event);
   });
   workspace.addEventListener('click', event => {
-    if (suppressClick) return;
+    if (suppressClick || event.target.closest('.oc-text-box')) return;
     const card = event.target.closest('.node');
     if (event.target.matches('.builder-handle')) {
-      resetSelection();
-      source = { card, kind: event.shiftKey ? 'matrix' : 'direct' };
-      announce(`Source: ${card.querySelector('.title').textContent}. Select the report.`);
+      startLink(card, event.shiftKey ? 'matrix' : 'direct');
     } else if (source && card) finishLink(card);
     else if (event.target.matches(lineTarget)) {
-      selectLine(event.target);
+      selectLine(event.target.dataset.edge, event.ctrlKey || event.metaKey);
     } else if (nodeButton.ariaPressed === 'true' && !card) {
       const point = local(event.clientX, event.clientY);
       addCard(point.x, point.y);
@@ -474,6 +604,12 @@
       announce('Connection cancelled.');
     }
   });
+  // Intercept before the chart's clipboard listener, even with a previous node copy.
+  workspace.addEventListener('keydown', event => {
+    if (event.target !== workspace || !selectedLines().length) return;
+    if (event.key === 'Escape') clearLines();
+    if ((event.ctrlKey || event.metaKey) && ['c', 'x', 'v'].includes(event.key.toLowerCase())) event.preventDefault();
+  }, true);
   workspace.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || event.repeat) return;
     if (nodeButton.ariaPressed === 'true' && event.target === workspace) {
@@ -487,19 +623,12 @@
     if (event.key === 'Delete' && !event.defaultPrevented && !event.isComposing && !event.repeat &&
       !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && !source && !connection && !paletteDrag && !marquee &&
       !workspace.querySelector('.graph-dragging') && !event.target.closest('input, textarea, select, [contenteditable], [role="textbox"]')) {
-      if (selectedLine() && event.target === workspace && !actions.matches(':popover-open')) {
+      if (selectedLines().length && event.target === workspace && !actions.matches(':popover-open')) {
         event.preventDefault();
-        deleteLine(lineKey(selectedLine()));
-      } else if ((event.target === workspace && boxedCards().length) || (event.target.matches('.node') && chart.chart.contains(event.target))) {
+        deleteLines(selectedKeys());
+      } else if ((event.target === workspace && boxedCards().length) || (event.target.matches(selectable) && chart.chart.contains(event.target))) {
         event.preventDefault();
-        const ids = new Set(event.target === workspace ? Array.from(boxedCards(), card => card.id) : [event.target.id]);
-        const graph = placedGraph();
-        graph.nodes = graph.nodes.filter(node => !ids.has(node.id));
-        graph.edges = graph.edges.filter(edge => !ids.has(edge.from) && !ids.has(edge.to));
-        if (apply(graph, true)) {
-          workspace.focus({ preventScroll: true });
-          announce(`Deleted ${ids.size} ${ids.size === 1 ? 'node' : 'nodes'} and associated reporting lines.`);
-        }
+        deleteNodes(event.target === workspace ? Array.from(boxedCards()) : [event.target]);
       }
     }
     if (event.key === 'Escape' && marquee) endMarquee(true);

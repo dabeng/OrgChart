@@ -54,16 +54,6 @@
     return { nodes, edges };
   }
 
-  function draw(side, graph) {
-    const prefix = `${side}-unit-`;
-    // Validate each snapshot with the graph renderer, not their union:
-    // two valid versions can legitimately reverse a reporting line.
-    charts.push(new OrgChart(`#${side}-chart`, { data: {
-      nodes: graph.nodes.map(n => ({ id: prefix + n.id, name: n.name })),
-      edges: graph.edges.map(e => ({ ...e, from: prefix + e.from, to: prefix + e.to }))
-    } }));
-  }
-
   function row(body, cells) {
     const tr = body.insertRow();
     for (const value of cells) tr.insertCell().textContent = value;
@@ -75,6 +65,7 @@
     const names = graph => new Map(graph.nodes.map(n => [n.id, n.name]));
     const oldNames = names(before), newNames = names(after);
     const diff = OrgChart.compareGraphs(before, after);
+    markChanges(diff);
     const { ended, started, changed, continuing } = diff.edges;
     const incoming = new Map();
     const addLine = (status, oldLine, newLine) => {
@@ -108,6 +99,10 @@
   function showScope() {
     closeBook();
     const id = $('scope').value;
+    for (const card of report.querySelectorAll('.node[data-selected]')) card.removeAttribute('data-selected');
+    for (const side of ['baseline', 'comparison']) {
+      $(`${side}-unit-${id}`)?.setAttribute('data-selected', '');
+    }
     $('team-review').hidden = !id;
     $('org-review').hidden = !!id;
     $('report-title').textContent = id ? 'Team reporting review' : 'Organization change review';
@@ -169,12 +164,14 @@
       // Cards must be measurable for the initial layout. Failed renders are cleared before painting.
       report.hidden = false;
       side = 'Baseline';
-      draw('baseline', before);
+      charts.push(drawSnapshot('baseline', before));
       side = 'Comparison';
-      draw('comparison', after);
+      charts.push(drawSnapshot('comparison', after));
       renderLedger(before, after);
       $('sources').textContent = `Baseline: ${baseline.label} · Comparison: ${comparison.label}`;
-      message.textContent = 'Comparison ready.';
+      message.textContent = focus
+        ? 'Studio becomes Design Studio. Design replaces Product as line manager; Programs still handles delivery.'
+        : 'Comparison ready.';
       if (focus) { $('scope').value = focus; showScope(); }
       if (booklet) $('book-open').click();
     } catch (error) {
@@ -188,7 +185,7 @@
   form.addEventListener('submit', event => {
     event.preventDefault();
     const source = id => { const file = $(id).files[0]; return { file, label: file.name }; };
-    compare(source('before'), source('after'));
+    compare(source('before'), source('after')).then(() => message.scrollIntoView());
   });
   function trySample() {
     form.reset();
@@ -199,7 +196,7 @@
       graph: graph(nodes.map(n => n.id === 's' ? { ...n, name: 'Design Studio' } : n), 'd') }, 's');
   }
   $('try-sample').addEventListener('click', trySample);
-  if (location.hash === '#sample') trySample();
+  if (!location.hash || location.hash === '#sample') trySample();
   if (location.hash === '#service-transfer') {
     if (window.opener) {
       const opener = window.opener;
