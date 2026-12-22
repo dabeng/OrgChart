@@ -61,7 +61,7 @@ OrgChart 是用于构建、浏览和维护组织架构、家谱及其他层级�
 - **直接在树图上维护结构。** 可[添加上级、后代或同级节点，删除分支](../demo/edit-chart.html)，也可[原位更新卡片](../demo/update-node.html)，无需重新展开已折叠的分支。支持[拖动子树换上级](../demo/drag-drop.html)、[调整同级顺序](../demo/sort-siblings.html)及[在指定卡片前后插入同级](../demo/insert-siblings.html)，还可[限制拖拽目标](../demo/options-compact-drag.html)。拖拽换上级和同级排序不适用于多主管关系图。
 - **按业务数据设计卡片。** 可选定节点标识、标题及内容字段，用[自定义模板](../demo/custom-template.html)展示头像、徽标和操作，用[配色区分部门](../demo/color-coded.html)，并[替换控件图标](../demo/custom-icons.html)。也可通过[卡片创建回调](../demo/option-createNode.html)添加自己的交互。
 - **把图嵌入自己的应用。** 原生浏览器渲染，不依赖 jQuery；支持 npm 安装或直接加载独立构建产物，自带 TypeScript 类型。同一页面可挂载多个图实例，按需更新数据和选项、销毁实例；通过初始化、展收、更新和拖放事件接入业务流程，例如[选中地点时联动地图](../demo/integrate-map.html)。
-- **搭建和布局 SVG 组织图。** 在[空白画布](../demo/build-svg-chart.html)上添加卡片、连接上下级并整理布局。右键点击连线可选中起点或终点节点，也可删除连线及其全部标注。[实时布线示例](../demo/live-svg-routing.html)使用尚未发布的 `graphDraggable: true` 选项，拖动卡片时连线会自动调整，汇报关系保持不变。
+- **搭建和布局 SVG 组织图。** 在[空白画布](../demo/build-svg-chart.html)上添加卡片、连接上下级并整理布局。右键点击已选节点或文本框，可剪切、复制或删除整组。右键点击未选项会改为只选该项，按住 Ctrl/⌘ 右键则追加到选区。右键空白处会清空选区并禁用剪切、复制和删除。仅当图表剪贴板内容有效时，空白处菜单才显示粘贴。整组从右键位置粘贴，越界时只做必要的平移，以整张画布为界。菜单会避开视口边界；滚动、平移、缩放、调整视口大小或切换图表时，菜单自动关闭，保留右键后的选区。启用 `graphClipboard: true` 后，按住 Ctrl/⌘ 点选节点和文本框即可混选。启用 `graphDraggable: true` 后，拖动任一已选节点或文本框即可整组移动，间距保持不变。用 Ctrl/⌘ + C、X、V 复制、剪切和粘贴整组，保留相对位置。只有两端都选中的连线才会随组粘贴，线型和标注也会保留。右键点击连线可选中起点或终点节点，也可删除连线及其全部标注。右键点击未选中的连线会只选中该线。按住 Ctrl/⌘ 多选连线后，右键点击其中任意一条即可批量删除。连线菜单禁用剪切和复制，不显示粘贴。框选不包含连线。[实时布线示例](../demo/live-svg-routing.html)使用尚未发布的 `graphDraggable: true` 选项，拖动卡片时连线会自动调整，汇报关系保持不变。
 - **编辑汇报关系线。** 在实验性的[关系编辑与布线实验台](../demo/review/relationship-editor.html)中，可添加连线标注、批量设置样式、比较布局和撤销修改。应用还可[自定义连线菜单](./README.md#custom-line-menu)。
 
 ### 分析与评审
@@ -1270,11 +1270,17 @@ chart.removeTextBox(box);
 
 `init()` 保留文本框，`destroy()` 清除文本框。请将 `getTextBoxes()` 的结果与组织数据分开保存，恢复时逐条调用 `addTextBox()`。空白文本框失焦后移除。
 
+### SVG 剪贴板
+
+在图模式下设置 `graphClipboard: true`，无需加载搭建示例即可使用内置多选和剪贴板。`graphDraggable: true` 时默认开启，可用 `graphClipboard: false` 关闭。按住 Ctrl 或 ⌘ 点选节点和文本框可加入或移出选区。Ctrl/⌘ + C、X、V 分别在当前图表内复制、剪切、粘贴。编辑文字时保留系统快捷键。
+
+`copySelection()` 和 `cutSelection()` 默认操作当前选区，也可传入元素数组。用 `canPaste()` 检查后调用 `pasteSelection()`，或用 `pasteSelection({ x, y })` 指定整组选区的左上角位置。复制可反复粘贴，每次生成新节点 ID。剪切立即移除相连的线和标注，只能粘贴一次。可监听 `orgchart:clipboard`（`detail.action`、`detail.count`）及放置失败时的 `orgchart:clipboardblocked`。粘贴失败会保留剪贴板内容。
+
 ### 右键菜单
 
 在 SVG 搭建示例中，右键点击画布空白处，选择 **Add text box** 添加文本节点。可单击或框选，拖动框体移动，拖动右下角调整大小。双击或按 Enter 编辑，按 Esc 结束编辑，选中后按 Delete 删除。文本节点始终位于普通节点和连线下方，不能连线。
 
-[SVG 搭建示例](../demo/build-svg-chart.html) 使用 `contextMenu` 在画布右键位置添加节点或整理布局，在节点上发起连线或删除节点，在连线或标注上选中起点或终点节点，或删除连线及其全部标注。组件负责定位、按 Esc 或点击外部关闭，并在 `init()` 或 `destroy()` 时清理菜单。
+[SVG 搭建示例](../demo/build-svg-chart.html) 使用 `contextMenu` 在画布右键位置添加节点或整理布局，在节点上剪切、复制或删除，在空白处粘贴节点，在连线或标注上选中起点或终点节点，或删除连线及其全部标注。组件负责定位、按 Esc 或点击外部关闭，并在 `init()` 或 `destroy()` 时清理菜单。
 
 ```js
 chart.setOptions({

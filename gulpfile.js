@@ -1,5 +1,6 @@
 const gulp = require('gulp');
 const { spawn, execFileSync } = require('node:child_process');
+const { once } = require('node:events');
 const fs = require('node:fs');
 const browserSync = require('browser-sync').create();
 const sass = require('sass');
@@ -279,6 +280,17 @@ gulp.task('serve', gulp.series(gulp.parallel(prepareDocs, devDependencies, devSc
   }
   watch(paths.srcTS, devScript);
   watch(paths.srcSCSS, devStyles);
-  watch([...docsSources, 'cover.png'], devDocs);
-  watch(paths.demoFiles, gulp.series('reload'));
+  const inputs = [...docsSources, 'cover.png'];
+  const snapshot = () => inputs.map(file => fs.readFileSync(file));
+  let built = snapshot();
+  watch(inputs, async function updateDocs() {
+    const current = snapshot();
+    if (current.every((content, i) => content.equals(built[i]))) return;
+    const [code] = await once(devDocs(), 'close');
+    if (code !== 0) throw new Error(`Documentation build exited with code ${code}`);
+    built = current;
+    browserSync.reload();
+  });
+  // Reload once per successful build, not once per generated locale and cover.
+  watch([paths.demoFiles, ...docsOutputs.map(file => `!${file}`), '!demo/docs/cover.png'], gulp.series('reload'));
 }));

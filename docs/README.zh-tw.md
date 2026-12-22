@@ -61,7 +61,7 @@ OrgChart 是用來建立、瀏覽和維護組織架構、家譜與其他階層�
 - **直接在樹狀圖上維護結構。** 可[新增上級、後代或同層節點，刪除分支](../demo/edit-chart.html)，也可[就地更新卡片](../demo/update-node.html)，不必重新展開已收合的分支。支援[拖曳子樹更換上級](../demo/drag-drop.html)、[調整同層順序](../demo/sort-siblings.html)及[在指定卡片前後插入同層節點](../demo/insert-siblings.html)，也可[限制拖曳目標](../demo/options-compact-drag.html)。拖曳更換上級與同層排序不適用於多主管關係圖。
 - **依業務資料設計卡片。** 可選擇節點識別碼、標題及內容欄位，用[自訂範本](../demo/custom-template.html)顯示相片、徽章和操作，用[配色區分部門](../demo/color-coded.html)，並[替換控制項圖示](../demo/custom-icons.html)。也可透過[卡片建立時的回呼](../demo/option-createNode.html)加入自己的互動。
 - **把圖嵌入自己的應用程式。** 使用瀏覽器原生繪製，不依賴 jQuery；支援 npm 安裝或直接載入獨立建置產物，內含 TypeScript 型別。同一頁可掛載多張圖，按需更新資料和選項、移除實例；透過初始化、展開收合、更新及拖放事件接入流程，例如[選取地點時連動地圖](../demo/integrate-map.html)。
-- **建立與配置 SVG 組織圖。** 在[空白畫布](../demo/build-svg-chart.html)上新增卡片、連接上下級並整理版面。在連線上按右鍵可選取起點或終點節點，也可刪除連線及其所有標註。[即時布線範例](../demo/live-svg-routing.html)使用尚未發布的 `graphDraggable: true` 選項，拖曳卡片時連線會自動調整，匯報關係保持不變。
+- **建立與配置 SVG 組織圖。** 在[空白畫布](../demo/build-svg-chart.html)上新增卡片、連接上下級並整理版面。在已選取的節點或文字方塊上按右鍵，可剪下、複製或刪除整組。在未選取的項目上按右鍵會改為只選取該項，按住 Ctrl/⌘ 再按右鍵則加入選取範圍。在空白處按右鍵會清除選取範圍並停用剪下、複製和刪除。只有圖表剪貼簿內容有效時，空白處選單才顯示貼上。整組從按右鍵的位置貼上，超出畫布時只做必要的平移，以整張畫布為界。選單會避開可視區域邊界；捲動、平移、縮放、調整視窗大小或切換圖表時，選單自動關閉，保留按右鍵後的選取範圍。啟用 `graphClipboard: true` 後，按住 Ctrl/⌘ 點選即可同時選取節點與文字方塊。啟用 `graphDraggable: true` 後，拖曳任一已選取的節點或文字方塊即可整組移動，間距保持不變。用 Ctrl/⌘ + C、X、V 複製、剪下和貼上整組，保留相對位置。只有兩端都選取的連線才會隨整組貼上，並保留線型和標註。在連線上按右鍵可選取起點或終點節點，也可刪除連線及其所有標註。在未選取的連線上按右鍵只會選取該線。按住 Ctrl/⌘ 多選連線後，在其中任一條上按右鍵即可批次刪除。連線選單停用剪下和複製，不顯示貼上。框選不包含連線。[即時布線範例](../demo/live-svg-routing.html)使用尚未發布的 `graphDraggable: true` 選項，拖曳卡片時連線會自動調整，匯報關係保持不變。
 - **編輯匯報關係線。** 在實驗性的[關係編輯與布線實驗台](../demo/review/relationship-editor.html)中，可新增連線註記、批次設定樣式、比較版面和復原變更。應用程式也可[自訂連線選單](./README.md#custom-line-menu)。
 
 ### 分析與審查
@@ -1270,11 +1270,17 @@ chart.removeTextBox(box);
 
 `init()` 保留文字方塊，`destroy()` 清除文字方塊。請將 `getTextBoxes()` 的結果與組織資料分開儲存，還原時逐筆呼叫 `addTextBox()`。空白文字方塊失焦後移除。
 
+### SVG 剪貼簿
+
+在圖模式下設定 `graphClipboard: true`，不必載入建立範例即可使用內建多選和剪貼簿。`graphDraggable: true` 時預設啟用，可用 `graphClipboard: false` 關閉。按住 Ctrl 或 ⌘ 點選節點與文字方塊可加入或移出選取範圍。Ctrl/⌘ + C、X、V 分別在目前圖表內複製、剪下、貼上。編輯文字時保留系統快速鍵。
+
+`copySelection()` 和 `cutSelection()` 預設操作目前選取的項目，也可傳入元素陣列。用 `canPaste()` 檢查後呼叫 `pasteSelection()`，或用 `pasteSelection({ x, y })` 指定整組的左上角位置。複製可重複貼上，每次產生新節點 ID。剪下會立即移除相連的線及標註，只能貼上一次。可監聽 `orgchart:clipboard`（`detail.action`、`detail.count`）及放置失敗時的 `orgchart:clipboardblocked`。貼上失敗會保留剪貼簿內容。
+
 ### 右鍵選單
 
 在 SVG 建立範例中，以滑鼠右鍵點選畫布空白處，選擇 **Add text box** 新增文字節點。可點選或框選，拖曳框體移動，拖曳右下角調整大小。按兩下或按 Enter 編輯，按 Esc 結束編輯，選取後按 Delete 刪除。文字節點始終位於一般節點和連線下方，不能連線。
 
-[SVG 建立範例](../demo/build-svg-chart.html) 使用 `contextMenu` 在畫布右鍵位置新增節點或整理版面，在節點上開始連線或刪除節點，在連線或標註上選取起點或終點節點，或刪除連線及其所有標註。元件負責定位、按 Esc 或點選外部關閉，並在 `init()` 或 `destroy()` 時清理選單。
+[SVG 建立範例](../demo/build-svg-chart.html) 使用 `contextMenu` 在畫布右鍵位置新增節點或整理版面，在節點上剪下、複製或刪除，在空白處貼上節點，在連線或標註上選取起點或終點節點，或刪除連線及其所有標註。元件負責定位、按 Esc 或點選外部關閉，並在 `init()` 或 `destroy()` 時清理選單。
 
 ```js
 chart.setOptions({

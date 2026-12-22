@@ -23,6 +23,10 @@ interface OrgChart<T extends object = Record<string, unknown>> {
     getGraph(): OrgChart.GraphData<T>;
     addTextBox(options: OrgChart.TextBox): HTMLDivElement;
     getTextBoxes(): Required<OrgChart.TextBox>[];
+    copySelection(items?: HTMLElement[]): boolean;
+    cutSelection(items?: HTMLElement[]): boolean;
+    pasteSelection(point?: OrgChart.GraphPosition): boolean;
+    canPaste(): boolean;
     removeTextBox(box: HTMLElement): void;
     getEdges(filter?: Partial<OrgChart.GraphEdge>): OrgChart.GraphEdge[];
     getParents(node: HTMLElement): HTMLElement[];
@@ -171,6 +175,7 @@ declare namespace OrgChart {
         dataFormat?: 'auto' | 'tree' | 'graph';
         edgeTypes?: Record<string, EdgeType>;
         contextMenu?: ContextMenu<T> | false;
+        graphClipboard?: boolean;
         chartContainer?: Container;
         container?: Container;
         direction?: 't2b' | 'b2t' | 'l2r' | 'r2l';

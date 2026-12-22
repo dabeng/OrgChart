@@ -19,6 +19,8 @@ const chart = new OrgChart<Employee>('#chart', {
 const root = document.createElement('div');
 const note: HTMLDivElement = chart.addTextBox({ x: 10, y: 20, text: 'Notes' });
 const notes: Required<OrgChart.TextBox>[] = chart.getTextBoxes();
+if (chart.copySelection([note]) && chart.canPaste()) chart.pasteSelection({ x: 50, y: 80 });
+chart.cutSelection();
 chart.removeTextBox(note);
 chart.addTextBox(notes[0]);
 chart.setOptions({ sortableSiblings: true, draggable: false });

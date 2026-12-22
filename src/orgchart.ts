@@ -19,7 +19,7 @@ declare const exports: object | undefined;
 
 type Branches = OrgChart.Branches<Record<string, unknown>>;
 type DefaultOptions = Required<Omit<OrgChart.ChartOptions, 'data' | 'chartContainer' | 'container' | 'verticalLevel' |
-  'nodeContent' | 'drag' | 'compact' | 'createNode' | 'nodeTemplate' | 'dropCriteria' | 'initCompleted' | 'dataFormat' | 'edgeTypes' | 'contextMenu'>> &
+  'nodeContent' | 'drag' | 'compact' | 'createNode' | 'nodeTemplate' | 'dropCriteria' | 'initCompleted' | 'dataFormat' | 'edgeTypes' | 'contextMenu' | 'graphClipboard'>> &
   { icons: Record<OrgChart.Icon, string>; visibleLevel: number };
 type ResolvedOptions = OrgChart.ChartOptions & DefaultOptions & { ajaxURL?: unknown };
 type Wrapped<E> = E | { originalEvent: E };
@@ -65,6 +65,8 @@ function createOrgChart(window: ChartWindow, document: Document) {
     graph?: GraphModel;
     textLayer?: HTMLDivElement;
     disposeContextMenu?: () => void;
+    disposeClipboard?: () => void;
+    clipboard?: GraphClipboard;
     chart: HTMLDivElement | null;
     chartContainer: HTMLElement | null;
     opts: Partial<OrgChart.ChartOptions>;
@@ -248,7 +250,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
       throw new Error('Graph mode uses a top-down layout without tree drag or sibling sorting');
     }
     const graph = indexGraph(data, opts.nodeId, opts.visibleLevel);
-    if (opts.graphDraggable) {
+    if (opts.graphDraggable || opts.graphClipboard) {
       for (const [id, vertex] of graph.byId) {
         const position = vertex.data.graphPosition;
         if (position === undefined) continue;
@@ -620,26 +622,28 @@ function createOrgChart(window: ChartWindow, document: Document) {
     el.addEventListener('click', e => highlight(vertexAt(e.target)));
     el.addEventListener('keydown', e => { if (e.key === 'Escape') highlight(); });
 
-    const movable = chart.options.graphDraggable;
+    const movable = chart.options.graphDraggable || chart.options.graphClipboard;
     const baseRects = new Map<GraphVertex, GraphRect>();
     let baseWidth = 0, baseHeight = 0;
     const shownPaths = () => paths.filter(entry => entry.hops[0].shown);
     const verticals = (routes: GraphPoint[][]) => routes.flatMap(route =>
       graphSegments(route).filter(([a, b]) => a[0] === b[0]));
-    type Move = { vertex: GraphVertex; point: GraphPoint; origin: GraphPoint; pointer: number;
-      last: GraphPoint; started: boolean; blocked: boolean };
+    type Move = { point: GraphPoint; pointer: number; started: boolean; blocked: boolean;
+      origins: Map<GraphVertex, GraphPoint>; boxes: Map<HTMLElement, GraphPoint>;
+      dx: number; dy: number; minX: number; minY: number; maxX: number; maxY: number };
     let move: Move | undefined, frame: number | undefined, suppressClick = false;
     const win = getWindow();
     const setSize = (width: number, height: number) => {
       stage.style.width = `${width}px`; stage.style.height = `${height}px`;
       svg.setAttribute('width', String(width)); svg.setAttribute('height', String(height));
     };
-    const applyPositions = (preview?: { vertex: GraphVertex; point: GraphPoint }) => {
+    const applyPositions = (preview?: Move) => {
       const layout = new Map(baseRects), moved = new Set<GraphVertex>();
       const routePaths = shownPaths();
       for (const [v, [l, t, r, b]] of baseRects) {
         const saved = v.data.graphPosition;
-        const point = preview?.vertex === v ? preview.point : saved && [saved.x, saved.y];
+        const origin = preview?.origins.get(v);
+        const point = preview && origin ? [origin[0] + preview.dx, origin[1] + preview.dy] : saved && [saved.x, saved.y];
         if (!point || (point[0] === l && point[1] === t)) continue;
         const [x, y] = movable === 'horizontal' ? [point[0], t] : point;
         if (x === l && y === t) continue;
@@ -845,7 +849,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
         const shown = shownPaths(), upright = verticals(shown.map(entry => entry.route!));
         for (const entry of shown) entry.crossedPath = graphRoutePath(entry.route!, upright);
         const restored = !(move?.started || [...baseRects.keys()].some(v => v.data.graphPosition)) ||
-          applyPositions(move?.started ? { vertex: move.vertex, point: move.last } : undefined);
+          applyPositions(move?.started ? move : undefined);
         el.classList.toggle('graph-placement-blocked', !restored);
       }
     };
@@ -871,39 +875,74 @@ function createOrgChart(window: ChartWindow, document: Document) {
     };
     draw(); // Measure even the cards that start collapsed.
     graph.refresh();
-    if (movable) {
+    if (chart.options.graphDraggable) {
       stage.classList.add('graph-draggable');
       const local = (event: PointerEvent): GraphPoint => {
         const point = new win.DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM()!.inverse());
         return [point.x, point.y];
       };
       const notify = (name: string, current: Move) => {
-        const [x, y] = current.last;
-        cards.get(current.vertex)!.dispatchEvent(new win.CustomEvent(name, {
-          bubbles: true, detail: { id: current.vertex.data[chart.options.nodeId], x, y, blocked: current.blocked }
-        }));
+        for (const [vertex, [left, top]] of current.origins) {
+          cards.get(vertex)!.dispatchEvent(new win.CustomEvent(name, {
+            bubbles: true, detail: { id: vertex.data[chart.options.nodeId], x: left + current.dx,
+              y: top + current.dy, blocked: current.blocked }
+          }));
+        }
+      };
+      const positionBoxes = (current: Move) => {
+        for (const [box, [x, y]] of current.boxes) {
+          box.style.left = `${x + current.dx}px`;
+          box.style.top = `${y + current.dy}px`;
+        }
       };
       const update = (current: Move, point: GraphPoint) => {
-        const [x, y] = current.origin, [sx, sy] = current.point;
-        const next: GraphPoint = [Math.max(0, Math.round(x + point[0] - sx)),
-          movable === 'horizontal' ? y : Math.max(0, Math.round(y + point[1] - sy))];
-        current.blocked = !applyPositions({ vertex: current.vertex, point: next });
-        if (!current.blocked) current.last = next;
+        const dx = clampValue(Math.round(point[0] - current.point[0]), current.minX, current.maxX);
+        const dy = movable === 'horizontal' ? 0 :
+          clampValue(Math.round(point[1] - current.point[1]), current.minY, current.maxY);
+        current.blocked = current.origins.size > 0 && !applyPositions({ ...current, dx, dy });
+        if (!current.blocked) {
+          current.dx = dx;
+          current.dy = dy;
+          positionBoxes(current);
+        }
         stage.classList.toggle('graph-drop-blocked', current.blocked);
         if (!current.blocked) notify('orgchart:graphdrag', current);
       };
-      stage.addEventListener('pointerdown', event => {
+      el.addEventListener('pointerdown', event => {
         if (move || event.defaultPrevented || !event.isPrimary || event.button !== 0 || !isElementNode(event.target) ||
-          event.target.closest('button, input, select, textarea, a, [contenteditable], [data-no-graph-drag]')) return;
-        const vertex = vertexAt(event.target);
-        if (!vertex) return;
-        const card = cards.get(vertex)!, origin: GraphPoint = [card.offsetLeft, card.offsetTop];
-        move = { vertex, origin, last: origin, point: local(event), pointer: event.pointerId, started: false, blocked: false };
+          event.target.closest(`${editingControl}, [data-no-graph-drag], .oc-text-resize`)) return;
+        const item = event.target.closest<HTMLElement>(clipboardItem);
+        if (!item || item.closest('.orgchart') !== el || (chart.disposeClipboard && (event.ctrlKey || event.metaKey))) return;
+        const items = item.classList.contains('selected') ? graphSelection(el) : [item];
+        if (items.length < 2 && !vertexAt(item)) return;
+        const origins = new Map<GraphVertex, GraphPoint>(), boxes = new Map<HTMLElement, GraphPoint>();
+        let minX = -Infinity, minY = -Infinity, maxX = Infinity, maxY = Infinity;
+        for (const member of items) {
+          const x = member.offsetLeft, y = member.offsetTop;
+          minX = Math.max(minX, -x);
+          minY = Math.max(minY, -y);
+          const vertex = vertexAt(member);
+          if (vertex) origins.set(vertex, [x, y]);
+          else {
+            boxes.set(member, [x, y]);
+            maxX = Math.min(maxX, Math.max(0, chart.textLayer!.clientWidth - member.offsetWidth - x));
+            maxY = Math.min(maxY, Math.max(0, chart.textLayer!.clientHeight - member.offsetHeight - y));
+          }
+        }
+        if (items.length > 1) {
+          // Keep the group intact until we know whether this is a drag or a click.
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }
+        move = { origins, boxes, dx: 0, dy: 0, minX, minY, maxX, maxY,
+          point: local(event), pointer: event.pointerId, started: false, blocked: false };
         event.target.setPointerCapture(event.pointerId);
-      });
-      stage.addEventListener('pointermove', event => {
+      }, true);
+      el.addEventListener('pointermove', event => {
         const current = move;
         if (!current || current.pointer !== event.pointerId) return;
+        // A captured text box must not also run its independent move handler.
+        if (current.boxes.size) event.stopPropagation();
         const point = local(event);
         if (!current.started) {
           if (Math.hypot(point[0] - current.point[0], point[1] - current.point[1]) < 4) return;
@@ -912,33 +951,43 @@ function createOrgChart(window: ChartWindow, document: Document) {
         }
         if (frame !== undefined) win.cancelAnimationFrame(frame);
         frame = win.requestAnimationFrame(() => { frame = undefined; update(current, point); });
-      });
+      }, true);
       const finish = (event: PointerEvent, commit: boolean) => {
         const current = move;
         if (!current || event.pointerId !== current.pointer) return;
         move = undefined;
-        if (!current.started) return;
+        if (!current.started) {
+          if (commit && current.origins.size + current.boxes.size > 1 && isElementNode(event.target)) {
+            for (const member of graphSelection(el)) member.classList.remove('selected');
+            event.target.closest<HTMLElement>(clipboardItem)?.focus({ preventScroll: true });
+          }
+          return;
+        }
         if (frame !== undefined) { win.cancelAnimationFrame(frame); frame = undefined; }
         if (commit) update(current, local(event));
-        const [x, y] = current.last;
-        const changed = commit && (x !== current.origin[0] || y !== current.origin[1]);
-        if (changed) current.vertex.data.graphPosition = { x, y };
+        const changed = commit && (current.dx !== 0 || current.dy !== 0);
+        if (changed) {
+          for (const [vertex, [x, y]] of current.origins) {
+            vertex.data.graphPosition = { x: x + current.dx, y: y + current.dy };
+          }
+        }
         stage.classList.remove('graph-dragging', 'graph-drop-blocked');
         if (commit) {
           suppressClick = true;
           win.setTimeout(() => { suppressClick = false; }, 0);
         } else {
           applyPositions();
-          current.last = current.origin;
+          current.dx = current.dy = 0;
+          positionBoxes(current);
           notify('orgchart:graphdrag', current);
         }
         chart.scheduleMinimapUpdate(true);
         if (changed) notify('orgchart:graphmove', current);
       };
-      stage.addEventListener('pointerup', event => finish(event, true));
-      stage.addEventListener('pointercancel', event => finish(event, false));
-      stage.addEventListener('lostpointercapture', event => finish(event, false));
-      stage.addEventListener('click', event => {
+      el.addEventListener('pointerup', event => finish(event, true));
+      el.addEventListener('pointercancel', event => finish(event, false));
+      el.addEventListener('lostpointercapture', event => finish(event, false));
+      el.addEventListener('click', event => {
         if (suppressClick) { event.preventDefault(); event.stopPropagation(); }
       }, true);
     }
@@ -1850,7 +1899,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
     }
   }
 
-  function createTextBox(chart: RuntimeChart, root: HTMLElement, { x, y, text = '', width = 192, height = 64 }: OrgChart.TextBox) {
+  function createTextBox(chart: RuntimeChart, root: HTMLElement, { x, y, text = '', width = 192, height = 64 }: OrgChart.TextBox, pasted = false) {
     if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0 || typeof text !== 'string') {
       throw new TypeError('Text boxes require finite coordinates, positive dimensions and plain text');
     }
@@ -1860,6 +1909,11 @@ function createOrgChart(window: ChartWindow, document: Document) {
       chart.textLayer.className = 'oc-text-layer';
     }
     const layer = chart.textLayer;
+    if (pasted) {
+      // Preserve the group offset even if the graph shrank when its cards were cut.
+      layer.style.minWidth = `${Math.max(parseFloat(layer.style.minWidth) || 0, x + width)}px`;
+      layer.style.minHeight = `${Math.max(parseFloat(layer.style.minHeight) || 0, y + height)}px`;
+    }
     const box = layer.appendChild(doc.createElement('div'));
     box.className = 'oc-text-box';
     box.tabIndex = 0;
@@ -1978,6 +2032,309 @@ function createOrgChart(window: ChartWindow, document: Document) {
     return menu;
   }
 
+  interface ClipboardNode extends OrgChart.GraphPosition {
+    data: OrgChart.GraphData['nodes'][number];
+    width: number;
+    height: number;
+  }
+  interface GraphClipboard {
+    nodeId: string;
+    nodes: ClipboardNode[];
+    edges: OrgChart.GraphEdge[];
+    boxes: Required<OrgChart.TextBox>[];
+    cut: boolean;
+    offset: number;
+  }
+  const clipboardItem = ':is(.graph-stage > .node, .oc-text-layer > .oc-text-box)';
+  const editingControl = 'input, textarea, select, button, a, [contenteditable], [role="textbox"]';
+
+  function graphSelection(root: HTMLElement) {
+    const items = Array.from(root.querySelectorAll<HTMLElement>(`${clipboardItem}.selected:not(.hidden)`));
+    if (!items.length) {
+      const active = root.querySelector<HTMLElement>('.graph-stage > .node.graph-selected:not(.hidden)');
+      if (active) items.push(active);
+    }
+    return items;
+  }
+
+  function bindClipboard(chart: RuntimeChart, root: HTMLElement, container: HTMLElement) {
+    root.tabIndex = -1;
+    root.addEventListener('pointerdown', event => {
+      if (event.button || !isElementNode(event.target) || event.target.closest(editingControl)) return;
+      const item = event.target.closest<HTMLElement>(clipboardItem);
+      if (item && (event.ctrlKey || event.metaKey)) {
+        const selected = new Set(graphSelection(root));
+        if (!selected.delete(item)) selected.add(item);
+        event.preventDefault();
+        event.stopPropagation();
+        root.focus({ preventScroll: true });
+        item.classList.remove('selected');
+        for (const el of selected) el.classList.add('selected');
+      } else {
+        for (const el of graphSelection(root)) el.classList.remove('selected');
+      }
+    }, true);
+    root.addEventListener('click', event => {
+      if ((event.ctrlKey || event.metaKey) && isElementNode(event.target) &&
+        !event.target.closest(editingControl) && event.target.closest(clipboardItem)) event.stopImmediatePropagation();
+    }, true);
+    function keydown(event: KeyboardEvent) {
+      const target = event.target;
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+        !(event.ctrlKey || event.metaKey) || !isElementNode(target) || target.closest(editingControl) ||
+        (target !== container && target.closest('.orgchart') !== root) || root.querySelector('.graph-dragging')) return;
+      const key = event.key.toLowerCase();
+      if (key === 'v' ? !chart.canPaste() : !['c', 'x'].includes(key) || !graphSelection(root).length) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (key === 'v') chart.pasteSelection();
+      else if (key === 'x') chart.cutSelection();
+      else chart.copySelection();
+    }
+    container.addEventListener('keydown', keydown);
+    chart.disposeClipboard = () => container.removeEventListener('keydown', keydown);
+  }
+
+  function positionedGraph(chart: RuntimeChart) {
+    const data = chart.getGraph();
+    for (const node of data.nodes) {
+      const vertex = chart.graph!.byId.get(String(node[chart.options.nodeId]))!;
+      const card = chart.nodeIndex.get(vertex.data)!;
+      if (!card.classList.contains('hidden')) node.graphPosition = { x: card.offsetLeft, y: card.offsetTop };
+    }
+    return data;
+  }
+
+  function commitClipboardGraph(chart: RuntimeChart, data: OrgChart.GraphData) {
+    const before = chart.getGraph();
+    chart.init({ data });
+    if (!chart.chart!.classList.contains('graph-placement-blocked')) return true;
+    chart.init({ data: before });
+    chart.chart!.focus({ preventScroll: true });
+    chart.chart!.dispatchEvent(createTriggeredEvent('orgchart:clipboardblocked'));
+    return false;
+  }
+
+  function storeSelection(chart: RuntimeChart, cut: boolean, items?: HTMLElement[]) {
+    const root = chart.chart;
+    if (!root || !chart.graph || !chart.disposeClipboard) return false;
+    const selected = new Set(items ?? graphSelection(root));
+    if (!selected.size) return false;
+    const cards = new Map<string, HTMLElement>();
+    for (const item of selected) {
+      if (item.closest('.orgchart') !== root || !item.matches(`${clipboardItem}:not(.hidden)`)) throw new Error('Invalid clipboard selection');
+      if (item.matches('.node')) cards.set(item.id, item);
+    }
+    const data = positionedGraph(chart);
+    const nodes: ClipboardNode[] = [];
+    data.nodes = data.nodes.filter(node => {
+      const card = cards.get(String(node[chart.options.nodeId]));
+      if (!card) return true;
+      nodes.push({ data: node, x: card.offsetLeft, y: card.offsetTop, width: card.offsetWidth, height: card.offsetHeight });
+      return false;
+    });
+    const elements = Array.from(root.querySelectorAll<HTMLElement>('.oc-text-layer > .oc-text-box'));
+    const boxes = chart.getTextBoxes().filter((_, i) => selected.has(elements[i]));
+    const edges = structuredClone(data.edges.filter(edge => cards.has(String(edge.from)) && cards.has(String(edge.to))));
+    if (cut) {
+      data.edges = data.edges.filter(edge => !cards.has(String(edge.from)) && !cards.has(String(edge.to)));
+      if (nodes.length && !commitClipboardGraph(chart, data)) return false;
+      for (const box of elements) if (selected.has(box)) chart.removeTextBox(box);
+      chart.chart!.focus({ preventScroll: true });
+    }
+    chart.clipboard = { nodeId: chart.options.nodeId, nodes, edges, boxes, cut, offset: 0 };
+    chart.chart!.dispatchEvent(createTriggeredEvent('orgchart:clipboard', { action: cut ? 'cut' : 'copy', count: selected.size }));
+    return true;
+  }
+
+  function freePasteOffset(root: HTMLElement, nodes: ClipboardNode[], offset: number) {
+    const blocked: [number, number][] = [];
+    for (const card of root.querySelectorAll<HTMLElement>('.graph-stage > .node:not(.hidden)')) {
+      const x = card.offsetLeft, y = card.offsetTop;
+      const [l, t, r, b] = graphPad([x, y, x + card.offsetWidth, y + card.offsetHeight]);
+      for (const p of nodes) {
+        if (graphOverlap(p.y + offset, p.y + offset + p.height, t, b)) blocked.push([l - p.x - p.width, r - p.x]);
+      }
+    }
+    // Skip occupied horizontal offsets for the whole group, including staggered rows.
+    let dx = offset;
+    for (const [start, end] of blocked.sort((a, b) => a[0] - b[0])) {
+      if (dx > start && dx < end) dx = end;
+    }
+    return dx;
+  }
+
+  function readClipboard(chart: RuntimeChart) {
+    if (!chart.graph || !chart.chart || !chart.disposeClipboard) return;
+    try {
+      const clip = chart.clipboard;
+      if (clip === undefined) return;
+      if (!clip || clip.nodeId !== chart.options.nodeId || typeof clip.cut !== 'boolean' ||
+        !Number.isSafeInteger(clip.offset) || clip.offset < 0 || !Array.isArray(clip.nodes) ||
+        !Array.isArray(clip.edges) || !Array.isArray(clip.boxes) || !(clip.nodes.length || clip.boxes.length)) {
+        throw new TypeError('Invalid graph clipboard content');
+      }
+      for (const item of [...clip.nodes, ...clip.boxes]) {
+        if (!item || ![item.x, item.y, item.width, item.height].every(Number.isFinite) ||
+          item.x < 0 || item.y < 0 || item.width <= 0 || item.height <= 0) {
+          throw new TypeError('Invalid clipboard geometry');
+        }
+      }
+      for (const box of clip.boxes) {
+        if (typeof box.text !== 'string' || !box.text.trim()) throw new TypeError('Invalid clipboard text box');
+      }
+      const nodes = clip.nodes.map(({ data, x, y }) => {
+        if (data.graphPosition?.x !== x || data.graphPosition.y !== y) throw new TypeError('Inconsistent clipboard position');
+        return data;
+      });
+      indexGraph({ nodes, edges: clip.edges }, clip.nodeId);
+      return clip;
+    } catch (error) {
+      chart.chart.dispatchEvent(createTriggeredEvent('orgchart:clipboardblocked', { error }));
+      return;
+    }
+  }
+
+  function pasteGraphSelection(chart: RuntimeChart, point?: OrgChart.GraphPosition) {
+    const clip = readClipboard(chart);
+    if (!clip || !chart.graph || !chart.chart) return false;
+    const data = positionedGraph(chart);
+    if (point && (!Number.isFinite(point.x) || !Number.isFinite(point.y))) throw new TypeError('Invalid paste position');
+    const positions = [...clip.nodes, ...clip.boxes];
+    const left = Math.min(...positions.map(p => p.x)), top = Math.min(...positions.map(p => p.y));
+    let dx, dy;
+    if (point) {
+      const width = Math.max(...positions.map(p => p.x + p.width)) - left;
+      const height = Math.max(...positions.map(p => p.y + p.height)) - top;
+      const maxX = chart.chart.scrollWidth - width, maxY = chart.chart.scrollHeight - height;
+      if (maxX < 0 || maxY < 0) {
+        chart.chart.dispatchEvent(createTriggeredEvent('orgchart:clipboardblocked'));
+        return false;
+      }
+      dx = clampValue(Math.round(point.x), 0, maxX) - left;
+      dy = clampValue(Math.round(point.y), 0, maxY) - top;
+    } else {
+      dy = clip.cut ? 0 : clip.offset + 24;
+      dx = freePasteOffset(chart.chart, clip.nodes, dy);
+    }
+    const idKey = chart.options.nodeId;
+    const used = new Set(chart.graph.byId.keys());
+    const ids = new Map<string, OrgChart.Id>();
+    for (const { data: node, x, y } of clip.nodes) {
+      const source = String(node[idKey]);
+      let id = source, n = 1;
+      while (used.has(id) || (!clip.cut && id === source)) id = `${source}-copy-${n++}`;
+      used.add(id);
+      const original = node[idKey];
+      const pasted = id === source && typeof original === 'number' ? original : id;
+      ids.set(source, pasted);
+      data.nodes.push({ ...node, [idKey]: pasted,
+        graphPosition: { x: x + dx, y: y + dy } });
+    }
+    for (const edge of structuredClone(clip.edges)) {
+      data.edges.push({ ...edge, from: ids.get(String(edge.from))!, to: ids.get(String(edge.to))! });
+    }
+    if (clip.nodes.length && !commitClipboardGraph(chart, data)) return false;
+    const root = chart.chart;
+    root.focus({ preventScroll: true });
+    for (const el of graphSelection(root)) el.classList.remove('selected');
+    for (const id of ids.values()) chart.nodeIndex.get(chart.graph.byId.get(String(id))!.data)!.classList.add('selected');
+    for (const box of clip.boxes) {
+      createTextBox(chart, root, { ...box, x: box.x + dx, y: box.y + dy }, true).classList.add('selected');
+    }
+    if (clip.cut) chart.clipboard = undefined;
+    else if (!point) clip.offset = dy;
+    root.dispatchEvent(createTriggeredEvent('orgchart:clipboard', { action: 'paste', count: positions.length }));
+    return true;
+  }
+
+  function trackMenuViewport(root: HTMLElement, menu: HTMLElement, event: MouseEvent) {
+    const win = root.ownerDocument.defaultView!;
+    const controller = new win.AbortController();
+    const { signal } = controller;
+    const dismiss = () => { if (menu.matches(':popover-open')) menu.hidePopover(); };
+    // A scroll queued before the right-click can arrive after the menu opens.
+    function watchScroll(target: EventTarget, position: () => string) {
+      const initial = position();
+      target.addEventListener('scroll', () => {
+        if (position() !== initial) dismiss();
+      }, { signal });
+    }
+    const sizes = new Map<Element, string>();
+    const size = (el: Element) => `${el.clientWidth}:${el.clientHeight}`;
+    const resize = new win.ResizeObserver(entries => {
+      if (entries.some(({ target }) => sizes.get(target) !== size(target))) dismiss();
+    });
+    const transform = win.getComputedStyle(root).transform;
+    const changes = new win.MutationObserver(() => {
+      if (win.getComputedStyle(root).transform !== transform) dismiss();
+    });
+    changes.observe(root, { attributes: true, attributeFilter: ['style', 'class'] });
+    const clips: DOMRect[] = [];
+    let left = -Infinity, top = -Infinity, right = Infinity, bottom = Infinity;
+    let x = 0, y = 0;
+    // A gallery iframe can be taller than its visible portion in the parent page.
+    for (let anchor: Element | null = root; anchor; ) {
+      const view: Window = anchor.ownerDocument.defaultView!;
+      const viewport = view.visualViewport;
+      const doc = anchor.ownerDocument.documentElement;
+      const l = (viewport?.offsetLeft ?? 0) - x, t = (viewport?.offsetTop ?? 0) - y;
+      left = Math.max(left, l);
+      top = Math.max(top, t);
+      right = Math.min(right, l + Math.min(doc.clientWidth, viewport?.width ?? Infinity));
+      bottom = Math.min(bottom, t + Math.min(doc.clientHeight, viewport?.height ?? Infinity));
+      view.addEventListener('resize', dismiss, { signal });
+      view.addEventListener('pagehide', dismiss, { signal });
+      viewport?.addEventListener('resize', dismiss, { signal });
+      if (viewport) watchScroll(viewport, () => `${viewport.offsetLeft}:${viewport.offsetTop}`);
+      watchScroll(view, () => `${view.scrollX}:${view.scrollY}`);
+      for (let el: Element | null = anchor; el && el !== doc; el = el.parentElement) {
+        sizes.set(el, size(el));
+        resize.observe(el);
+        const scroller = el;
+        watchScroll(scroller, () => `${scroller.scrollLeft}:${scroller.scrollTop}`);
+        if (el === root || view.getComputedStyle(el).overflow === 'visible') continue;
+        const rect = el.getBoundingClientRect();
+        clips.push(new win.DOMRect(rect.left + el.clientLeft - x, rect.top + el.clientTop - y, el.clientWidth, el.clientHeight));
+      }
+      anchor = view.frameElement;
+      if (anchor) {
+        const rect = anchor.getBoundingClientRect();
+        x += rect.left + anchor.clientLeft;
+        y += rect.top + anchor.clientTop;
+      }
+    }
+    function switchChart(e: Event) {
+      if (!isElementNode(e.target) || menu.contains(e.target)) return;
+      const other = e.target.closest('.orgchart');
+      if (other && other !== root) dismiss();
+    }
+    for (const type of ['focusin', 'pointerdown', 'contextmenu']) {
+      root.ownerDocument.addEventListener(type, switchChart, { capture: true, signal });
+    }
+    menu.addEventListener('beforetoggle', () => {
+      controller.abort();
+      resize.disconnect();
+      changes.disconnect();
+    }, { once: true });
+    return () => {
+      const { width, height } = menu.getBoundingClientRect();
+      let l = left, t = top, r = right, b = bottom;
+      for (const clip of clips) {
+        if (Math.min(r, clip.right) - Math.max(l, clip.left) >= width) {
+          l = Math.max(l, clip.left);
+          r = Math.min(r, clip.right);
+        }
+        if (Math.min(b, clip.bottom) - Math.max(t, clip.top) >= height) {
+          t = Math.max(t, clip.top);
+          b = Math.min(b, clip.bottom);
+        }
+      }
+      menu.style.left = `${clampValue(event.clientX, l, Math.max(l, r - width))}px`;
+      menu.style.top = `${clampValue(event.clientY, t, Math.max(t, b - height))}px`;
+    };
+  }
+
   function bindContextMenu(chart: RuntimeChart, root: HTMLElement, container: HTMLElement, resolve: OrgChart.ContextMenu) {
     const doc = root.ownerDocument;
     let active: HTMLElement | undefined;
@@ -2022,10 +2379,12 @@ function createOrgChart(window: ChartWindow, document: Document) {
         if (generated) menu.remove();
         root.dispatchEvent(createTriggeredEvent('orgchart:contextmenuclose', detail));
       }, { once: true });
-      menu.style.left = `${clampValue(event.clientX, 0, doc.documentElement.clientWidth - menu.offsetWidth)}px`;
-      menu.style.top = `${clampValue(event.clientY, 0, doc.documentElement.clientHeight - menu.offsetHeight)}px`;
+      const position = trackMenuViewport(root, menu, event);
+      position();
       if (generated) menu.querySelector<HTMLButtonElement>('button:enabled')?.focus({ preventScroll: true });
       root.dispatchEvent(createTriggeredEvent('orgchart:contextmenuopen', detail));
+      // Opening handlers can apply target-specific styling that changes menu size.
+      if (active === menu) position();
     }
     container.addEventListener('contextmenu', open);
     chart.disposeContextMenu = () => {
@@ -2036,6 +2395,8 @@ function createOrgChart(window: ChartWindow, document: Document) {
 
   function releaseChart(orgChart: RuntimeChart) {
     orgChart.disposeContextMenu?.();
+    orgChart.disposeClipboard?.();
+    orgChart.disposeClipboard = undefined;
     orgChart.disposeContextMenu = undefined;
     orgChart.graph?.dispose?.();
     orgChart.graph = undefined;
@@ -2207,6 +2568,9 @@ function createOrgChart(window: ChartWindow, document: Document) {
       }
       if (graph) renderGraph(this, chartElement, graph);
       if (this.textLayer) chartElement.append(this.textLayer);
+      if (graph && chartContainerElement && (options.graphClipboard ?? options.graphDraggable === true)) {
+        bindClipboard(this, chartElement, chartContainerElement);
+      } else this.clipboard = undefined;
       if (chartContainerElement && options.contextMenu) bindContextMenu(this, chartElement, chartContainerElement, options.contextMenu);
 
       // append the export button
@@ -2238,6 +2602,7 @@ function createOrgChart(window: ChartWindow, document: Document) {
     destroy: function (): RuntimeChart {
       releaseChart(this);
       this.textLayer = undefined;
+      this.clipboard = undefined;
       if (this.exportButtonElement) {
         this.exportButtonElement.remove();
         this.exportButtonElement = null;
@@ -3270,6 +3635,10 @@ function createOrgChart(window: ChartWindow, document: Document) {
       if (!this.chart) throw new Error('addTextBox() requires an initialized chart');
       return createTextBox(this, this.chart, options);
     },
+    copySelection: function (items?: HTMLElement[]) { return storeSelection(this, false, items); },
+    cutSelection: function (items?: HTMLElement[]) { return storeSelection(this, true, items); },
+    pasteSelection: function (point?: OrgChart.GraphPosition) { return pasteGraphSelection(this, point); },
+    canPaste: function () { return !!readClipboard(this); },
     getTextBoxes: function (): Required<OrgChart.TextBox>[] {
       if (!this.textLayer) return [];
       return Array.from(this.textLayer.querySelectorAll<HTMLElement>('.oc-text-box'), box => ({
@@ -6346,6 +6715,10 @@ interface OrgChart<T extends object = Record<string, unknown>> {
   getGraph(): OrgChart.GraphData<T>;
   addTextBox(options: OrgChart.TextBox): HTMLDivElement;
   getTextBoxes(): Required<OrgChart.TextBox>[];
+  copySelection(items?: HTMLElement[]): boolean;
+  cutSelection(items?: HTMLElement[]): boolean;
+  pasteSelection(point?: OrgChart.GraphPosition): boolean;
+  canPaste(): boolean;
   removeTextBox(box: HTMLElement): void;
   getEdges(filter?: Partial<OrgChart.GraphEdge>): OrgChart.GraphEdge[];
   getParents(node: HTMLElement): HTMLElement[];
@@ -6418,6 +6791,7 @@ declare namespace OrgChart {
     dataFormat?: 'auto' | 'tree' | 'graph';
     edgeTypes?: Record<string, EdgeType>;
     contextMenu?: ContextMenu<T> | false;
+    graphClipboard?: boolean;
     chartContainer?: Container;
     container?: Container;
     direction?: 't2b' | 'b2t' | 'l2r' | 'r2l';

@@ -86,6 +86,77 @@ describe('orgchart browser option compatibility', function () {
     ]);
   });
 
+  it('dismisses context menus on viewport changes and chart switches without running actions', async function () {
+    await page.evaluate(() => {
+      const host = document.querySelector('#chart-container');
+      window.closedMenus = 0;
+      window.invoked = 0;
+      host.addEventListener('orgchart:contextmenuclose', () => closedMenus++);
+      window.chart = new OrgChart(host, {
+        data: { id: 'first', name: 'First' }, pan: true, zoom: true,
+        contextMenu: () => [{ label: 'Run', action: () => invoked++ }]
+      });
+      chart.chart.style.minHeight = '500px';
+      new OrgChart(document.body.appendChild(document.createElement('div')), { data: { id: 'second', name: 'Second' } });
+    });
+    const changes = [
+      () => page.$eval('#chart-container', host => { host.scrollTop = 10; }),
+      () => page.evaluate(() => { chart.chart.style.transform = 'translate(15px, 10px)'; }),
+      () => page.evaluate(() => chart.setChartScale(chart.chart, 1.2)),
+      () => page.$eval('#chart-container', host => { host.style.width = '550px'; }),
+      () => page.setViewport({ width: 1000, height: 650 }),
+      () => page.focus('#second')
+    ];
+    for (const change of changes) {
+      await page.click('#first .title', { button: 'right' });
+      await page.waitForSelector('.oc-context-menu:popover-open');
+      await change();
+      await page.waitForSelector('.oc-context-menu', { hidden: true, timeout: 2000 });
+    }
+    chai.expect(await page.evaluate(() => [closedMenus, invoked])).to.deep.equal([changes.length, 0]);
+  });
+
+  it('keeps every node and text box action clickable inside a partially visible frame', async function () {
+    const iframe = await page.evaluateHandle(() => {
+      const frame = document.body.appendChild(document.createElement('iframe'));
+      frame.style.cssText = 'position:absolute;left:700px;top:400px;width:900px;height:700px;border:none';
+      return frame;
+    });
+    const frame = await iframe.contentFrame();
+    await frame.addStyleTag({ path: path.join(repositoryRoot, 'dist/css/orgchart.css') });
+    await frame.addScriptTag({ path: path.join(repositoryRoot, 'dist/js/orgchart.js') });
+    await frame.evaluate(() => {
+      const host = document.body.appendChild(document.createElement('div'));
+      host.style.cssText = 'width:600px;height:440px;overflow:auto';
+      window.results = [];
+      const chart = new OrgChart(host, {
+        data: { nodes: [{ id: 'card', name: 'Card', graphPosition: { x: 480, y: 310 } }], edges: [] },
+        graphDraggable: true,
+        contextMenu: ctx => ['Cut', 'Copy', 'Delete'].map(label => ({ label, action: () => results.push(`${ctx.type}:${label}`) }))
+      });
+      chart.chart.style.cssText = 'margin:0;padding:0;min-width:800px;min-height:600px';
+      chart.addTextBox({ x: 465, y: 345, width: 100, height: 42, text: 'Note' });
+    });
+    for (const selector of ['#card .title', '.oc-text-box']) {
+      const point = await frame.$eval(selector, el => {
+        const rect = el.getBoundingClientRect();
+        return [700 + rect.left + 25, 400 + rect.top + 12];
+      });
+      for (let index = 1; index <= 3; index++) {
+        await page.mouse.click(...point, { button: 'right' });
+        const menu = await (await frame.$('.oc-context-menu')).boundingBox();
+        chai.expect(menu.x + menu.width).to.be.at.most(1280);
+        chai.expect(menu.y + menu.height).to.be.at.most(800);
+        const button = await (await frame.$(`.oc-context-menu button:nth-child(${index})`)).boundingBox();
+        await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
+      }
+    }
+    chai.expect(await frame.evaluate(() => results)).to.deep.equal([
+      'node:Cut', 'node:Copy', 'node:Delete', 'textBox:Cut', 'textBox:Copy', 'textBox:Delete'
+    ]);
+    chai.expect(await page.evaluate(() => [scrollX, scrollY])).to.deep.equal([0, 0]);
+  });
+
   it('lets callers replace one right-click target, cancel actions or bypass both menus', async function () {
     const result = await page.evaluate(() => {
       const calls = [];
@@ -247,20 +318,31 @@ describe('orgchart browser option compatibility', function () {
     chai.expect(await page.$$('#workspace .graph-stage > .node')).to.have.length(2);
   });
 
-  it('uses builder context menus to place, connect and delete cards', async function () {
+  it('uses builder context menus to place, copy, paste and delete cards', async function () {
     await page.goto(pathToFileURL(path.join(repositoryRoot, 'demo', 'build-svg-chart.html')).href);
     await page.$eval('.builder', el => el.scrollIntoView({ block: 'center' }));
     const grid = await (await page.$('#workspace')).boundingBox();
     for (const y of [45, 250]) {
       await page.mouse.click(grid.x + 140, grid.y + y, { button: 'right' });
+      chai.expect(await page.$('::-p-aria(Paste[role="menuitem"])')).to.equal(null);
+      chai.expect(await page.$$eval('.oc-context-menu button:disabled', buttons =>
+        buttons.map(el => el.textContent))).to.include.members(['Cut', 'Copy', 'Delete']);
       chai.expect(await page.$eval('.oc-context-menu button:last-child', el => el.disabled)).to.equal(y === 45);
       await page.click('.oc-context-menu button:first-child');
     }
     await page.click('#builder-1 .title', { button: 'right' });
+    chai.expect(await page.$$eval('.oc-context-menu button', items => items.map(el => el.textContent)))
+      .to.deep.equal(['Cut', 'Copy', 'Delete']);
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
-    await page.click('#builder-2 .title');
-    chai.expect(await page.$('#workspace path[data-kind="matrix"]')).not.to.equal(null);
+    for (const y of [45, 250]) {
+      await page.mouse.click(grid.x + 400, grid.y + y, { button: 'right' });
+      await page.click('::-p-aria(Paste[role="menuitem"])');
+      chai.expect(await page.$eval('#workspace .node.selected .title', el => el.textContent)).to.equal('Node 1');
+      const rect = await (await page.$('#workspace .node.selected')).boundingBox();
+      chai.expect(rect.x - grid.x).to.be.closeTo(400, 1);
+      chai.expect(rect.y - grid.y).to.be.closeTo(y, 1);
+    }
     await page.click('#builder-2 .title', { button: 'right' });
     await page.keyboard.press('Escape');
     await page.waitForSelector('.oc-context-menu', { hidden: true });
@@ -553,6 +635,319 @@ describe('orgchart browser option compatibility', function () {
     chai.expect(await notes()).to.deep.equal(['At the report']);
   });
 
+  for (const modifier of ['Control', 'Meta']) {
+    it(`handles ${modifier} clipboard shortcuts on standalone mixed SVG selections`, async function () {
+      await page.evaluate(() => {
+        const host = document.querySelector('#chart-container');
+        window.graph = new OrgChart(host, { graphClipboard: true, nodeId: 'key',
+          data: { nodes: [{ key: 1, name: 'A', graphPosition: { x: 25, y: 30 } },
+            { key: 2, name: 'B', graphPosition: { x: 25, y: 175 } },
+            { key: 3, name: 'C', graphPosition: { x: 440, y: 175 } }],
+          edges: [{ from: 1, to: 2, kind: 'matrix', appearance: { annotations: [{ text: 'Budget', position: .4 }] } },
+            { from: 1, to: 3 }] } });
+        graph.addTextBox({ text: 'Memo', x: 210, y: 40, width: 100, height: 55 });
+      });
+      const state = () => page.evaluate(() => ({ ...graph.getGraph(), boxes: graph.getTextBoxes() }));
+      const shortcut = async key => {
+        await page.keyboard.down(modifier);
+        await page.keyboard.press(key);
+        await page.keyboard.up(modifier);
+      };
+      await page.keyboard.down(modifier);
+      for (const item of ['[id="1"] .title', '[id="2"] .title', '.oc-text-box']) await page.click(item);
+      await page.keyboard.up(modifier);
+      chai.expect(await page.$$('.selected')).to.have.length(3);
+      await shortcut('c');
+      await shortcut('v');
+      await shortcut('v');
+      const copies = await state();
+      chai.expect(new Set(copies.nodes.map(n => n.key)).size).to.equal(7);
+      chai.expect(copies.edges).to.have.length(4);
+      chai.expect(copies.edges[1]).to.deep.equal({ from: 1, to: 3 });
+      chai.expect(copies.boxes).to.have.length(3);
+      for (const [i, start] of [[1, 3], [2, 5]]) {
+        chai.expect(copies.edges[i + 1]).to.deep.equal({
+          ...copies.edges[0], from: copies.nodes[start].key, to: copies.nodes[start + 1].key
+        });
+        const a = copies.nodes[start].graphPosition, b = copies.nodes[start + 1].graphPosition;
+        chai.expect(b.y - a.y).to.equal(145);
+        chai.expect(copies.boxes[i]).to.include({ x: a.x + 185, y: a.y + 10, text: 'Memo', width: 100, height: 55 });
+      }
+      await shortcut('x');
+      chai.expect((await state()).nodes).to.have.length(5);
+      chai.expect((await state()).edges).to.deep.equal(copies.edges.slice(0, 3));
+      chai.expect((await state()).boxes).to.have.length(2);
+      await shortcut('v');
+      chai.expect(await state()).to.deep.equal(copies);
+      await page.focus('textarea');
+      await shortcut('x');
+      chai.expect((await state()).nodes).to.have.length(7);
+      chai.expect(await page.evaluate(() => graph.canPaste())).to.equal(false);
+    });
+  }
+
+  it('preserves, replaces and extends a mixed builder selection before running menu actions', async function () {
+    const { grid } = await familyFixture([[90, 60], [90, 240]], []);
+    await page.mouse.click(grid.x + 260, grid.y + 60, { button: 'right' });
+    await page.click('::-p-aria(Add text box[role="menuitem"])');
+    await page.keyboard.type('B');
+    await page.keyboard.press('Escape');
+    const selected = () => page.$$eval('#workspace :is(.selected,.graph-selected)', list => list.map(el => el.id || 'B').sort());
+    const rightClick = async (selector, modifier) => {
+      if (modifier) await page.keyboard.down(modifier);
+      await page.click(selector, { button: 'right' });
+      if (modifier) await page.keyboard.up(modifier);
+      await page.waitForSelector('.oc-context-menu:popover-open');
+    };
+    await rightClick('#builder-1 .title', 'Control');
+    for (const modifier of [undefined, 'Control']) {
+      await page.keyboard.press('Escape');
+      await rightClick('#builder-1 .title', modifier);
+      chai.expect(await selected()).to.deep.equal(['B', 'builder-1']);
+    }
+    await page.keyboard.press('Escape');
+    await rightClick('#builder-2 .title');
+    chai.expect(await selected()).to.deep.equal(['builder-2']);
+    await page.keyboard.press('Escape');
+    await rightClick('.oc-text-box', 'Meta');
+    await page.keyboard.press('Escape');
+    await rightClick('#builder-1 .title', 'Control');
+    chai.expect(await selected()).to.deep.equal(['B', 'builder-1', 'builder-2']);
+    await page.click('::-p-aria(Delete[role="menuitem"])');
+    chai.expect(await page.$$('#workspace .node, .oc-text-box')).to.have.length(0);
+  });
+
+  it('retains the builder right-click selection when the viewport scrolls', async function () {
+    const { grid } = await familyFixture([[90, 60], [90, 240]], []);
+    for (const id of [1, 2]) {
+      await page.click(`#builder-${id} .title`, { button: 'right' });
+      await page.$eval('.builder-viewport', el => { el.scrollTop += 15; });
+      await page.waitForSelector('.oc-context-menu', { hidden: true, timeout: 2000 });
+      chai.expect(await page.$$eval('.node.selected', cards => cards.map(el => el.id))).to.deep.equal([`builder-${id}`]);
+    }
+    await page.mouse.click(grid.x + 400, grid.y + 100, { button: 'right' });
+    await page.waitForSelector('.oc-context-menu:popover-open');
+    await page.$eval('.builder-viewport', el => { el.scrollTop = 0; });
+    await page.waitForSelector('.oc-context-menu', { hidden: true, timeout: 2000 });
+    chai.expect(await page.$$('.node.selected')).to.have.length(0);
+  });
+
+  it('clears a builder marquee on canvas right-click and keeps it cleared after dismissal', async function () {
+    const { grid } = await familyFixture([[90, 60]], []);
+    await page.mouse.click(grid.x + 260, grid.y + 60, { button: 'right' });
+    await page.click('::-p-aria(Add text box[role="menuitem"])');
+    await page.keyboard.type('B');
+    await page.keyboard.press('Escape');
+    const selected = () => page.$$('#workspace :is(.selected,.graph-selected)');
+    for (const ctrl of [false, true]) {
+      await page.mouse.move(grid.x + 35, grid.y + 20);
+      await page.mouse.down();
+      await page.mouse.move(grid.x + 490, grid.y + 160, { steps: 4 });
+      await page.mouse.up();
+      chai.expect(await selected()).to.have.length(2);
+      if (ctrl) await page.keyboard.down('Control');
+      await page.mouse.click(grid.x + 510, grid.y + 190, { button: 'right' });
+      if (ctrl) await page.keyboard.up('Control');
+      await page.waitForSelector('::-p-aria(Add node here[role="menuitem"])');
+      chai.expect(await selected()).to.have.length(0);
+      await page.keyboard.press('Escape');
+      chai.expect(await selected()).to.have.length(0);
+    }
+  });
+
+  it('omits Paste for unreadable, malformed and inconsistent builder clipboards', async function () {
+    const { grid } = await familyFixture([[90, 60]], []);
+    await page.evaluate(() => {
+      const check = OrgChart.prototype.canPaste;
+      OrgChart.prototype.canPaste = function () {
+        Object.defineProperty(this, 'clipboard', {
+          configurable: true,
+          get() {
+            if (window.invalid === 'unreadable') throw new Error('Cannot read clipboard');
+            const base = { nodeId: 'id', nodes: [], boxes: [], edges: [], cut: false, offset: 0 };
+            if (window.invalid === 'unsupported') return { text: 'Not a chart' };
+            const box = { x: 10, y: 10, width: 100, height: 60, text: 'Note' };
+            if (window.invalid === 'malformed') return { ...base, boxes: [{ ...box, width: NaN }] };
+            return { ...base, boxes: [box], edges: [{ from: 1, to: 2 }] };
+          }
+        });
+        return check.call(this);
+      };
+    });
+    for (const invalid of ['unreadable', 'unsupported', 'malformed', 'inconsistent']) {
+      await page.evaluate(value => { window.invalid = value; }, invalid);
+      await page.mouse.click(grid.x + 350, grid.y + 100, { button: 'right' });
+      const items = await page.$$eval('.oc-context-menu button:enabled', list => list.map(el => el.textContent));
+      chai.expect(items).to.deep.equal(['Add node here', 'Add text box', 'Tidy layout']);
+      chai.expect(await page.$('::-p-aria(Paste[role="menuitem"])')).to.equal(null);
+      await page.keyboard.press('Escape');
+    }
+  });
+
+  it('copies, cuts and deletes a mixed builder group from either item, preserving placement and other nodes', async function () {
+    const { grid } = await familyFixture([[70, 60], [70, 250]], [[1, 2]]);
+    const canvas = (x, y) => page.mouse.click(Math.round(grid.x) + x, Math.round(grid.y) + y, { button: 'right' });
+    const action = label => page.click(`::-p-aria(${label}[role="menuitem"])`);
+    const selected = () => page.$$eval('#workspace .selected', list => list.map(el =>
+      [el.offsetLeft, el.offsetTop]).sort((a, b) => a[0] - b[0]));
+    const original = await page.$eval('#builder-1', el => [el.offsetLeft, el.offsetTop]);
+    await canvas(original[0] + 160, original[1]);
+    await action('Add text box');
+    await page.keyboard.type('B');
+    await page.keyboard.press('Escape');
+    await page.keyboard.down('Control');
+    await page.click('#builder-1 .title', { button: 'right' });
+    await page.keyboard.up('Control');
+    await action('Copy');
+    chai.expect(await selected()).to.deep.equal([original, [original[0] + 160, original[1]]]);
+    await page.click('.oc-text-box', { button: 'right' });
+    chai.expect(await page.$('::-p-aria(Paste[role="menuitem"])')).to.equal(null);
+    await page.keyboard.press('Escape');
+    await canvas(380, 180);
+    await action('Paste');
+    chai.expect(await selected()).to.deep.equal([[380, 180], [540, 180]]);
+    await page.click('.oc-text-box.selected', { button: 'right' });
+    await action('Cut');
+    chai.expect(await selected()).to.deep.equal([]);
+    chai.expect(await page.$$('#workspace .node')).to.have.length(2);
+    chai.expect(await page.$$('.oc-text-box')).to.have.length(1);
+    await canvas(350, 305);
+    await action('Paste');
+    chai.expect(await selected()).to.deep.equal([[350, 305], [510, 305]]);
+    await page.click('#builder-1 .title', { button: 'right' });
+    await page.keyboard.press('Escape');
+    await page.keyboard.down('Control');
+    await page.click('.oc-text-box', { button: 'right' });
+    await page.keyboard.up('Control');
+    await action('Delete');
+    chai.expect(await page.$$('#builder-1, .graph-hit, #workspace .selected, .graph-selected')).to.have.length(0);
+    chai.expect(await page.$('#builder-2')).not.to.equal(null);
+    chai.expect(await page.$$('.oc-text-box')).to.have.length(1);
+  });
+
+  it('shares the builder marquee clipboard with the canvas menu and keyboard', async function () {
+    const { grid } = await familyFixture([[90, 60], [90, 240]], [[1, 2]]);
+    await page.mouse.click(grid.x + 235, grid.y + 60, { button: 'right' });
+    await page.click('::-p-aria(Add text box[role="menuitem"])');
+    await page.keyboard.type('Group');
+    await page.keyboard.press('Escape');
+    await page.mouse.move(grid.x + 40, grid.y + 30);
+    await page.mouse.down();
+    await page.mouse.move(grid.x + 450, grid.y + 160, { steps: 4 });
+    await page.mouse.up();
+    await page.keyboard.down('Control');
+    await page.keyboard.press('x');
+    await page.keyboard.up('Control');
+    chai.expect(await page.$$('#builder-1, .oc-text-box, .graph-hit')).to.have.length(0);
+    await page.mouse.click(grid.x + 650, grid.y + 200, { button: 'right' });
+    await page.click('::-p-aria(Paste[role="menuitem"])');
+    chai.expect(await page.$$('#builder-1.selected, .oc-text-box.selected')).to.have.length(2);
+    const edge = await page.$eval('.oc-text-box', box => ({
+      right: box.offsetLeft + box.offsetWidth, gap: box.offsetLeft - document.querySelector('#builder-1').offsetLeft
+    }));
+    chai.expect(edge).to.deep.equal({ right: grid.width, gap: 145 });
+    chai.expect(await page.$$('.graph-hit')).to.have.length(0);
+    await page.click('#builder-2', { button: 'right' });
+    await page.click('::-p-aria(Copy[role="menuitem"])');
+    await page.keyboard.down('Control');
+    await page.keyboard.press('v');
+    await page.keyboard.up('Control');
+    chai.expect(await page.$$('#workspace .node')).to.have.length(3);
+    chai.expect(await page.$$('.oc-text-box')).to.have.length(1);
+  });
+
+  for (const modifier of ['Control', 'Meta']) {
+    it(`only deletes builder lines selected with ${modifier} and preserves the node clipboard`, async function () {
+      await familyFixture([[90, 40], [90, 220], [410, 40], [410, 220]], [[1, 2], [3, 4]]);
+      const click = async (from, options) => {
+        const p = await page.$eval(`.graph-hit[data-oc-from="builder-${from}"]`, path => {
+          const q = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+          return [q.x, q.y];
+        });
+        await page.mouse.click(...p, options);
+      };
+      await click(1, { count: 2 });
+      await page.type('#line-actions [name="annotation"]', 'Manager');
+      await page.click('#line-actions [type="submit"]');
+      await page.click('#builder-2 .title', { button: 'right' });
+      await page.click('::-p-aria(Copy[role="menuitem"])');
+      await page.click('#builder-1 .title');
+      await click(1, { button: 'right' });
+      chai.expect(await page.$$('#workspace :is(.selected, .graph-selected)')).to.have.length(0);
+      chai.expect(await page.$$('.builder-selected-line')).to.have.length(1);
+      chai.expect(await page.$$eval('.oc-context-menu button:disabled', list => list.map(el => el.textContent)))
+        .to.deep.equal(['Cut', 'Copy']);
+      chai.expect(await page.$('::-p-aria(Paste[role="menuitem"])')).to.equal(null);
+      await page.keyboard.press('Escape');
+      await page.keyboard.down(modifier);
+      await click(3);
+      await click(3);
+      chai.expect(await page.$$('.builder-selected-line')).to.have.length(1);
+      await click(3);
+      for (const key of ['v', 'c', 'x', 'v']) await page.keyboard.press(key);
+      await page.keyboard.up(modifier);
+      chai.expect(await page.$$('.builder-selected-line')).to.have.length(2);
+      chai.expect(await page.$$('#workspace .node')).to.have.length(4);
+      await click(modifier === 'Control' ? 1 : 3, { button: 'right' });
+      chai.expect(await page.$$eval('.oc-context-menu button:enabled', list => list.map(el => el.textContent))).to.deep.equal(['Delete']);
+      await page.click('::-p-aria(Delete[role="menuitem"])');
+      chai.expect(await page.$$('.graph-hit, .builder-line-note')).to.have.length(0);
+      chai.expect(await page.$$('#workspace :is(.selected, .graph-selected, .builder-selected-line)')).to.have.length(0);
+      chai.expect(await page.$$('#workspace .node')).to.have.length(4);
+      await page.focus('#workspace');
+      await page.keyboard.down(modifier);
+      await page.keyboard.press('v');
+      await page.keyboard.up(modifier);
+      chai.expect(await page.$$('#workspace .node')).to.have.length(5);
+      chai.expect(await page.$eval('#workspace .node.selected .title', el => el.textContent)).to.equal('Node 2');
+    });
+  }
+
+  it('moves an annotated internal line with a builder marquee but drops the external line', async function () {
+    const { grid } = await familyFixture([[100, 40], [100, 200], [100, 365]], [[1, 2], [2, 3]]);
+    const point = await page.$eval('.graph-hit[data-edge="builder-1:builder-2"]', path => {
+      const p = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+      return { x: p.x, y: p.y };
+    });
+    await page.mouse.click(point.x, point.y, { count: 2 });
+    await page.type('#line-actions [name="annotation"]', 'Budget');
+    await page.click('#line-actions [type="submit"]');
+    await page.mouse.move(grid.x + 40, grid.y + 15);
+    await page.mouse.down();
+    await page.mouse.move(grid.x + 280, grid.y + 270, { steps: 4 });
+    await page.mouse.up();
+    chai.expect(await page.$$('.node.selected')).to.have.length(2);
+    await page.click('#builder-1 .title', { button: 'right' });
+    chai.expect(await page.$$('.node.selected')).to.have.length(2);
+    await page.click('::-p-aria(Cut[role="menuitem"])');
+    chai.expect(await page.$$('#builder-1, #builder-2, .graph-hit, .builder-line-note')).to.have.length(0);
+    await page.mouse.click(grid.x + 390, grid.y + 70, { button: 'right' });
+    await page.click('::-p-aria(Paste[role="menuitem"])');
+    chai.expect(await page.$$eval('.graph-hit', lines => lines.map(p => p.dataset.edge))).to.deep.equal(['builder-1:builder-2']);
+    chai.expect(await page.$eval('.builder-line-note', el => el.textContent)).to.equal('Budget');
+    chai.expect(await page.$$('#workspace .node')).to.have.length(3);
+  });
+
+  it('cuts only the clicked builder card and pastes it without its lines or notes', async function () {
+    const { grid } = await familyFixture([[100, 40], [100, 200], [100, 365]], [[1, 2], [2, 3]]);
+    const point = await page.$eval('.graph-hit', path => {
+      const p = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+      return { x: p.x, y: p.y };
+    });
+    await page.mouse.click(point.x, point.y, { count: 2 });
+    await page.type('#line-actions [name="annotation"]', 'Reporting line');
+    await page.click('#line-actions [type="submit"]');
+    chai.expect(await page.$$('.builder-line-note')).to.have.length(1);
+    await page.click('#builder-2 .title', { button: 'right' });
+    await page.click('::-p-aria(Cut[role="menuitem"])');
+    chai.expect(await page.$$('#builder-2, .graph-hit, .builder-line-note')).to.have.length(0);
+    chai.expect(await page.$$('#builder-1, #builder-3')).to.have.length(2);
+    await page.mouse.click(grid.x + 400, grid.y + 150, { button: 'right' });
+    await page.click('::-p-aria(Paste[role="menuitem"])');
+    chai.expect(await page.$eval('#builder-2 .title', el => el.textContent)).to.equal('Node 2');
+    chai.expect(await page.$$('.graph-hit, .builder-line-note')).to.have.length(0);
+  });
+
   it('selects builder endpoints without recentering and deletes the line with its notes but not the cards', async function () {
     await familyFixture([[70, 40], [70, 250]], [[1, 2]]);
     const click = async (fraction, options) => {
@@ -577,7 +972,7 @@ describe('orgchart browser option compatibility', function () {
     for (const id of [1, 2]) {
       await click(.5, { button: 'right' });
       chai.expect(await page.$$eval(buttons, list => list.map(el => el.textContent))).to.deep.equal([
-        'Go to source [Node 1]', 'Go to target [Node 2]', 'Delete'
+        'Go to source [Node 1]', 'Go to target [Node 2]', 'Cut', 'Copy', 'Delete'
       ]);
       await page.click(`${buttons}:nth-child(${id})`);
       chai.expect(await page.$$eval('#workspace .node.selected', cards => cards.map(c => c.id))).to.deep.equal([`builder-${id}`]);
@@ -619,6 +1014,62 @@ describe('orgchart browser option compatibility', function () {
     const { x, y } = p.getPointAtLength(length);
     return [x, y];
   }));
+  it('drags a mixed builder marquee from either a card or text box without splitting the group', async function () {
+    const { grid } = await familyFixture([[90, 70], [90, 240], [550, 240]], [[1, 2]]);
+    await page.mouse.click(grid.x + 250, grid.y + 60, { button: 'right' });
+    await page.click('::-p-aria(Add text box[role="menuitem"])');
+    await page.keyboard.type('Together');
+    await page.keyboard.press('Escape');
+    await page.mouse.move(grid.x + 35, grid.y + 30);
+    await page.mouse.down();
+    await page.mouse.move(grid.x + 465, grid.y + 300, { steps: 4 });
+    await page.mouse.up();
+    const items = () => page.$$eval('#workspace .selected', els =>
+      els.map(el => [el.offsetLeft, el.offsetTop]).sort((a, b) => a[1] - b[1]));
+    const initial = await items(), fixed = (await familyCards())[3];
+    chai.expect(initial).to.have.length(3);
+    const line = '.graph-hit[data-oc-from="builder-1"]';
+    const endpoints = await ends(line);
+    for (const [selector, dx, dy, totalX, totalY] of [
+      ['#builder-2 .title', 65, 35, 65, 35], ['.oc-text-box', -25, 20, 40, 55]
+    ]) {
+      const { x, y } = await (await page.$(selector)).boundingBox();
+      await page.mouse.move(x + 20, y + 10);
+      await page.mouse.down();
+      await page.mouse.move(x + 20 + dx, y + 10 + dy, { steps: 5 });
+      await page.mouse.up();
+      const shifted = points => points.map(([left, top]) => [left + totalX, top + totalY]);
+      chai.expect(await items()).to.deep.equal(shifted(initial));
+      chai.expect((await familyCards())[3]).to.deep.equal(fixed);
+      chai.expect(await ends(line)).to.deep.equal(shifted(endpoints));
+    }
+  });
+
+  it('commits Ctrl-selected SVG cards together and rejects a collision on the other card', async function () {
+    await page.evaluate(() => {
+      window.graph = new OrgChart(document.querySelector('#chart-container'), {
+        graphDraggable: true, data: { nodes: [
+          { id: 'a', name: 'A', graphPosition: { x: 25, y: 30 } },
+          { id: 'b', name: 'B', graphPosition: { x: 25, y: 155 } },
+          { id: 'c', name: 'C', graphPosition: { x: 320, y: 155 } }
+        ], edges: [] }
+      });
+    });
+    await page.keyboard.down('Control');
+    await page.click('#a .title');
+    await page.click('#b .title');
+    await page.keyboard.up('Control');
+    const { x, y } = await (await page.$('#a .title')).boundingBox();
+    await page.mouse.move(x + 12, y + 10);
+    await page.mouse.down();
+    await page.mouse.move(x + 62, y + 10);
+    await page.waitForFunction(() => document.querySelector('#b').offsetLeft === 75);
+    await page.mouse.move(x + 307, y + 10);
+    await page.mouse.up();
+    chai.expect(await page.evaluate(() => graph.getGraph().nodes.map(n => n.graphPosition.x))).to.deep.equal([75, 75, 320]);
+    chai.expect(await page.$$eval('.node.selected', cards => cards.map(el => el.offsetLeft))).to.deep.equal([75, 75]);
+  });
+
   it('box-selects only builder nodes by intersection or containment, in either drag direction', async function () {
     const { grid, beforeEdges } = await familyFixture([[100, 60], [100, 230], [330, 230]], [[1, 2], [1, 3]]);
     const selected = () => page.$$eval('#workspace .node:is(.selected, .graph-selected)', list => list.map(el => el.id).sort());
