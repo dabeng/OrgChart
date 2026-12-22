@@ -8,7 +8,8 @@ describe('E2E build gate', function () {
     const tasks = {};
     const gulp = {
       task: (name, task) => { tasks[name] = task; },
-      series: (...steps) => steps
+      series: (...steps) => steps,
+      parallel: (...steps) => steps
     };
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../../gulpfile.js'), 'utf8'), {
       // Exercise the real gate callback without cold-starting unrelated build plugins.
