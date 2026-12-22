@@ -30,6 +30,8 @@ OrgChart 是用來建立、瀏覽和維護組織架構、家譜與其他階層�
 - **直接在樹狀圖上維護結構。** 可[新增上級、後代或同層節點，刪除分支](https://dabeng.github.io/OrgChart/edit-chart.html)，也可[就地更新卡片](https://dabeng.github.io/OrgChart/update-node.html)，不必重新展開已收合的分支。支援[拖曳子樹更換上級](https://dabeng.github.io/OrgChart/drag-drop.html)、[調整同層順序](https://dabeng.github.io/OrgChart/sort-siblings.html)及[在指定卡片前後插入同層節點](https://dabeng.github.io/OrgChart/insert-siblings.html)，也可[限制拖曳目標](https://dabeng.github.io/OrgChart/options-compact-drag.html)。拖曳更換上級與同層排序不適用於多主管關係圖。
 - **依業務資料設計卡片。** 可選擇節點識別碼、標題及內容欄位，用[自訂範本](https://dabeng.github.io/OrgChart/custom-template.html)顯示相片、徽章和操作，用[配色區分部門](https://dabeng.github.io/OrgChart/color-coded.html)，並[替換控制項圖示](https://dabeng.github.io/OrgChart/custom-icons.html)。也可透過[卡片建立時的回呼](https://dabeng.github.io/OrgChart/option-createNode.html)加入自己的互動。
 - **把圖嵌入自己的應用程式。** 使用瀏覽器原生繪製，不依賴 jQuery；支援 npm 安裝或直接載入獨立建置產物，內含 TypeScript 型別。同一頁可掛載多張圖，按需更新資料和選項、移除實例；透過初始化、展開收合、更新及拖放事件接入流程，例如[選取地點時連動地圖](https://dabeng.github.io/OrgChart/integrate-map.html)。
+- **建立與配置 SVG 組織圖。** 在[空白畫布](./demo/build-svg-chart.html)上新增卡片、連接上下級並整理版面。[即時布線範例](https://dabeng.github.io/OrgChart/live-svg-routing.html)使用尚未發布的 `graphDraggable: true` 選項，拖曳卡片時連線會自動調整，匯報關係保持不變。
+- **編輯匯報關係線。** 在實驗性的[關係編輯與布線實驗台](https://dabeng.github.io/OrgChart/review/relationship-editor.html)中，可新增連線註記、批次設定樣式、比較版面和復原變更。應用程式也可[自訂連線選單](https://dabeng.github.io/OrgChart/docs/#custom-line-menu)。
 
 ### 分析與審查
 
@@ -38,27 +40,6 @@ OrgChart 是用來建立、瀏覽和維護組織架構、家譜與其他階層�
 
 ### 分享、儲存與列印
 
-- **匯出目前顯示的圖面。** 可透過匯出按鈕或應用程式操作下載[包含卡片相片的 PNG](https://dabeng.github.io/OrgChart/export-chart-with-pictures.html)或 [PDF](https://dabeng.github.io/OrgChart/export-chart-pdf.html)。圖面匯出不會繪出已收合的分支。
-- **儲存完整結構，不只儲存圖片。** 可取回[巢狀階層](https://dabeng.github.io/OrgChart/get-hierarchy.html)（包括分組家譜）、[扁平記錄](https://dabeng.github.io/OrgChart/get-flat-datasource.html)或含關係類型的完整多主管圖資料，供應用程式儲存、重新載入或後續處理。收合不會遺失這些資料。
-- **準備紙本關係審查資料。** 尚未發布的 [A4 關係手冊範例](https://dabeng.github.io/OrgChart/review/relationship-booklet.html)將關係表分頁，以雙向跨頁索引協助讀者在紙上核對。這是獨立的審查流程，不是任意圖面的自動分頁匯出。
-
-**移動卡片不改變匯報關係（尚未發布）。** SVG 圖模式開啟 `graphDraggable: true` 後，連線在拖曳過程中依正交規則避讓；`pan: true` 單獨控制拖曳空白處平移整張圖。在[即時布線範例](https://dabeng.github.io/OrgChart/live-svg-routing.html)中，把 **Park** 拖到虛線圓圈上，先別放開：**A → B** 會繞過卡片，**C → D** 保持原樣。傳統 CSS 連線範例維持原有行為。
-
-**從空白畫布建立 SVG 組織圖。** 建立範例（尚未上線）從容器頂部水平置中的 800 × 800 空白格線開始。可以從容器內的浮動工具列拖入部門、團隊和職位卡片，用實線或虛線建立匯報關係，再用 **Tidy layout** 緊湊分層並重新布線，不改變匯報關係。
-
-**SVG 實驗流程：** [關係編輯與布線實驗台](https://dabeng.github.io/OrgChart/review/relationship-editor.html)用六節點範例圖串接手動連線、單線樣式和註記、批次編輯、布線比較及 A4 向量圖。在 **Placement** 中選擇 **Drag cards and reroute live**，可拖曳卡片並復原或重做。在連線上按右鍵，或選取後開啟 **Line properties**，即可編輯單線外觀，並分別設定起點和終點符號。
-
-在 **Layered layout（分層配置）** 中，卡片只能在同層橫向移動；在 **Free layout（自由配置）** 中，可以自由擺放卡片而不改變匯報關係。箭頭始終從主管指向下屬，獨立於自訂端點符號，列印圖也遵循同一規則。
-
-開啟 **Connect on chart**，在 **C** 上按住滑鼠左鍵拖向 **Z**，即可跨層連線。經過空白時是虛直線；停在可用目標上時切換為正交虛線。能否連線由匯報關係決定，不取決於目標在畫面上的位置。在目標上放開才建立實線；按 Esc 或在其他位置放開可取消。
-
-要新增註記，在單條線的目標位置按右鍵，填寫 **New annotation at …% along the line**，再按 **Save**；換個位置重複即可新增第二條。儲存 JSON 後可用 **Load JSON** 重新載入；手動配置下用 **Preview A4 map** 檢視單頁 A4 向量圖。互動式連線編輯、註記和自訂選單是實驗台功能，不是每個 SVG 範例的預設互動。
-
-按一下選取一條線，按住 Ctrl 或 ⌘ 點選可複選，所選連線會醒目標示。按 **Delete** 或點選刪除按鈕只刪除選取的線，不刪除節點。在已選取的線上按右鍵可編輯整個選取範圍；在未選取的線上按右鍵則只編輯該線。批次編輯只套用勾選的屬性，保留各線的註記與職責；整批操作可一次復原。
-
-刪除連線時，其註記也會從目前圖表、JSON 匯出和列印預覽中移除。復原時，連線與註記會一起恢復。
-
-在 SVG 實驗台中，先點選一張卡片，再按住 Ctrl 或 ⌘ 點選其他卡片，最後按 **Delete**。只刪除選取的卡片、它們的入線和出線，以及這些線上的註記；可一次復原。卡片和連線分開選取，圖中至少須保留一張卡片。
-
-實驗台提供[右鍵選單容器介面](https://dabeng.github.io/OrgChart/docs/#custom-line-menu)，應用程式可以自行呈現內容並綁定互動。
-預設彈出視窗中，只有 **Save** 會提交變更；點選 **Cancel**、按 Esc 或點選視窗外都會放棄變更。
+- **分享目前檢視畫面。** 將組織圖匯出為[包含卡片相片的 PNG](https://dabeng.github.io/OrgChart/export-chart-with-pictures.html) 或 [PDF](https://dabeng.github.io/OrgChart/export-chart-pdf.html)。匯出前，請展開想要顯示的分支。
+- **儲存完整結構。** 取得[巢狀階層](https://dabeng.github.io/OrgChart/get-hierarchy.html)、[扁平記錄](https://dabeng.github.io/OrgChart/get-flat-datasource.html)，或透過 `getGraph()` 取得多主管關係圖。資料包含已收合的分支，應用程式可據此儲存並重新載入整個組織結構。
+- **列印 A4 審查資料。** 若要查看全貌，可在 [SVG 編輯器](https://dabeng.github.io/OrgChart/review/relationship-editor.html)中預覽單頁 A4 向量圖。若要跨頁核對每條關係，可使用尚未發布的 [A4 關係手冊範例](https://dabeng.github.io/OrgChart/review/relationship-booklet.html)。手冊列印的是附跨頁索引的關係表，不會將組織圖切成多頁。

@@ -61,6 +61,8 @@ OrgChart 是用來建立、瀏覽和維護組織架構、家譜與其他階層�
 - **直接在樹狀圖上維護結構。** 可[新增上級、後代或同層節點，刪除分支](../demo/edit-chart.html)，也可[就地更新卡片](../demo/update-node.html)，不必重新展開已收合的分支。支援[拖曳子樹更換上級](../demo/drag-drop.html)、[調整同層順序](../demo/sort-siblings.html)及[在指定卡片前後插入同層節點](../demo/insert-siblings.html)，也可[限制拖曳目標](../demo/options-compact-drag.html)。拖曳更換上級與同層排序不適用於多主管關係圖。
 - **依業務資料設計卡片。** 可選擇節點識別碼、標題及內容欄位，用[自訂範本](../demo/custom-template.html)顯示相片、徽章和操作，用[配色區分部門](../demo/color-coded.html)，並[替換控制項圖示](../demo/custom-icons.html)。也可透過[卡片建立時的回呼](../demo/option-createNode.html)加入自己的互動。
 - **把圖嵌入自己的應用程式。** 使用瀏覽器原生繪製，不依賴 jQuery；支援 npm 安裝或直接載入獨立建置產物，內含 TypeScript 型別。同一頁可掛載多張圖，按需更新資料和選項、移除實例；透過初始化、展開收合、更新及拖放事件接入流程，例如[選取地點時連動地圖](../demo/integrate-map.html)。
+- **建立與配置 SVG 組織圖。** 在[空白畫布](../demo/build-svg-chart.html)上新增卡片、連接上下級並整理版面。[即時布線範例](../demo/live-svg-routing.html)使用尚未發布的 `graphDraggable: true` 選項，拖曳卡片時連線會自動調整，匯報關係保持不變。
+- **編輯匯報關係線。** 在實驗性的[關係編輯與布線實驗台](../demo/review/relationship-editor.html)中，可新增連線註記、批次設定樣式、比較版面和復原變更。應用程式也可[自訂連線選單](./README.md#custom-line-menu)。
 
 ### 分析與審查
 
@@ -69,9 +71,11 @@ OrgChart 是用來建立、瀏覽和維護組織架構、家譜與其他階層�
 
 ### 分享、儲存與列印
 
-- **匯出目前顯示的圖面。** 可透過匯出按鈕或應用程式操作下載[包含卡片相片的 PNG](../demo/export-chart-with-pictures.html)或 [PDF](../demo/export-chart-pdf.html)。圖面匯出不會繪出已收合的分支。
-- **儲存完整結構，不只儲存圖片。** 可取回[巢狀階層](../demo/get-hierarchy.html)（包括分組家譜）、[扁平記錄](../demo/get-flat-datasource.html)或含關係類型的完整多主管圖資料，供應用程式儲存、重新載入或後續處理。收合不會遺失這些資料。
-- **準備紙本關係審查資料。** 尚未發布的 [A4 關係手冊範例](../demo/review/relationship-booklet.html)將關係表分頁，以雙向跨頁索引協助讀者在紙上核對。這是獨立的審查流程，不是任意圖面的自動分頁匯出。
+- **分享目前檢視畫面。** 將組織圖匯出為[包含卡片相片的 PNG](../demo/export-chart-with-pictures.html) 或 [PDF](../demo/export-chart-pdf.html)。匯出前，請展開想要顯示的分支。
+- **儲存完整結構。** 取得[巢狀階層](../demo/get-hierarchy.html)、[扁平記錄](../demo/get-flat-datasource.html)，或透過 `getGraph()` 取得多主管關係圖。資料包含已收合的分支，應用程式可據此儲存並重新載入整個組織結構。
+- **列印 A4 審查資料。** 若要查看全貌，可在 [SVG 編輯器](../demo/review/relationship-editor.html)中預覽單頁 A4 向量圖。若要跨頁核對每條關係，可使用尚未發布的 [A4 關係手冊範例](../demo/review/relationship-booklet.html)。手冊列印的是附跨頁索引的關係表，不會將組織圖切成多頁。
+
+## SVG 組織圖建立與編輯指南
 
 **從空白畫布建立。** 在 [SVG 建立範例](../demo/build-svg-chart.html)中，把 **Node** 拖到格線上。拖曳節點本體可移動節點，從主管節點底部的圓點拖到下屬節點即可連線。開始拖曳時按住 Shift 可建立矩陣匯報虛線。點選連線只會選取，以滑鼠右鍵點選連線可開啟屬性選單。選取節點或連線後按 **Delete** 即可刪除；刪除節點會移除相連的線，但保留下屬節點。**Tidy layout** 將整張圖依層級排列，在格線中水平置中、靠上對齊，不改變匯報關係。[範例指令碼](../demo/build-svg-chart.js)負責工具列，透過 `getGraph()`、`OrgChart.compareGraphs()` 和 `init({ data })` 讀取、驗證並更新圖資料；元件本身不內建工具列。
 

@@ -59,6 +59,8 @@ OrgChart is a browser component for building, exploring and maintaining organiza
 - **Maintain the tree directly.** [Add a parent, descendants or peers, and remove branches](../demo/edit-chart.html). [Update a card in place](../demo/update-node.html) without reopening its collapsed branch. [Drag a subtree to change its parent](../demo/drag-drop.html), [reorder siblings](../demo/sort-siblings.html), or [insert them before or after a chosen card](../demo/insert-siblings.html). Set [rules for valid drop targets](../demo/options-compact-drag.html). Drag reparenting and sibling ordering are tree features, not multi-parent graph editing.
 - **Design cards for your data.** Choose which fields identify and describe each card. Use [custom templates](../demo/custom-template.html) to show photos, badges and actions, [styles to distinguish departments](../demo/color-coded.html), and [replace control icons](../demo/custom-icons.html). Use [card creation hooks](../demo/option-createNode.html) to add your own behavior.
 - **Embed the chart in an application.** Use native browser rendering without jQuery, install from npm or use the standalone build, and use the bundled TypeScript declarations. Mount separate charts on a page, update their data or options, and destroy them when no longer needed. Use initialization, visibility, update and drop events to connect your workflow—for example, [show the selected location on a map](../demo/integrate-map.html).
+- **Build and arrange SVG charts.** Start with the [blank-canvas builder](../demo/build-svg-chart.html) to add cards, connect reports and tidy the layout. In the [live routing demo](../demo/live-svg-routing.html), `graphDraggable: true` lets you move cards without changing who reports to whom. Lines reroute as you drag. This option is unreleased.
+- **Edit reporting lines.** The experimental [relationship editor and routing lab](../demo/review/relationship-editor.html) lets you annotate lines, style several at once, compare layouts and undo edits. Applications can [customize the line menu](#custom-line-menu).
 
 ### Analyze and review
 
@@ -67,9 +69,11 @@ OrgChart is a browser component for building, exploring and maintaining organiza
 
 ### Share, save and print
 
-- **Export the displayed chart.** Download a [PNG, including card photos](../demo/export-chart-with-pictures.html), or a [PDF](../demo/export-chart-pdf.html) from a configurable export button or an application action. Collapsed branches are not drawn in this output.
-- **Save the complete structure, not just the picture.** Retrieve [nested hierarchy data](../demo/get-hierarchy.html), including grouped family data, [flat records](../demo/get-flat-datasource.html) or the full multi-parent graph with its relationship types. Collapsed branches remain in the data, so an application can save, reload or process the full structure.
-- **Prepare a paper review of the relationships.** The unreleased [A4 relationship booklet example](../demo/review/relationship-booklet.html) paginates relationship tables and uses two-way page references. This is a separate review workflow, not an automatic paginated export of any chart.
+- **Share the current view.** Export a [PNG with card photos](../demo/export-chart-with-pictures.html) or a [PDF](../demo/export-chart-pdf.html). Expand any branches you want to include before exporting.
+- **Save the full structure.** Retrieve a [nested hierarchy](../demo/get-hierarchy.html), [flat records](../demo/get-flat-datasource.html) or a multi-parent graph with `getGraph()`. The data includes collapsed branches, so your application can save and reload the entire organization.
+- **Print an A4 review.** For a visual overview, preview a single-page vector map in the [SVG editor](../demo/review/relationship-editor.html). To trace individual relationships across pages, use the unreleased [A4 booklet example](../demo/review/relationship-booklet.html). It prints tables with cross-references, not a chart split across sheets.
+
+## SVG builder and editor guide
 
 **Build from a blank canvas.** In the [SVG builder](../demo/build-svg-chart.html), drag **Node** onto the grid. Drag a node to move it, or drag its bottom dot to a report to connect them. Hold Shift when starting for a dashed matrix line. Click a line to select it; right-click it to open its properties. Press **Delete** to remove a selected node or line; deleting a node removes its lines but keeps its reports. **Tidy layout** centers the layered chart near the top of the grid without changing relationships. The [demo controller](../demo/build-svg-chart.js) owns the toolbar and uses `getGraph()`, `OrgChart.compareGraphs()`, and `init({ data })` to read, validate, and update the graph. No toolbar is bundled into the component.
 
