@@ -1,8 +1,29 @@
 {
   "name": "orgchart",
   "version": "9.0.0",
-  "description": "Simple and direct organization chart(tree-like hierarchy) library based on pure DOM.",
+  "description": "Interactive organization charts, family trees and reporting graphs with DOM and Canvas renderers.",
   "main": "./dist/js/orgchart.min.js",
+  "module": "./dist/js/orgchart.mjs",
+  "exports": {
+    ".": {
+      "types": "./dist/js/orgchart.d.ts",
+      "browser": {
+        "import": "./dist/js/orgchart.mjs",
+        "require": "./dist/js/orgchart.min.js"
+      },
+      "import": "./dist/js/orgchart.node.mjs",
+      "require": "./dist/js/orgchart.min.js",
+      "default": "./dist/js/orgchart.min.js"
+    },
+    "./light": {
+      "types": "./dist/js/light.d.mts",
+      "import": "./dist/js/light.mjs"
+    },
+    "./style.css": "./dist/css/orgchart.min.css",
+    "./dist/js/orgchart": "./dist/js/orgchart.js",
+    "./dist/js/orgchart.min": "./dist/js/orgchart.min.js",
+    "./*": "./*"
+  },
   "types": "./dist/js/orgchart.d.ts",
   "style": [
     "./dist/css/orgchart.min.css"
@@ -35,6 +56,7 @@
   },
   "keywords": [
     "dom",
+    "canvas",
     "organization",
     "chart",
     "orgchart",
@@ -59,6 +81,7 @@
     "chai": "^6.3.0",
     "cypress": "^16.5.1",
     "del": "^9.0.1",
+    "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
     "gh-pages": "^6.3.0",
     "github-slugger": "^2.0.0",
@@ -67,7 +90,6 @@
     "gulp-inject": "^5.0.5",
     "gulp-jest": "^4.0.4",
     "gulp-rename": "^2.1.0",
-    "gulp-uglify": "^3.0.2",
     "jest": "^30.5.2",
     "jest-cli": "^30.5.2",
     "jest-image-snapshot": "^6.5.2",

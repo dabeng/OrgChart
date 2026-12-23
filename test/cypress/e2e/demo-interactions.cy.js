@@ -1,4 +1,321 @@
 describe('Demo Interactions', () => {
+  it('lays out a million nodes off thread, then falls back when workers are unavailable', () => {
+    const events = [];
+    cy.visit('demo/1000000-nodes-canvas.html?worker=1', {
+      onBeforeLoad(win) {
+        win.document.addEventListener('layout.orgchart', event => events.push(event.detail));
+      }
+    });
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    cy.window().then(win => {
+      expect(events[0], events[0]?.error).to.include({ worker: true });
+      const chart = win.largeOrgChart;
+      expect(chart.centerNode('n1000000')).to.equal(true);
+      win.Worker = undefined;
+      chart.init({ data: { id: 0, children: [{ id: 1 }] }, initCompleted() {} });
+      expect(events[1].worker).to.equal(false);
+      expect(chart.centerNode(1)).to.equal(true);
+    });
+  });
+
+  it('replays a batch across renderers and discards redo after a new edit', () => {
+    cy.visit('demo/1000000-nodes-canvas.html');
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    cy.window().then(win => {
+      const chart = win.largeOrgChart;
+      chart.init({ data: { id: 0, name: 'A', children: [{ id: 1 }] }, history: true, initCompleted() {} });
+      chart.batch(() => {
+        chart.updateNode(0, { name: 'B' });
+        chart.addChildren(0, [{ id: 2 }]);
+        chart.removeNodes(1);
+      });
+      chart.setOptions('renderer', 'dom');
+      expect(chart.undo()).to.equal(true);
+      expect(chart.getNodeRef(0).data.name).to.equal('A');
+      expect(chart.getChildren(0).map(node => node.id)).to.deep.equal([1]);
+      expect(chart.canUndo()).to.equal(false);
+      chart.batch(() => chart.getChildren(0));
+      expect(chart.canRedo()).to.equal(true);
+      chart.setOptions('renderer', 'canvas');
+      expect(chart.redo()).to.equal(true);
+      expect(chart.getChildren(0).map(node => node.id)).to.deep.equal([2]);
+      chart.undo();
+      chart.updateNode(0, { name: 'C' });
+      expect(chart.canRedo()).to.equal(false);
+    });
+  });
+
+  it('replays parent wrapping and ID reuse with one render per mixed batch', () => {
+    cy.visit('demo/renderer-switch.html');
+    cy.window().then(win => {
+      const host = win.document.body.appendChild(win.document.createElement('div'));
+      for (const renderer of ['dom', 'canvas']) {
+        const data = { key: 0, children: [{ key: 1, name: 'old' }, { key: 2, name: 'unchanged' }] };
+        const chart = new win.OrgChart(host, { history: true, data, renderer, nodeId: 'key' });
+        const flushed = cy.spy(chart.rendererView, 'applyChanges');
+        const notifications = [];
+        const observe = e => notifications.push(e.detail);
+        host.addEventListener('changeset.orgchart', observe);
+        expect(() => chart.batch(() => {
+          chart.updateNode(1, { name: 'first' });
+          chart.removeNodes(1);
+          chart.batch(() => chart.addSiblings(2, [{ key: 1, name: 'new' }], 'after'));
+          chart.updateNode(1, { name: 'last' });
+          chart.addParent(0, { key: 3 });
+          throw new Error('partial');
+        })).to.throw('partial');
+        expect(flushed).to.have.been.calledOnce;
+        expect(flushed.firstCall.args[0]).to.equal(notifications[0]);
+        expect(notifications[0].changes).to.have.length(5);
+        expect(JSON.stringify(chart.edits.past)).not.to.include('unchanged');
+        chart.setOptions('renderer', renderer === 'canvas' ? 'dom' : 'canvas');
+        const init = cy.spy(chart, 'init');
+        const root = chart.chart;
+        chart.undo();
+        expect(chart.chart).to.equal(root);
+        expect(chart.getChildren(0).map(node => node.name)).to.deep.equal(['old', 'unchanged']);
+        expect(chart.canUndo()).to.equal(false);
+        chart.redo();
+        expect(init).not.to.have.been.called;
+        expect(chart.chart).to.equal(root);
+        expect(chart.getChildren(3)[0].key).to.equal(0);
+        expect(chart.getChildren(0).map(node => node.name)).to.deep.equal(['unchanged', 'last']);
+        expect(notifications.map(event => event.source)).to.deep.equal(['edit', 'undo', 'redo']);
+        host.removeEventListener('changeset.orgchart', observe);
+        chart.destroy();
+      }
+      host.remove();
+    });
+  });
+
+  it('exports editable paths, bounded tiles, cancellation and real PDF pages', () => {
+    cy.visit('demo/renderer-switch.html');
+    cy.window().then(async win => {
+      const host = win.document.createElement('div');
+      host.style.cssText = 'width:640px;height:330px';
+      win.document.body.append(host);
+      const chart = new win.OrgChart(host, { renderer: 'canvas', exportScale: 1,
+        data: { id: 0, name: 'A & B', children: Array.from({ length: 5 }, (_, id) => ({ id: id + 1, name: `n${id}` })) },
+        connectorStyle: { route: 'bezier', dashed: true, width: 3 }, nodeStyle: () => ({ borderRadius: 8, backgroundColor: '#ff0000' }) });
+      const xml = new win.DOMParser().parseFromString(chart.exportSVG(), 'image/svg+xml');
+      expect(xml.querySelectorAll('text')).to.have.length(6);
+      expect(xml.querySelector('text').textContent).to.equal('A & B');
+      expect(xml.querySelector('path').getAttribute('d')).to.include('C');
+      expect(xml.querySelector('rect').getAttribute('rx')).to.equal('8');
+      const tiles = [];
+      const count = await chart.exportTiles({ width: 240, height: 320, onTile: tile => {
+        expect(tile.canvas.width).to.be.at.most(240);
+        tiles.push(tile);
+      } });
+      expect(count).to.be.greaterThan(2);
+      expect(tiles[1].x).to.equal(240);
+      let whole;
+      await chart.exportTiles({ onTile: tile => { whole = tile.canvas; } });
+      const stitched = win.document.createElement('canvas');
+      stitched.width = whole.width;
+      stitched.height = whole.height;
+      for (const tile of tiles) stitched.getContext('2d').drawImage(tile.canvas, tile.x, tile.y);
+      const pixels = canvas => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      const reference = pixels(whole);
+      const diff = pixels(stitched).reduce((sum, v, i) => sum + (Math.abs(reference[i] - v) > 10 ? 1 : 0), 0);
+      expect(diff / reference.length).to.be.lessThan(0.001);
+      const stop = new win.AbortController();
+      let aborted;
+      try {
+        await chart.exportTiles({ width: 240, signal: stop.signal, onTile: () => stop.abort() });
+      } catch (e) { aborted = e.name; }
+      expect(aborted).to.equal('AbortError');
+      const PDF = win.jspdf.jsPDF;
+      let pdf;
+      win.jspdf.jsPDF = function (opts) {
+        pdf = new PDF(opts);
+        pdf.save = () => {};
+        return pdf;
+      };
+      expect(await chart.exportPages({ width: 260, height: 340, margin: 10 })).to.equal(count);
+      expect(pdf.getNumberOfPages()).to.equal(count);
+      chart.setOptions('renderer', 'dom');
+      expect(chart.exportSVG()).to.include('A &amp; B');
+      expect(host.querySelector('.title').style.borderRadius).to.equal('8px');
+      chart.destroy();
+    });
+  });
+
+  for (const renderer of ['dom', 'canvas']) it(`filters, navigates and selects visible cards in ${renderer}`, () => {
+    cy.visit('demo/1000000-nodes-canvas.html');
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    cy.window().then(win => {
+      const chart = win.largeOrgChart;
+      chart.init({ renderer, enhancedInteractions: true, verticalLevel: 0, data: { id: 0, name: 'Root',
+        children: [{ id: 1, name: 'Team', children: [{ id: 3, name: 'Jules' }] }, { id: 2, name: 'Other' }] } });
+      const before = chart.getHierarchy(true);
+      expect(chart.searchNodes('jUlEs')).to.deep.equal([3]);
+      expect(chart.filterNodes(n => n.id === 3)).to.deep.equal([3]);
+      expect(chart.getNodeState(1).visible).to.equal(true);
+      expect(chart.getNodeState(2).visible).to.equal(false);
+      expect(chart.centerNode(2)).to.equal(false);
+      expect(chart.getHierarchy(true)).to.deep.equal(before);
+      chart.clearFilter();
+      expect(chart.getNodeState(2).visible).to.equal(true);
+      const root = chart.chart;
+      const key = key => root.dispatchEvent(new win.KeyboardEvent('keydown', { key, bubbles: true }));
+      key('Home');
+      expect(chart.getSelectedNode().id).to.equal(0);
+      key('ArrowDown');
+      expect(chart.getSelectedNode().id).to.equal(1);
+      expect(root.getAttribute('aria-activedescendant')).to.be.a('string');
+      key('Escape');
+      chart.resetView();
+    });
+    cy.get('.orgchart[role=tree]').then($el => {
+      const root = $el[0], win = root.ownerDocument.defaultView;
+      const r = root.getBoundingClientRect();
+      for (const type of ['pointerdown', 'pointermove', 'pointerup']) {
+        root.dispatchEvent(new win.PointerEvent(type, { bubbles: true, cancelable: true,
+          pointerId: 4, shiftKey: true, clientX: type === 'pointerdown' ? r.left : r.right,
+          clientY: type === 'pointerdown' ? r.top : r.bottom }));
+      }
+      expect(win.largeOrgChart.getSelectedIds().sort()).to.deep.equal([0, 1, 2, 3]);
+      win.largeOrgChart.setOptions('renderer', renderer === 'canvas' ? 'dom' : 'canvas');
+      expect(win.largeOrgChart.getSelectedIds().sort()).to.deep.equal([0, 1, 2, 3]);
+    });
+  });
+
+  it('long-presses a Canvas card on a narrow screen and pans while dragging near an edge', () => {
+    cy.viewport(390, 844);
+    cy.visit('demo/1000000-nodes-canvas.html');
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    cy.window().then(win => {
+      win.largeOrgChart.init({ draggable: true, enhancedInteractions: true, canvasTemplateMode: 'html',
+        nodeTemplate: n => `<section>${n.id}</section>`, data: { id: 0, children: [{ id: 1 }, { id: 2 }] } });
+    });
+    const child = '.oc-canvas-card[id="1"]';
+    cy.get(child).trigger('pointerdown', { eventConstructor: 'PointerEvent', pointerId: 12, pointerType: 'touch' });
+    cy.window().should(win => expect(win.largeOrgChart.getSelectedIds()).to.deep.equal([1]));
+    cy.get(child).trigger('pointerup', { eventConstructor: 'PointerEvent', pointerId: 12, pointerType: 'touch' });
+    cy.get(child).then($card => {
+      const win = $card[0].ownerDocument.defaultView;
+      const chart = win.largeOrgChart;
+      const rect = $card[0].getBoundingClientRect();
+      const send = (type, x) => chart.chart.dispatchEvent(new win.PointerEvent(type, {
+        bubbles: true, cancelable: true, pointerId: 1, clientX: x, clientY: rect.top + rect.height / 2
+      }));
+      send('pointerdown', rect.left + rect.width / 2);
+      send('pointermove', chart.chart.getBoundingClientRect().right - 3);
+      cy.get(child).should($current => expect($current[0].getBoundingClientRect().left).to.be.lessThan(rect.left - 5))
+        .then(() => send('pointercancel', 0));
+    });
+  });
+  for (const shape of ['wide', 'deep', 'skew']) it(`navigates a million ${shape} records`, () => {
+    cy.visit(`demo/1000000-nodes-canvas.html?shape=${shape}`);
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    cy.window().then(win => {
+      const chart = win.largeOrgChart;
+      const start = win.performance.now();
+      expect(chart.centerNode('n1000000')).to.equal(true);
+      expect(chart.getParent('n1000000').id).to.equal(shape === 'wide' ? 'n1' : shape === 'deep' ? 'n128' : 'n999000');
+      expect(() => chart.getNodeRef('n1000001')).to.throw('Node ID not found');
+      cy.log(win.document.querySelector('#status').textContent, `navigation and lookup ${win.performance.now() - start} ms`);
+    });
+    cy.get('#chart-container canvas').first().click('center', { force: true });
+    cy.window().should(win => expect(win.largeOrgChart.getSelectedNode()?.id).to.equal('n1000000'));
+  });
+
+  it('coalesces nested edits and flushes committed changes after exceptions', () => {
+    cy.visit('demo/1000000-nodes-canvas.html');
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    cy.window().then(win => {
+      const chart = win.largeOrgChart;
+      let layouts = 0;
+      chart.init({ data: { id: 'root', children: [{ id: 'a' }] }, verticalLevel: 0,
+        compact: node => { if (node.id === 'root') layouts++; return false; } });
+      layouts = 0;
+      expect(() => chart.batch(() => {
+        chart.addChildren('root', [{ id: 'b' }]);
+        chart.batch(() => chart.updateNode('b', { name: 'B' }));
+        chart.removeNodes('a');
+        throw new Error('stop');
+      })).to.throw('stop');
+      expect(layouts).to.equal(1);
+      expect(chart.getChildren('root')).to.deep.equal([{ id: 'b', name: 'B' }]);
+      expect(chart.centerNode('b')).to.equal(true);
+      chart.setOptions('renderer', 'dom');
+      chart.batch(() => {
+        chart.updateNode('b', { name: 'C' });
+        chart.addChildren('b', [{ id: 'c' }]);
+      });
+      expect(chart.getParent('c').name).to.equal('C');
+    });
+  });
+
+  it('keeps unchanged branch measurements when another branch grows', () => {
+    cy.visit('demo/1000000-nodes-canvas.html');
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    cy.window().then(async win => {
+      let reads = 0;
+      const untouched = { id: 'right', get collapsed() { reads++; return false; }, children: [{ id: 'r1' }] };
+      const chart = win.largeOrgChart;
+      await new Promise(resolve => chart.init({ initCompleted: () => resolve(), verticalLevel: 0, data: { id: 'root', children: [
+        { id: 'left', children: [{ id: 'l1' }] }, untouched
+      ] } }));
+      expect(reads).to.be.greaterThan(0);
+      reads = 0;
+      chart.addChildren('left', [{ id: 'l2' }]);
+      expect(reads).to.equal(0);
+      expect(chart.centerNode('r1')).to.equal(true);
+    });
+    cy.get('#chart-container canvas').first().click('center', { force: true });
+    cy.window().should(win => expect(win.largeOrgChart.getSelectedNode()?.id).to.equal('r1'));
+  });
+
+  it('repaints a native edit without evaluating unrelated visible card styles', () => {
+    cy.visit('demo/1000000-nodes-canvas.html');
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    const painted = new Set();
+    cy.window().then(win => {
+      win.largeOrgChart.init({ verticalLevel: 0, data: { id: 'r', children: Array.from({ length: 5 }, (_, id) => ({ id })) },
+        nodeStyle: node => { painted.add(node.id); return { backgroundColor: node.color || '#fff' }; } });
+    });
+    cy.wrap(null).should(() => expect(painted.has(0)).to.equal(true));
+    cy.window().then(win => {
+      painted.clear();
+      win.largeOrgChart.updateNode(2, { color: '#ff0000' });
+    });
+    cy.wrap(null).should(() => {
+      expect(painted.has(2)).to.equal(true);
+      expect(painted.has(0)).to.equal(false);
+    });
+  });
+
+  it('shares pending loads, retries failures and rejects stale child responses', () => {
+    cy.visit('demo/1000000-nodes-canvas.html');
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    cy.window().then(async win => {
+      const chart = win.largeOrgChart;
+      chart.init({ data: { id: 0, children: [{ id: 1 }] } });
+      const errorOf = promise => promise.then(() => { throw new Error('Expected rejection'); }, e => e);
+      const load = chart.loadChildren(0, async ref => [{ id: 2, name: String(ref.id) }]);
+      expect(chart.loadChildren('0', () => [])).to.equal(load);
+      await load;
+      expect(chart.getChildren(0).map(n => n.id)).to.deep.equal([1, 2]);
+      let finish, signal;
+      const stale = chart.loadChildren(1, (_, s) => new Promise(resolve => { finish = resolve; signal = s; }));
+      await Promise.resolve();
+      chart.removeNodes(1);
+      chart.addChildren(0, [{ id: 1 }]);
+      finish([{ id: 'stale' }]);
+      expect((await errorOf(stale)).name).to.equal('AbortError');
+      expect(signal.aborted).to.equal(true);
+      expect(chart.getChildren(1)).to.be.empty;
+      chart.setOptions('renderer', 'dom');
+      expect((await errorOf(chart.loadChildren(1, () => { throw new Error('offline'); }))).message).to.equal('offline');
+      await chart.loadChildren(1, () => [{ id: 3 }]);
+      expect(chart.getChildren(1)[0].id).to.equal(3);
+      const pending = chart.loadChildren(1, () => []);
+      expect(chart.cancelLoad(1)).to.equal(true);
+      expect((await errorOf(pending)).name).to.equal('AbortError');
+    });
+  });
 
   it('loads the ajax datasource after showing its loading state', () => {
     cy.visit('demo/ajax-datasource.html');
@@ -180,7 +497,7 @@ describe('Demo Interactions', () => {
       host.style.height = '300px';
       win.document.body.append(host);
       const options = {
-        nodeId: 'key', nodeTitle: 'label', nodeContent: 'role', visibleLevel: 1,
+        nodeId: 'key', nodeTitle: 'label', nodeContent: 'role', visibleLevel: 1, canvasTemplateMode: 'native',
         data: [{ key: 1, label: 'A', role: 'CEO' }, { key: 2, label: 'B', parent_id: 1 }]
       };
       const chart = new win.OrgChart(host, options);
@@ -266,6 +583,401 @@ describe('Demo Interactions', () => {
     });
   });
 
+  it('shares node colors and data-only drop rules across renderers', () => {
+    cy.visit('demo/1000000-nodes-canvas.html');
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    cy.window().then(async win => {
+      win.largeOrgChart.destroy();
+      const host = win.document.body.appendChild(win.document.createElement('div'));
+      host.style.cssText = 'width:600px;height:400px;text-align:center';
+      const chart = new win.OrgChart(host, {
+        nodeId: 'key', draggable: true, exportScale: 1,
+        data: { key: 0, children: [{ key: 'a', marked: true }, { key: 'b', locked: true }] },
+        nodeStyle: data => data.marked ? { backgroundColor: '#123456', color: '#fedcba' } : undefined,
+        canDrop: ({ draggedData, parentData, targetData }) =>
+          draggedData.key === 'a' && parentData.key === 0 && !targetData.locked
+      });
+      const title = host.querySelector('#a .title');
+      expect(win.getComputedStyle(title).backgroundColor).to.equal('rgb(18, 52, 86)');
+      expect(win.getComputedStyle(title).color).to.equal('rgb(254, 220, 186)');
+      chart.filterAllowedDropNodes(host.querySelector('#a'));
+      expect(host.querySelector('#b').classList.contains('allowedDrop')).to.equal(false);
+      chart.updateNode('a', { marked: false });
+      expect(win.getComputedStyle(title).backgroundColor).not.to.equal('rgb(18, 52, 86)');
+      chart.updateNode('a', { marked: true });
+      chart.setOptions('renderer', 'canvas');
+      chart.resetView();
+      chart.exportPNG = cy.stub();
+      const image = await chart.export('tree', 'png');
+      expect(Array.from(image.getContext('2d').getImageData(100, 120, 1, 1).data)).to.deep.equal([18, 52, 86, 255]);
+      const rect = chart.chart.getBoundingClientRect();
+      const drag = () => ['pointerdown', 'pointermove', 'pointerup'].forEach((type, i) => {
+        chart.chart.dispatchEvent(new win.PointerEvent(type, {
+          clientX: rect.left + (i ? 375 : 225), clientY: rect.top + 125
+        }));
+      });
+      drag();
+      expect(chart.getParent('a').key).to.equal(0);
+      chart.updateNode('b', { locked: false });
+      drag();
+      expect(chart.getParent('a').key).to.equal('b');
+      chart.destroy();
+      host.remove();
+    });
+  });
+
+  it('exports custom HTML backgrounds alongside native Canvas cards', () => {
+    cy.visit('demo/renderer-switch.html');
+    cy.window().then(async win => {
+      const host = win.document.body.appendChild(win.document.createElement('div'));
+      host.style.cssText = 'width:600px;height:400px';
+      const chart = new win.OrgChart(host, {
+        data: { id: 0, children: [{ id: 1 }] }, renderer: 'canvas', exportScale: 1,
+        nodeTemplate: n => n.id ? '<section style="background:#cf007a;width:130px;height:40px"><button>OK</button></section>'
+          : '<div class="title">Native</div>'
+      });
+      chart.exportPNG = cy.stub();
+      const image = await chart.export('hybrid', 'png');
+      expect([...image.getContext('2d').getImageData(image.width / 2, 160, 1, 1).data]).to.deep.equal([207, 0, 122, 255]);
+      expect(host.querySelectorAll('.oc-canvas-card').length).to.be.at.most(1);
+      chart.destroy();
+      host.remove();
+    });
+  });
+
+  it('grows shared HTML slots after resize and keeps the selected card anchored', () => {
+    cy.visit('demo/renderer-switch.html');
+    cy.get('#interactive').check();
+    const card = id => `.oc-canvas-card[id="${id}"]`;
+    let anchor;
+    cy.get(card(0)).should($root => {
+      const root = $root[0].getBoundingClientRect();
+      expect(root.width).to.be.at.least(192);
+      expect(root.height).to.be.at.least(68);
+      anchor = { x: root.left + root.width / 2, y: root.top + root.height / 2 };
+    });
+    cy.get(`${card(0)} button`).click();
+    cy.get(`${card(1)} .profile`).then($p => $p.css({ width: '262px', height: '118px' }));
+    cy.get(card(0)).should($root => {
+      const rect = id => $root[0].ownerDocument.querySelector(card(id)).getBoundingClientRect();
+      const r = rect(0);
+      expect(r.left + r.width / 2).to.be.closeTo(anchor.x, 1);
+      expect(r.top + r.height / 2).to.be.closeTo(anchor.y, 1);
+      expect(rect(1).top).to.be.greaterThan(r.bottom);
+      expect(rect(4).top).to.be.greaterThan(rect(1).bottom);
+      expect(rect(5).left - rect(4).left).to.be.at.least(262);
+    });
+  });
+
+  for (const canvasAutoSize of [false, true]) it(`pins a focused editor until blur (auto size: ${canvasAutoSize})`, () => {
+    cy.visit('demo/1000000-nodes-canvas.html');
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    const mounted = new Set();
+    cy.window().then(win => {
+      const host = win.document.querySelector('#chart-container');
+      host.addEventListener('cardmount.orgchart', e => mounted.add(e.detail.node));
+      host.addEventListener('cardunmount.orgchart', e => {
+        expect(e.detail.node.isConnected).to.equal(true);
+        expect(mounted.delete(e.detail.node)).to.equal(true);
+      });
+      win.largeOrgChart.init({ canvasAutoSize, nodeTemplate: n => `<input aria-label="${n.name}">` });
+      win.largeOrgChart.centerNode('n1000000');
+    });
+    const editor = '.oc-canvas-card[id=n1000000] input';
+    cy.get(editor).type('draft');
+    cy.window().then(win => win.largeOrgChart.centerNode('n1'));
+    cy.get('.oc-canvas-card[id=n1]').should('exist');
+    cy.get(editor).should('be.focused');
+    cy.window().then(win => win.largeOrgChart.centerNode('n1000000'));
+    cy.get(editor).should('be.visible').and('have.value', 'draft');
+    cy.window().then(win => win.largeOrgChart.centerNode('n1'));
+    cy.get('.oc-canvas-card[id=n1]').should('exist');
+    cy.get(editor).should('be.focused').then($input => $input[0].blur());
+    cy.get(editor).should('not.exist');
+    cy.window().then(win => {
+      const chart = win.largeOrgChart;
+      expect(mounted.size).to.be.greaterThan(0);
+      chart.destroy();
+      expect(mounted.size).to.equal(0);
+    });
+  });
+
+  it('releases measured cards and observers across repeated renderer changes', () => {
+    cy.visit('demo/1000000-nodes-canvas.html');
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    cy.window().then({ timeout: 30000 }, async win => {
+      const chart = win.largeOrgChart;
+      const host = win.document.querySelector('#chart-container');
+      const live = new Set(), observers = new Set();
+      const Original = win.ResizeObserver;
+      win.ResizeObserver = class extends Original {
+        observe(el, options) {
+          if (el.matches('.oc-canvas-card')) observers.add(this);
+          super.observe(el, options);
+        }
+        disconnect() { observers.delete(this); super.disconnect(); }
+      };
+      const frame = () => new Promise(resolve => win.requestAnimationFrame(resolve));
+      host.addEventListener('cardmount.orgchart', e => live.add(e.detail.node));
+      host.addEventListener('cardunmount.orgchart', e => live.delete(e.detail.node));
+      try {
+        chart.init({ data: { id: 'root', children: [{ id: 'leaf' }] }, canvasAutoSize: true,
+          nodeTemplate: n => `<section>${n.id}</section>` });
+        for (let i = 0; i < 25; i++) {
+          for (let tick = 0; !live.size && tick < 20; tick++) await frame();
+          expect(live.size).to.be.greaterThan(0);
+          expect(observers.size).to.equal(1);
+          const old = chart.chart;
+          chart.setOptions('renderer', 'dom');
+          expect(old.isConnected).to.equal(false);
+          expect(live.size).to.equal(0);
+          expect(observers.size).to.equal(0);
+          chart.setOptions('renderer', 'canvas');
+        }
+        await frame();
+        chart.destroy();
+        await frame();
+        expect(live.size).to.equal(0);
+        expect(observers.size).to.equal(0);
+        expect(host.querySelectorAll('.orgchart, canvas, .oc-canvas-card')).to.have.length(0);
+      } finally {
+        win.ResizeObserver = Original;
+      }
+    });
+  });
+
+  it('cancels a pending shared avatar without publishing a failure after destroy', () => {
+    cy.visit('demo/1000000-nodes-canvas.html');
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    let image, loads = 0, errors = 0;
+    cy.window().then(win => {
+      const doc = win.document;
+      const create = doc.createElement.bind(doc);
+      cy.stub(doc, 'createElement').callsFake((name, ...args) => {
+        const el = create(name, ...args);
+        if (name === 'img') Object.defineProperty(el, 'src', {
+          set() { image = el; loads++; }
+        });
+        return el;
+      });
+      win.largeOrgChart.init({ data: { id: 'a', children: [{ id: 'b' }] },
+        nodeTemplate: n => `<div class="title"><img class="avatar" src="pending.png">${n.id}</div>` });
+      win.largeOrgChart.chart.addEventListener('avatarerror.orgchart', () => errors++);
+    });
+    cy.wrap(null).should(() => expect(loads).to.equal(1));
+    cy.window().then(win => {
+      expect(image.onload).to.be.a('function');
+      win.largeOrgChart.destroy();
+      expect(image.onload).to.equal(null);
+      expect(image.onerror).to.equal(null);
+      expect(errors).to.equal(0);
+    });
+  });
+
+  it('resolves live references and event references after switches, deletion and ID reuse', () => {
+    cy.visit('demo/1000000-nodes-canvas.html');
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    cy.window().then(win => {
+      const chart = win.largeOrgChart;
+      const host = win.document.querySelector('#chart-container');
+      chart.init({ nodeId: 'key', data: { key: 1, children: [{ key: 0, name: 'A' }] } });
+      const selected = [], updated = [];
+      host.addEventListener('selectionchange.orgchart', event => selected.push(event.ref));
+      host.addEventListener('update.orgchart', event => updated.push(event.ref));
+      const ref = chart.getNodeRef(0);
+      const before = ref.data;
+      expect(ref.element).to.equal(null);
+      ref.select();
+      ref.update({ name: 'B' });
+      expect(before.name).to.equal('A');
+      expect(selected[0].data.name).to.equal('B');
+      expect(updated[0].id).to.equal(0);
+      chart.setOptions('renderer', 'dom');
+      expect(ref.element.id).to.equal('0');
+      expect(ref.parents()[0].key).to.equal(1);
+      ref.update({ name: 'C' });
+      expect(updated[1].data.name).to.equal('C');
+      chart.clearSelection();
+      expect(selected[1]).to.equal(null);
+      chart.removeNodes(0);
+      const missing = action => expect(action).to.throw('Node ID not found: 0').with.property('name', 'RangeError');
+      missing(() => ref.data);
+      missing(() => ref.update({ name: 'missing' }));
+      chart.addChildren(1, [{ key: 0, name: 'Replacement' }]);
+      expect(ref.data.name).to.equal('Replacement');
+      chart.setOptions('renderer', 'canvas');
+      expect(updated[0].element).to.equal(null);
+      expect(ref.center()).to.equal(true);
+      chart.removeNodes(0);
+      missing(() => ref.state());
+      chart.addChildren(1, [{ key: 0, name: 'Again' }]);
+      expect(selected[0].data.name).to.equal('Again');
+    });
+  });
+
+  it('ignores clicks on retained Canvas cards after switching to DOM', () => {
+    cy.visit('demo/1000000-nodes-canvas.html');
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    cy.window().then(win => {
+      win.largeOrgChart.init({ data: { id: 'root', children: [{ id: 'child' }] },
+        nodeTemplate: node => `<section>${node.id}</section>` });
+    });
+    cy.get('.oc-canvas-card[id=root]').then($root => {
+      const card = $root[0];
+      const chart = card.ownerDocument.defaultView.largeOrgChart;
+      expect(chart.getNodeRef('root').element).to.equal(card);
+      expect(chart.getNodeState(card, 'children')).to.deep.equal(chart.getNodeState('root', 'children'));
+      expect(chart.getNodeState(card).visible).to.equal(true);
+      card.click();
+      expect(chart.getSelectedNode().id).to.equal('root');
+      chart.setOptions('renderer', 'dom');
+      chart.selectNode('child');
+      expect(card.isConnected).to.equal(false);
+      card.click();
+      expect(chart.getSelectedNode().id).to.equal('child');
+    });
+  });
+
+  it('appends descendants by custom ID across both engines', () => {
+    cy.visit('demo/1000000-nodes-canvas.html');
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    cy.window().then(win => {
+      const chart = win.largeOrgChart;
+      chart.init({ data: { key: 0 }, nodeId: 'key' });
+      chart.addDescendants([{ key: 1, children: [{ key: 2 }] }], 0);
+      chart.setOptions('renderer', 'dom');
+      expect(chart.getParent(2).key).to.equal(1);
+      chart.addDescendants([{ key: 3 }], 2);
+      chart.setOptions('renderer', 'canvas');
+      expect(chart.getParent(3).key).to.equal(2);
+    });
+  });
+
+  it('mounts trusted interactive cards on demand and reuses their DOM for drop permissions', () => {
+    cy.visit('demo/1000000-nodes-canvas.html');
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    cy.window().then(win => {
+      const chart = win.largeOrgChart;
+      chart.init({
+        nodeTemplate: n => `<section style="display:grid"><strong>${n.name}</strong><input></section>`
+      });
+      chart.centerNode('n1000000');
+    });
+    cy.get('.oc-canvas-card[id=n1000000] input').type('Hi').should('have.value', 'Hi');
+    cy.get('.oc-canvas-card').its('length').should('be.lessThan', 1000);
+    cy.window().then(win => win.largeOrgChart.centerNode('n1'));
+    cy.get('.oc-canvas-card[id=n1]').should('exist');
+    cy.get('.oc-canvas-card[id=n1000000] input').should('be.focused').and('have.value', 'Hi')
+      .then($input => $input[0].blur());
+    cy.get('.oc-canvas-card[id=n1000000]').should('not.exist');
+    cy.window().then(win => {
+      const chart = win.largeOrgChart;
+      const data = { id: 0, children: [{ id: 'a' }, { id: 'b' }] };
+      chart.init({
+        data, draggable: true, verticalLevel: 0,
+        nodeTemplate: n => `<div class="title">${n.id}</div>`,
+        createNode(node, n) {
+          const button = node.appendChild(win.document.createElement('button'));
+          button.textContent = n.id;
+          button.onclick = () => { node.dataset.enabled = 'yes'; };
+        },
+        dropCriteria(source, parent, target) {
+          expect([source, parent, target].every(el => el instanceof win.HTMLElement && el.isConnected)).to.equal(true);
+          expect([source.id, parent.id, target.id]).to.deep.equal(['a', '0', 'b']);
+          return target.dataset.enabled === 'yes';
+        }
+      });
+      expect(data.children[0]).not.to.have.property('parentId');
+    });
+    const drag = () => cy.window().then(win => {
+      const view = win.largeOrgChart.chart;
+      for (const type of ['pointerdown', 'pointermove', 'pointerup']) {
+        const card = view.querySelector(type === 'pointerdown' ? '#a' : '#b');
+        const r = card.getBoundingClientRect();
+        card.dispatchEvent(new win.PointerEvent(type, {
+          bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2
+        }));
+      }
+    });
+    cy.get('.oc-canvas-card#b button').should('exist');
+    drag();
+    cy.window().then(win => expect(win.largeOrgChart.getParent('a').id).to.equal(0));
+    cy.get('.oc-canvas-card#b button').click();
+    drag();
+    cy.window().then(win => {
+      const chart = win.largeOrgChart;
+      expect(chart.getParent('a').id).to.equal('b');
+      chart.setOptions('renderer', 'dom');
+      expect(chart.getParent('a').id).to.equal('b');
+    });
+    cy.get('#b button').click();
+    cy.get('#b').should('have.attr', 'data-enabled', 'yes');
+  });
+
+  it('exports cropped round avatars and reports failed images without blocking export', () => {
+    cy.visit('demo/1000000-nodes-canvas.html');
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    cy.window().then(async win => {
+      win.largeOrgChart.destroy();
+      const source = win.document.createElement('canvas');
+      source.width = 60;
+      source.height = 20;
+      const ctx = source.getContext('2d');
+      ctx.fillStyle = 'blue';
+      ctx.fillRect(0, 0, 60, 20);
+      ctx.fillStyle = '#ff0088';
+      ctx.fillRect(20, 0, 20, 20);
+      const src = source.toDataURL();
+      const errors = [];
+      const chart = new win.OrgChart('#chart-container', {
+        renderer: 'canvas', exportScale: 2,
+        data: { id: 0, name: 'Root', src, decorated: false }, canvasTemplateMode: 'native',
+        nodeStyle: n => n.decorated ? {
+          avatarSize: 16, avatarRadius: 0, statusColor: '#00ee77', badge: 'A',
+          badgeColor: '#8800ff', badgeTextColor: '#fff', textAlign: 'left'
+        } : undefined,
+        nodeTemplate: n => `<div class="title"><img class="avatar" src="${n.src}" alt="">${n.name}</div><div class="content">Team</div>`
+      });
+      chart.chart.addEventListener('avatarerror.orgchart', e => errors.push(e.detail.src));
+      chart.exportPNG = cy.stub();
+      const image = await chart.export('avatars', 'png');
+      const pixel = (canvas, dx, dy) => Array.from(canvas.getContext('2d')
+        .getImageData(canvas.width / 2 - 108 + dx, 140 + dy, 1, 1).data);
+      expect(pixel(image, 0, 0)).to.deep.equal([255, 0, 136, 255]);
+      expect(pixel(image, 14, 0)).to.deep.equal(pixel(image, 0, 0));
+      expect(pixel(image, 14, 14)).not.to.deep.equal(pixel(image, 0, 0));
+      expect(chart.chart.querySelector('img')).to.equal(null);
+      expect(() => chart.updateNode(0, { src: 'bad" style="color:red' })).to.throw('nodeTemplate');
+      const broken = 'data:image/png;base64,AA==';
+      chart.updateNode(0, { src: broken });
+      const fallback = await chart.export('fallback', 'png');
+      expect(pixel(fallback, 13, 0)).to.deep.equal([148, 163, 184, 255]);
+      await chart.export('cached', 'png');
+      expect(errors).to.deep.equal([broken]);
+      chart.updateNode(0, { src, decorated: true });
+      const styled = await chart.export('styled', 'png');
+      expect(pixel(styled, 11, 13)).to.deep.equal([255, 0, 136, 255]);
+      expect(pixel(styled, 234, 0)).to.deep.equal([136, 0, 255, 255]);
+      const row = styled.getContext('2d').getImageData(styled.width / 2 + 50, 140, 80, 1).data;
+      expect(row.some((v, i) => i % 4 === 0 && v === 0 && row[i + 1] === 238 && row[i + 2] === 119)).to.equal(true);
+      chart.setOptions('renderer', 'dom');
+      const avatar = chart.chart.querySelector('.title img.avatar');
+      expect(avatar.src).to.equal(src);
+      expect(win.getComputedStyle(avatar).width).to.equal('16px');
+      expect(win.getComputedStyle(avatar).borderRadius).to.equal('0px');
+      expect(win.getComputedStyle(avatar.parentElement).textAlign).to.equal('left');
+      expect(chart.chart.querySelector('.oc-card-badge').textContent).to.equal('A');
+      expect(chart.chart.querySelector('.oc-card-status')).not.to.equal(null);
+      chart.updateNode(0, { decorated: false });
+      expect(chart.chart.querySelector('.oc-card-badge, .oc-card-status')).to.equal(null);
+      chart.setOptions('renderer', 'canvas');
+      const restored = await chart.export('restored', 'png');
+      expect(pixel(restored, 11, 13)).to.deep.equal(pixel(image, 11, 13));
+      expect(pixel(restored, 234, 0)).to.deep.equal(pixel(image, 234, 0));
+      chart.destroy();
+    });
+  });
+
   it('draws text templates natively and rejects an invalid edit before committing it', () => {
     cy.visit('demo/1000000-nodes-canvas.html');
     cy.get('#status').should('contain.text', 'Initialization completed');
@@ -274,6 +986,7 @@ describe('Demo Interactions', () => {
       const chart = new win.OrgChart('#chart-container', {
         renderer: 'canvas',
         data: { id: 0, name: 'Root', children: [{ id: 1, name: 'Leaf' }] },
+        canvasTemplateMode: 'native',
         nodeTemplate: n => `<span class="office">北京</span><div class="title">${n.name} &amp; ${n.level}</div>
           <div class="content">Role</div>`
       });
@@ -364,9 +1077,14 @@ describe('Demo Interactions', () => {
       const open = (target, x, y) => target.dispatchEvent(new win.MouseEvent('contextmenu', {
         bubbles: true, cancelable: true, clientX: bounds.left + x, clientY: bounds.top + y
       }));
+      const refs = [];
+      for (const name of ['contextmenu', 'contextmenuopen', 'contextmenuaction', 'contextmenuclose']) {
+        chart.chart.addEventListener(`orgchart:${name}`, event => refs.push(event.ref?.id));
+      }
       open(chart.chart.querySelector('canvas'), chart.chart.clientWidth / 2, 75);
       expect(contexts[0].node).to.equal(null);
       win.document.querySelector(':popover-open button').click();
+      expect(refs).to.deep.equal([0, 0, 0, 0]);
       expect(chart.getSelectedNode().key).to.equal(0);
       open(chart.chart, 5, 5);
       expect(contexts[1].type).to.equal('canvas');
@@ -394,6 +1112,7 @@ describe('Demo Interactions', () => {
         const point = { clientX: bounds.left + x, clientY: bounds.top + y };
         for (const type of ['pointerdown', 'pointerup']) chart.chart.dispatchEvent(new win.PointerEvent(type, point));
         expect(chart.getSelectedNode().id, direction).to.equal('a');
+        chart.setChartScale(chart.chart, 1.25, { x: point.clientX, y: point.clientY });
         chart.setOptions('renderer', 'dom');
         const card = chart.chart.querySelector('.node.focused').getBoundingClientRect();
         expect(card.left + card.width / 2).to.be.closeTo(point.clientX, 1);
@@ -435,11 +1154,14 @@ describe('Demo Interactions', () => {
       chart.showSiblings('b');
       chart.resetView();
       const drops = [];
+      const references = [];
       chart.chart.addEventListener('nodedrop.orgchart', event => {
+        references.push([event.ref.id, event.parentRef.id, event.targetRef.id]);
         drops.push(event.detail);
         if (drops.length === 1) event.preventDefault();
       });
       drag(-150, 200);
+      expect(references[0]).to.deep.equal(['a', 'r', 'c']);
       expect(chart.getChildren('r').map(n => n.id)).to.deep.equal(['a', 'b', 'c']);
       drag(-150, 200);
       expect(chart.getChildren('r').map(n => n.id)).to.deep.equal(['b', 'c', 'a']);
@@ -505,7 +1227,7 @@ describe('Demo Interactions', () => {
         chart.selectNode(0);
         expect(chart.getSelectedNode()).to.deep.equal({ key: 0, name: 'Root' });
         chart.getSelectedNode().name = 'Snapshot';
-        expect(() => chart.selectNode('missing')).to.throw(win.RangeError);
+        expect(() => chart.selectNode('missing')).to.throw('Node ID not found: missing').with.property('name', 'RangeError');
         chart.selectNode('a');
         chart.updateNode('a', { name: 'Edited' });
         chart.setOptions('renderer', renderer === 'dom' ? 'canvas' : 'dom');
@@ -638,6 +1360,99 @@ describe('Demo Interactions', () => {
       chart.setOptions('renderer', 'dom');
       expect(chart.getNodeState(2).visible).to.equal(true);
       expect(win.document.getElementById('2').classList.contains('slide-up')).to.equal(false);
+    });
+  });
+
+  it('centers the millionth card and keeps the view and selection on unsuccessful jumps', () => {
+    cy.visit('demo/1000000-nodes-canvas.html');
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    cy.get('#jump').submit();
+    cy.get('#jump-result').should('have.value', 'Centered n1000000');
+    cy.window().then(win => {
+      const chart = win.largeOrgChart;
+      expect(chart.getSelectedNode().id).to.equal('n1000000');
+      chart.clearSelection();
+      expect(() => chart.centerNode('missing')).to.throw('Node ID not found');
+    });
+    cy.get('.orgchart-canvas canvas').click('center');
+    cy.window().then(win => {
+      const chart = win.largeOrgChart;
+      expect(chart.getSelectedNode().id).to.equal('n1000000');
+      chart.hideChildren('n2');
+    });
+    cy.get('#target-id').clear().type('3{enter}');
+    cy.get('#jump-result').should('contain.text', 'hidden');
+    cy.window().then(win => {
+      expect(win.largeOrgChart.getNodeState('n3').visible).to.equal(false);
+      expect(win.largeOrgChart.getSelectedNode().id).to.equal('n1000000');
+    });
+  });
+
+  it('navigates the selected path from the last leaf to its parent and root', () => {
+    cy.visit('demo/1000000-nodes-canvas.html');
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    cy.get('#jump').submit();
+    cy.get('#node-path').should('have.text', 'Path:n1›n999000›n1000000');
+    cy.get('#node-path button').last().click();
+    cy.get('#target-id').should('have.value', 'n999000');
+    cy.get('#node-path').should('have.text', 'Path:n1›n999000');
+    cy.window().then(win => win.largeOrgChart.clearSelection());
+    cy.get('.orgchart-canvas canvas').click('center');
+    cy.get('#node-path [aria-current]').should('have.text', 'n999000');
+    cy.get('#node-path button').click();
+    cy.get('#node-path').should('have.text', 'Path:n1');
+    cy.get('#reset-view').click();
+    cy.get('#node-path [aria-current]').should('not.exist');
+  });
+
+  it('centers visible custom IDs without selecting or resetting zoom across renderers', () => {
+    cy.visit('demo/1000000-nodes-canvas.html');
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    cy.window().then(win => {
+      const chart = win.largeOrgChart;
+      chart.init({ data: { key: 'root', children: [{ key: 0 }, { key: 1 }] }, nodeId: 'key' });
+      chart.selectNode(1);
+      chart.setChartScale(chart.chart, 1.5);
+      expect(chart.centerNode(0)).to.equal(true);
+      chart.selectNode(0);
+      chart.setOptions('renderer', 'dom');
+      const host = win.document.getElementById('chart-container').getBoundingClientRect();
+      function check(id) {
+        const node = chart.chart.querySelector(`[id="${id}"]`);
+        const rect = node.getBoundingClientRect();
+        expect(rect.width / node.offsetWidth).to.be.closeTo(1.5, 0.02);
+        expect(rect.left + rect.width / 2).to.be.closeTo(host.left + host.width / 2, 1);
+        expect(rect.top + rect.height / 2).to.be.closeTo(host.top + host.height / 2, 1);
+      }
+      check(0);
+      expect(chart.centerNode(1)).to.equal(true);
+      check(1);
+      expect(chart.getSelectedNode().key).to.equal(0);
+    });
+  });
+
+  it('skips unrelated leaf blocks on new lookups and invalidates edited blocks', () => {
+    cy.visit('demo/1000000-nodes-canvas.html');
+    cy.get('#status').should('contain.text', 'Initialization completed');
+    cy.window().then(win => {
+      const chart = win.largeOrgChart;
+      let reads = 0;
+      const children = Array.from({ length: 4096 }, (_, i) => ({
+        get key() { reads++; return 10000 + (i ^ 31); }
+      }));
+      children.push({ key: 'nested', children: [{ key: 0 }] });
+      chart.init({ data: { key: 'root', children }, nodeId: 'key' });
+      expect(chart.getParent(0).key).to.equal('nested');
+      reads = 0;
+      expect(chart.getParent('13999').key).to.equal('root');
+      expect(reads).to.be.lessThan(512);
+      chart.addSiblings(10000, [{ key: 'outside' }]);
+      expect(chart.getParent('outside').key).to.equal('root');
+      chart.removeNodes('outside');
+      expect(() => chart.getParent('outside')).to.throw('Node ID not found');
+      chart.init({ data: { key: 'r', children: [{ key: 0 }] } });
+      chart.setOptions('renderer', 'dom');
+      expect(chart.getParent(0).key).to.equal('r');
     });
   });
 

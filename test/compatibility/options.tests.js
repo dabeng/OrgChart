@@ -24,6 +24,8 @@ const optionValues = {
   draggable: [false, true],
   sortableSiblings: [false, true],
   direction: ['t2b', 'b2t', 'l2r', 'r2l'],
+  // This jsdom matrix asserts real DOM cards. The browser contract covers both renderers.
+  renderer: ['dom'],
   pan: [false, true],
   graphDraggable: [false, true, 'horizontal'],
   minimap: [false, true],
@@ -333,8 +335,9 @@ describe('orgchart option compatibility', function () {
     });
   });
 
-  describe('three-option covering profiles for all public options', function () {
-    const publicOptions = Object.keys(defaultOptions).concat(['data', 'nodeContent', 'nodeTemplate', 'createNode', 'dropCriteria', 'initCompleted', 'compact', 'verticalLevel']);
+  describe('three-option covering profiles for DOM workflows', function () {
+    const publicOptions = Object.keys(defaultOptions).filter(key => key !== 'renderer')
+      .concat(['data', 'nodeContent', 'nodeTemplate', 'createNode', 'dropCriteria', 'initCompleted', 'compact', 'verticalLevel']);
     const enabled = function (profile, index) {
       let bits = profile & (32 + index);
       let count = 0;

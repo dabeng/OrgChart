@@ -6,6 +6,12 @@ const chart = new OrgChart<Employee>('#chart', {
   nodeId: 'key',
   data: [{ key: 0, parent_id: null, department: 'Engineering' }],
   createNode(node, employee) { node.dataset.department = employee.department.toLowerCase(); },
+  canvasAutoSize: true,
+  nodeStyle: employee => employee.key === 0 ? { backgroundColor: '#fff', color: '#123', contentColor: '#456',
+    avatarSize: 16, avatarRadius: 4, badge: 'Lead', badgeColor: '#123', badgeTextColor: '#fff',
+    statusColor: '#456', textAlign: 'left' } : undefined,
+  canDrop: ({ draggedData, parentData, targetData }) =>
+    draggedData.department === targetData.department && parentData?.key !== targetData.key,
   contextMenu(context) {
     if (context.type === 'node') return [{ label: context.data.department, keepOpen: true, action(ctx, click) {
       if (ctx.type === 'node' && !click.shiftKey) ctx.node?.focus();
@@ -33,10 +39,39 @@ chart.getChildren('0').forEach(child => child.department.toLowerCase());
 chart.resetView();
 chart.resetView(true);
 chart.selectNode(0);
+chart.centerNode(0) satisfies boolean;
+const employeeRef: OrgChart.NodeRef<Employee> = chart.getNodeRef(0);
+chart.batch(() => chart.updateNode(0, { department: 'QA' }));
+chart.loadChildren(0, async (parent, signal) => {
+  signal.throwIfAborted();
+  return [{ key: 1, department: parent.data.department }];
+}) satisfies Promise<void>;
+chart.cancelLoad(0) satisfies boolean;
+chart.setOptions('enhancedInteractions', true);
+chart.selectNodes(chart.searchNodes('Engineering'));
+chart.filterNodes(node => node.department === 'Design');
+chart.clearFilter();
+chart.getSelectedIds() satisfies OrgChart.Id[];
+chart.centerNode(0, 200);
+chart.setOptions({ history: 30, workerLayout: true, connectorStyle: { route: 'bezier', width: 3 },
+  nodeStyle: () => ({ fontWeight: 600, borderRadius: 4, selectedColor: '#abc' }) });
+if (chart.canUndo()) chart.undo();
+if (chart.canRedo()) chart.redo();
+chart.clearHistory();
+chart.exportSVG() satisfies string;
+chart.exportTiles({ onTile: tile => { tile.canvas.toDataURL(); } }) satisfies Promise<number>;
+chart.exportPages({ margin: 12, orientation: 'landscape' }) satisfies Promise<number>;
+employeeRef.data.department.toLowerCase();
+employeeRef.parents().forEach(manager => manager.department.toLowerCase());
+employeeRef.update({ department: 'Sales' });
+employeeRef.element?.focus();
+// @ts-expect-error Node references retain the employee field types.
+employeeRef.update({ department: 42 });
 chart.getSelectedNode()?.department.toLowerCase();
 chart.clearSelection();
 chart.getRelatedNodes(2, 'siblings').forEach(peer => peer.key.toFixed());
 chart.addChildren(0, [{ key: 2, department: 'Sales' }]);
+chart.addDescendants([{ key: 12, department: 'Design' }], 0);
 chart.addSiblings(2, [{ key: 3, department: 'Support' }], 'before');
 chart.hideSiblings(2);
 chart.showParent(2);

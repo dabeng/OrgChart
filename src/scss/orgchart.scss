@@ -590,6 +590,11 @@
   z-index: 2;
 }
 
+/* Data colors override the theme on this face only, below hover and selection. */
+:where(.orgchart .node) > .oc-card-background {
+  --oc-node-background: var(--oc-card-background);
+}
+
 /* In a compact grid only tint the card under the pointer, not its enclosing cards. */
 .orgchart .node:is(:where(:hover:not(:has(.node:hover))), :focus-visible) > :where(.title, .content, .node-surface) {
   --oc-node-background: var(--oc-hover-color);
@@ -688,6 +693,71 @@
 
 .orgchart .node .title .parentNodeSymbol {
   float: left;
+}
+
+/* Canvas already projects the card center into screen coordinates. */
+.oc-marquee {
+  position: fixed;
+  z-index: 10000;
+  pointer-events: none;
+  background: rgba(37, 99, 235, .12);
+  border: 1px solid #2563eb;
+}
+.orgchart .oc-filtered { display: none !important; }
+.orgchart .node.oc-match { outline: 3px solid var(--oc-custom-match, #d97706); }
+.orgchart .node.oc-picked { outline: 3px solid var(--oc-custom-selected, #2563eb); }
+.orgchart .node[style*="--oc-custom-hover"]:hover > :is(.title, .content, .node-surface) {
+  background-color: var(--oc-custom-hover);
+}
+.orgchart .node[style*="--oc-custom-selected"]:is(.focused, .selected, .graph-selected) > :is(.title, .content, .node-surface) {
+  background-color: var(--oc-custom-selected);
+}
+.orgchart[style*="--oc-link-width"] .graph-lines path { stroke-width: var(--oc-link-width); }
+.orgchart.oc-dashed .graph-lines path { stroke-dasharray: 6 4; }
+.orgchart.oc-dashed .hierarchy::before { border-top-style: dashed; }
+.orgchart[style*="--oc-link-width"] .hierarchy::before { border-top-width: var(--oc-link-width); }
+.orgchart.orgchart-canvas .oc-canvas-card > :is(.title, .content, .node-surface) {
+  transform: none;
+}
+
+.orgchart .node > .oc-card-aligned {
+  text-align: var(--oc-card-align, center);
+}
+
+.orgchart .node > .title.oc-card-avatar > img.avatar {
+  float: left;
+  --avatar-side: min(var(--oc-row-height), var(--oc-avatar-size, calc(var(--oc-row-height) * 0.9)));
+  width: var(--avatar-side);
+  height: var(--avatar-side);
+  margin: calc((var(--oc-row-height) - var(--avatar-side)) / 2) 2px;
+  border-radius: var(--oc-avatar-radius, 50%);
+  object-fit: cover;
+}
+
+.orgchart .node > .title > .oc-card-status {
+  float: right;
+  width: 8px;
+  height: 8px;
+  margin: calc(var(--oc-row-height) / 2 - 4px) 2px;
+  border-radius: 50%;
+}
+
+.orgchart .node > .title > .oc-card-badge {
+  float: right;
+  box-sizing: border-box;
+  max-width: 40%;
+  padding: 0 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background-color: var(--oc-line-color);
+  color: var(--oc-paper-color, white);
+  font: 10px/var(--oc-row-height) system-ui, sans-serif;
+  text-align: center;
+}
+
+.orgchart .node:has(> .title > .oc-card-badge) > .office {
+  display: none;
 }
 
 .orgchart .node .title .parentNodeSymbol::before {
@@ -1021,10 +1091,23 @@
   display: none;
 }
 
+.orgchart .nodes.family-stack,
 .orgchart .nodes.compact-family {
   display: grid;
   grid-template-columns: repeat(var(--compact-columns, 2), max-content);
-  gap: 10px;
+  row-gap: 10px;
+  align-items: start;
+}
+
+.orgchart .nodes.family-stack {
+  position: relative;
+  padding-left: var(--oc-grid-step);
+}
+
+.orgchart .nodes.family-stack > .hierarchy::before {
+  left: calc(-1 * var(--oc-grid-step));
+  width: calc(50% + var(--oc-grid-step));
+  border-left: 2px solid var(--oc-line-color);
 }
 
 .orgchart .node.compact:not(.looseMode) > .nodes {
@@ -1061,6 +1144,20 @@
 .orgchart .node.compact.looseMode > .content {
   top: calc(var(--oc-row-height) + var(--oc-node-padding) + 5px);
   left: calc(var(--oc-node-padding) + 5px);
+}
+
+/* Family children occupy a sibling grid, not the member's card. */
+.orgchart .hierarchy:has(> .compact-family) > .node.compact {
+  display: inline-block;
+  vertical-align: top;
+  width: var(--oc-node-outer-width);
+  height: var(--oc-node-height);
+
+  > .title { margin: 0; }
+  > .content {
+    top: calc(var(--oc-row-height) + var(--oc-node-padding));
+    left: var(--oc-node-padding);
+  }
 }
 
 .orgchart .node.compact > .node.compact.looseMode > .title {

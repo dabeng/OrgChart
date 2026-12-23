@@ -26,11 +26,37 @@ OrgChart is a browser component for building, exploring and maintaining organiza
 
 ### Explore and trace relationships
 
-For single-root trees, use IDs instead of DOM elements to [switch between DOM and Canvas](docs/README.md#canvas-compatibility). With Leafer UI and its viewport plugin loaded, both renderers support `direction: 't2b'`, `'b2t'`, `'l2r'` and `'r2l'`. Try the [million-node Canvas example](https://dabeng.github.io/OrgChart/1000000-nodes-canvas.html).
+Try [switching between DOM and Canvas](https://dabeng.github.io/OrgChart/renderer-switch.html) for organization trees, families and multi-parent graphs. Load Leafer UI and its viewport plugin and use IDs instead of DOM elements for [cross-renderer APIs](docs/README.md#canvas-compatibility). For large trees, try the [million-node Canvas example](https://dabeng.github.io/OrgChart/1000000-nodes-canvas.html).
+
+In the million-node example, enter an ID or click a card to see the full path from the root. Click an ancestor in the path to center and select it without changing the zoom.
+
+The browser bundle includes [Canvas view and HTML card management](src/renderers/CanvasView.ts) and [native card painting and avatar caching](src/renderers/CanvasPaint.ts). Screen rendering and image export share the same native painter. Avatar caches belong to individual charts and release pending loads on teardown.
+
+[Canvas layout](src/renderers/CanvasLayout.ts) supplies one scene to [connector drawing](src/renderers/CanvasConnections.ts) and [hit testing](src/renderers/CanvasHitTest.ts). Uniform leaf runs use arithmetic positions rather than a layout object per record. Both renderers use the same [graph ranking and routing algorithms](src/renderers/GraphGeometry.ts).
+
+The [Canvas renderer](src/renderers/CanvasRenderer.ts) manages the Leafer instance and releases [input handlers](src/renderers/CanvasInteraction.ts) when switching engines. HTML cards release their chart click handlers when unmounted. [Canvas export](src/renderers/CanvasExport.ts) composites native cards, HTML templates and text boxes into one image.
+
+Both renderers expose an internal adapter for minimap navigation, context targets, text layers and graph selection. Graph multi-selection transfers by node ID rather than by element reference. For portable clipboard operations, use the current selection instead of passing DOM elements.
+
+DOM and Canvas share node edit commands. Structural undo and redo keep the chart root and renderer mounted, but may replace individual cards or layers. Pass node IDs for portable calls: a mounted HTML card is temporary and a native Canvas card has no element. Flat Canvas tree export walks the data directly without building a second hierarchy.
+
+On large Canvas trees, ID queries lazily record the ID range of each fully scanned block of leaves. Later queries can skip unrelated blocks without building a per-node index. This helps most when nearby records have similar IDs. Use chart editing methods or `init({ data })` rather than mutating the input arrays directly.
+
+Use `chart.batch(() => { ... })` for synchronous edits. Nested batches share a deferred Canvas layout pass; DOM edits and per-node events remain synchronous. Completed edits survive exceptions. Read geometry after the outer callback returns.
+
+`await chart.loadChildren(id, (parent, signal) => fetch(url, { signal }).then(r => r.json()))` appends children to a tree or family. Concurrent calls for the same ID share a promise. `chart.cancelLoad(id)` cancels a pending request. Parent removal, renderer replacement and destruction also abort requests. Handle `AbortError` separately from load errors; retry by calling again.
+
+Try `enhancedInteractions: true` in the [renderer comparison](demo/renderer-switch.html): navigate with the arrow keys, Ctrl/Command-click or long-press a tree card, Shift-drag a marquee, or drag near a viewport edge with pan enabled. `searchNodes(text)` highlights matches, `filterNodes(text)` keeps matching paths, and `clearFilter()` restores the view. Animate a jump with `centerNode(id, 250)`; omit the duration for an immediate jump.
+
+The comparison also demonstrates opt-in edit history, connector styling, editable structural SVG and paginated PDF. For background initial layout, open the [million-node Worker demo](demo/1000000-nodes-canvas.html?worker=1). See [advanced options and tiled export](docs/README.md#how-charts-are-rendered) for scope and fallback behavior.
+
+The [million-node demo](demo/1000000-nodes-canvas.html) supports regular, wide, deep-spine and uneven trees. Its timings cover data generation and readiness, not paint completion. Canvas reuses unchanged ordinary subtrees and limits eligible native field edits to a dirty rectangle. Family and graph cards use a lazy spatial grid for localized queries; large views scan the full member list.
 
 Use `chart.resetView()` to return to the root or `chart.resetView(true)` to fit the visible tree in either renderer. Both respect the configured zoom limits.
 
 Select a node by ID with `chart.selectNode(id)`, read its data with `chart.getSelectedNode()` and clear it with `chart.clearSelection()`. Listen for `selectionchange.orgchart` on the container so the listener survives renderer changes.
+
+`const ref = chart.getNodeRef(id)` binds to the chart and ID, not a record or element. `ref.data` reads a fresh shallow snapshot and `ref.element` returns the current mounted card or `null`. The same reference works after renderer switches. A missing ID throws `RangeError`; reinserting that ID makes the reference usable again. `selectionchange.orgchart`, `update.orgchart`, `cardmount.orgchart` and `cardunmount.orgchart` expose `event.ref` without changing `event.detail` (`null` reference when deselected or no ID is available).
 
 Switching renderers on the same tree preserves hidden ancestors and siblings. Use `showParent(id)` to reveal one level at a time and `showSiblings(id, 'left')` or `showSiblings(id, 'right')` to restore one side.
 

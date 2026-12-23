@@ -1,0 +1,1 @@
+export declare const reservedNodeFields: readonly ["id", "children", "parent_id", "parentId", "family_id", "level", "relationship", "className", "collapsed", "compact", "hybrid", "vertical", "associatedCompact", "outsider"];

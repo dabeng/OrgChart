@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart | Switch renderers</title>
+  <link rel="icon" href="img/logo.png">
+  <link rel="stylesheet" href="css/orgchart.css">
+  <link rel="stylesheet" href="css/style.css">
+  <script defer src="theme-picker.js"></script>
+  <style>
+    body { display: flex; flex-direction: column; color: #193936; background: #f3f6f5; }
+    .demo-notes { background: white; border-radius: 10px; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+    .toolbar :is(button, select) { padding: 7px 12px; border: 1px solid #b7ccc6; border-radius: 6px;
+      background: white; font: inherit; color: inherit; cursor: pointer; }
+    .toolbar [aria-pressed="true"] { background: #175749; color: white; border-color: #175749; }
+    .toolbar button:hover { box-shadow: 0 0 0 2px #8ebcb0; }
+    .profile { display: grid; grid-template-columns: 1fr auto; align-items: center; width: 130px; height: 40px;
+      background: #e1f3ef; color: #18364f; border-radius: 6px; font: 12px system-ui; }
+    .profile button { grid-area: 1 / 2 / 3 / 3; margin-right: 4px; cursor: pointer; color: #175749; }
+    .focused .profile { outline: 2px solid #175749; }
+    #status { margin-left: auto; font-size: 14px; }
+    #hint { font-size: 14px; color: #536963; }
+    #chart-container { flex: 1; width: auto; min-height: 360px; margin: 0 8px 8px; padding: 0;
+      background: white; border: 1px solid #c6d8d2; border-radius: 10px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <header class="demo-notes">
+    <h1>One chart, two renderers</h1>
+    <div class="toolbar">
+      <label for="source">Data</label>
+      <select id="source">
+        <option value="tree">Organization</option>
+        <option value="family">Family</option>
+        <option value="graph">Multiple managers</option>
+      </select>
+      <label id="layout-picker" hidden>Family layout
+        <select id="layout">
+          <option value="row">Row</option>
+          <option value="stack">Vertical</option>
+          <option value="grid">Compact</option>
+          <option value="mixed">Compact + vertical</option>
+        </select>
+      </label>
+      <button data-renderer="dom" aria-pressed="false">DOM</button>
+      <button data-renderer="canvas" aria-pressed="true">Canvas</button>
+      <label><input type="checkbox" id="avatars"> Avatars</label>
+      <label><input type="checkbox" id="interactive"> HTML cards</label>
+      <button id="fit">Fit</button>
+      <button id="reset">Reset view</button>
+      <input id="query" aria-label="Search name, role or ID" placeholder="Name, role or ID" size="16">
+      <button id="find">Find</button>
+      <button id="filter">Filter</button>
+      <button id="clear-filter">Clear</button>
+      <button id="undo">Undo</button>
+      <button id="redo">Redo</button>
+      <button id="svg">SVG</button>
+      <button id="pages">PDF pages</button>
+      <button id="note" hidden>Add note</button>
+      <output id="status"></output>
+    </div>
+    <p id="hint"></p>
+  </header>
+  <div id="chart-container"></div>
+  <script src="js/web.min.js"></script>
+  <script src="js/viewport.min.js"></script>
+  <script src="js/html2canvas.min.js"></script>
+  <script src="js/jspdf.umd.min.js"></script>
+  <script src="js/orgchart.js"></script>
+  <script>
+    const host = document.getElementById('chart-container');
+    const source = document.getElementById('source');
+    const layout = document.getElementById('layout');
+    const avatars = document.getElementById('avatars');
+    const interactive = document.getElementById('interactive');
+    function avatarTemplate(data) {
+      const hue = data.id * 47 % 360;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48">
+        <rect width="48" height="48" fill="hsl(${hue},60%,83%)"/>
+        <circle cx="24" cy="48" r="18" fill="hsl(${hue},52%,34%)"/>
+        <circle cx="24" cy="20" r="12" fill="#ffdbba"/>
+        <path d="M11 20 Q12 2 26 6 Q38 7 37 21 L28 13 Q21 20 11 20" fill="#433532"/>
+        <circle cx="20" cy="21" r="1.5"/><circle cx="28" cy="21" r="1.5"/>
+      </svg>`;
+      return `<div class="title"><img class="avatar" alt="" src="data:image/svg+xml,${encodeURIComponent(svg)}">${data.name}</div>
+        <div class="content">${data.role}</div>`;
+    }
+    const note = document.getElementById('note');
+    const person = (id, name, role, children) => ({ id, name, role, ...(children ? { children } : {}) });
+    const examples = {
+      tree: {
+        hint: 'Select a card, collapse a team or drag a report. Switch renderers to compare the result.',
+        data: person(0, 'Avery', 'Director', [
+          person(1, 'Noah', 'Engineering', [person(4, 'Jules', 'Platform'), person(5, 'Rae', 'Mobile')]),
+          person(2, 'Mia', 'Design', [person(6, 'Iris', 'Research'), person(7, 'Eli', 'Product')]),
+          person(3, 'Kai', 'Operations', [person(8, 'Ada', 'Support')])
+        ])
+      },
+      family: {
+        hint: 'Use the left and right arrows on either partner to hide neighboring families independently. Switch renderers to compare.',
+        data: [[person(0, 'Robin', 'Grandparent'), { ...person(1, 'Sam', 'Grandparent', [
+          [person(9, 'Noah', 'Parent')],
+          [person(2, 'Mia', 'Parent'), { ...person(3, 'Lee', 'Parent', [
+            [person(6, 'Rae', 'Child')], [person(7, 'Jules', 'Child')]
+          ]), outsider: true }],
+          [person(4, 'Kai', 'Parent', [[person(8, 'Eli', 'Child')]]), { ...person(5, 'Iris', 'Parent'), outsider: true }],
+          [person(10, 'Ada', 'Parent')]
+        ]), outsider: true }]]
+      },
+      graph: {
+        hint: 'Right-click a line to inspect its endpoints. Ctrl/Cmd-click cards to move or copy them together. Double-click a note to edit.',
+        data: {
+          nodes: [person(0, 'Avery', 'Engineering'), person(1, 'Mia', 'Design'),
+            person(2, 'Kai', 'Project lead'), person(3, 'Jules', 'Platform'), person(4, 'Rae', 'Research')],
+          edges: [{ from: 0, to: 2, kind: 'direct' }, { from: 1, to: 2, kind: 'project' },
+            { from: 2, to: 3, kind: 'direct' }, { from: 2, to: 4, kind: 'direct' }]
+        }
+      }
+    };
+    let chart, renderer = 'canvas';
+    function status() {
+      const selected = chart.getSelectedNode();
+      document.getElementById('status').textContent = selected ? `Selected: ${selected.name}` : 'No card selected';
+    }
+    function load() {
+      chart?.destroy();
+      const { data, hint } = examples[source.value];
+      const graph = source.value === 'graph';
+      const family = source.value === 'family';
+      const compact = family && ['grid', 'mixed'].includes(layout.value);
+      document.getElementById('layout-picker').hidden = !family;
+      note.hidden = !graph;
+      document.getElementById('hint').textContent = family && layout.value !== 'row'
+        ? 'Each cell is a family. Partners stay together. Try expanding a parent, then switch renderers.' : hint;
+      chart = new OrgChart(host, {
+        data, renderer, history: true, enhancedInteractions: true, pan: true, zoom: true, nodeContent: 'role',
+        connectorStyle: { color: '#397b72', radius: 6 },
+        ...(interactive.checked ? {
+          canvasAutoSize: true,
+          nodeTemplate: data => `<section class="profile" style="width:${data.id === 0 ? 192 : 152}px;height:${data.id === 0 ? 68 : 48}px"><strong>${data.name}</strong><small>${data.role}</small><button type="button">Info</button></section>`,
+          createNode(node, data) {
+            node.querySelector('button').onclick = () => {
+              chart.selectNode(data.id);
+              document.getElementById('status').textContent = `${data.name} · ${data.role} · #${data.id}`;
+            };
+          },
+          ...(!graph ? { dropCriteria: (source, parent, target) => target.id !== '0' } : {})
+        } : avatars.checked ? {
+          nodeTemplate: avatarTemplate,
+          nodeStyle: data => ({
+            borderRadius: 6, borderColor: '#759d95', fontWeight: 600, selectedColor: '#a6decc',
+            avatarSize: data.id % 2 ? 16 : 18,
+            avatarRadius: data.id % 2 ? 4 : 9,
+            statusColor: data.id % 3 ? '#159967' : '#e89925',
+            badge: data.id === 0 ? 'Lead' : undefined,
+            badgeColor: '#37566b', badgeTextColor: '#fff', textAlign: 'left'
+          })
+        } : {}),
+        ...(graph ? {
+          graphDraggable: true, graphClipboard: true,
+          edgeTypes: { direct: { label: 'Direct' }, project: { label: 'Project', lineStyle: 'dashed' } },
+          contextMenu(ctx) {
+            if (ctx.type !== 'edge') return;
+            return [ctx.edge.from, ctx.edge.to].map(id => ({
+              label: `Select ${data.nodes.find(n => n.id === id)?.name ?? id}`,
+              action: () => chart.selectNode(id)
+            }));
+          }
+        } : { draggable: true, sortableSiblings: true, toggleSiblingsResp: family, compact,
+          ...(family && layout.value === 'stack' ? { verticalLevel: 2 } : {}),
+          ...(family && layout.value === 'mixed' ? { verticalLevel: 3 } : {}) })
+      });
+      if (compact) chart.showChildren(1);
+      chart.resetView();
+      status();
+    }
+    const buttons = document.querySelectorAll('[data-renderer]');
+    for (const button of buttons) button.onclick = () => {
+      if (renderer === button.dataset.renderer) return;
+      chart.setOptions('renderer', button.dataset.renderer);
+      renderer = button.dataset.renderer;
+      for (const item of buttons) item.setAttribute('aria-pressed', String(item === button));
+      status();
+    };
+    source.onchange = load;
+    layout.onchange = load;
+    avatars.onchange = () => { interactive.checked = false; load(); };
+    interactive.onchange = () => { avatars.checked = false; load(); };
+    host.addEventListener('selectionchange.orgchart', status);
+    host.addEventListener('multiselectionchange.orgchart', event => {
+      document.getElementById('status').textContent = `Selected: ${event.detail.ids.length}`;
+    });
+    const query = document.getElementById('query');
+    function find(filter) {
+      const ids = filter ? chart.filterNodes(query.value) : chart.searchNodes(query.value);
+      if (ids.length) chart.centerNode(ids[0], 250);
+      document.getElementById('status').textContent = `Matches: ${ids.length}`;
+    }
+    document.getElementById('find').onclick = () => find(false);
+    document.getElementById('filter').onclick = () => find(true);
+    document.getElementById('clear-filter').onclick = () => { query.value = ''; chart.clearFilter(); status(); };
+    query.onkeydown = event => { if (event.key === 'Enter') find(false); };
+    document.getElementById('fit').onclick = () => chart.resetView(true);
+    document.getElementById('reset').onclick = () => chart.resetView();
+    document.getElementById('undo').onclick = () => { chart.undo(); status(); };
+    document.getElementById('redo').onclick = () => { chart.redo(); status(); };
+    document.getElementById('svg').onclick = () => chart.exportSVG('organization');
+    document.getElementById('pages').onclick = async () => {
+      const status = document.getElementById('status');
+      try {
+        await chart.exportPages({ filename: 'organization', onProgress: (n, total) => { status.textContent = `Page ${n}/${total}`; } });
+      } catch (error) { status.textContent = error.message; }
+    };
+    note.onclick = () => chart.addTextBox({ x: 12, y: 300 });
+    load();
+  </script>
+</body>
+</html>

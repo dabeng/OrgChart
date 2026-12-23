@@ -20,6 +20,20 @@
 
 ## How charts are rendered
 
+Set `history: true` (30 steps) or a positive limit to enable `undo()`, `redo()`, `canUndo()`, `canRedo()` and `clearHistory()`. Switching renderers retains history; replacing the dataset or destroying the chart clears it. Structural history stores paths, removed branches, or graph node, edge and position differences instead of whole datasets. Removing a large branch still requires retaining that branch.
+
+DOM and Canvas share the same edit commands. Structural undo and redo keep the chart root and renderer mounted. Layout may still be recomputed and cards or graph layers replaced, so use IDs or NodeRef rather than retained elements.
+
+Listen on the container for `changeset.orgchart`: `detail.source` is `edit`, `undo` or `redo`, and `detail.changes` lists operations. The outermost synchronous batch groups completed edits into one history step and passes one combined change set to the renderer before notifying listeners, even when the callback throws. DOM edits remain synchronous; a batch does not defer every DOM write.
+
+`workerLayout: true` offloads initial geometry for fixed-size ordinary Canvas trees. Wait for `initCompleted`. Watch `layout.orgchart` for worker success or fallback. CSP restrictions, unavailable workers, auto-sizing, grouped layouts and edits use the main thread.
+
+`exportSVG(filename?)` returns editable structural SVG and optionally downloads it; HTML, images and controls are not reproduced. `await chart.exportTiles({ width: 2048, height: 2048, onTile: async ({canvas, x, y, scale}) => saveTile(canvas, x, y, scale) })` streams logical tiles to your handler. `await chart.exportPages({width: 794, height: 1123, margin: 32, orientation: 'portrait'})` downloads a jsPDF document. Page boundaries can split cards. Both accept `signal` and `onProgress(done, total)` and return the count. DOM/HTML capture requires html2canvas.
+
+`nodeStyle` supports border, radius, shadow, font and hover/selection/match colors. `connectorStyle` controls color, width and dashes; ordinary horizontal Canvas tree rows also support `route: 'orthogonal' | 'straight' | 'bezier'` and `radius`.
+
+Enable `enhancedInteractions: true` for arrow-key navigation, Home/End, edge panning during drag with `pan`, and title-only native cards at 0.5–0.75×. In trees and families, Ctrl/Command-click or hold for 500 ms to toggle, Shift-drag to select card centers (Canvas ≥0.5×), or use `selectNodes(ids)` and `getSelectedIds()`. Listen for `multiselectionchange.orgchart` (`detail.ids`). `searchNodes(query)` highlights matches; `filterNodes(query)` retains matches and their ancestors without changing collapse state. Both return matching IDs and accept text (ID/title/content) or a snapshot predicate. Reapply after edits; `clearFilter()` clears results. `centerNode(id, 250)` and `ref.center(250)` accept optional milliseconds, defaulting to immediate positioning.
+
 “Native DOM” does not mean “HTML and CSS only”: inline SVG elements are also part of the browser DOM. Multi-parent support changes **how reporting lines are drawn**, not how employee cards are rendered. The datasource selects the renderer; there is no SVG switch.
 
 | Datasource | Cards and connectors |
@@ -31,7 +45,15 @@ An HTML element can have only one DOM parent. Nesting a shared employee under tw
 
 **Compatibility and customization.** Existing tree and family charts need no migration. In graph mode, `nodeTemplate` and `createNode` still customize HTML cards, but CSS targeting tree connector pseudo-elements does not style SVG paths. Use `--oc-line-color` on `.orgchart` to set the connector color in either renderer. Pan and zoom move the cards and lines together. Graph mode currently uses a top-down layout; tree-specific dragging and sibling sorting do not apply.
 
-**Dependencies and export.** The graph uses the browser's built-in SVG support, not an external drawing library or a canvas for live rendering. An inline SVG layer is **not** an SVG-file export: PNG/PDF capture the visible chart with `html2canvas` (PDF also needs `jsPDF`). Use `getGraph()` for the complete node and edge data, including collapsed relationships.
+**Rendering and export.** With the same `{ nodes, edges }` data, `renderer: 'canvas'` draws cards and connectors with Leafer instead of DOM cards and SVG paths. Both renderers use `edgeTypes` for solid or dashed lines and legend labels. Unconfigured kinds use solid lines and their kind as the label. A shared report stays visible while reachable through any expanded parent. PNG/PDF capture visible content using the native canvas or `html2canvas` for DOM (PDF also needs `jsPDF`). Inline SVG is not an SVG-file export. Use `getGraph()` for the complete node and edge data, including collapsed relationships.
+
+**Moving cards.** Both renderers support `graphDraggable: true` for free movement and `'horizontal'` to keep the current rank. Dragging a card reroutes edges without changing relationships. The last valid position is saved as `graphPosition`.
+
+**Graph clipboard.** Enable `graphClipboard: true` (default with `graphDraggable: true`). Ctrl/⌘-click selects cards and text boxes together. Dragging a selection keeps the spacing. Ctrl/⌘ + C/X/V or `copySelection()`, `cutSelection()` and `pasteSelection()` transfer only edges between selected cards. Delete or `deleteSelection()` removes selected items and incident edges without deleting unselected reports or replacing the clipboard. Card selections and copied content survive renderer switches. Use the current selection rather than passing explicit elements on Canvas.
+
+**[Compare renderers](../demo/renderer-switch.html).** Canvas draws cards and edges natively. Right-click a connector to get `ctx.type === 'edge'` and a copy of `ctx.edge`. Text boxes use an editable HTML overlay that follows pan and zoom. Bitmap export draws their plain text, not arbitrary HTML or CSS.
+
+**Switching renderers.** Changing only `renderer` preserves graph selection, collapse decisions and zoom without firing `selectionchange.orgchart` again. The selected card stays in place relative to the container. If no selection is visible, the first root anchors the view instead. A hidden selection is retained.
 
 ## What it can do
 
@@ -138,6 +160,10 @@ $ bower install orgchart
 $ npm install orgchart
 ```
 In CommonJS environments, `require('orgchart')` exports the `OrgChart` constructor directly.
+
+Browser bundlers can use `import OrgChart from 'orgchart'` and `import 'orgchart/style.css'`. The browser ESM entry imports Leafer and its viewport plugin for synchronous Canvas initialization; Node ESM forwards to CommonJS without loading the browser engine at import time. Classic script tags still expose `window.OrgChart`.
+
+To defer loading Leafer, use `import OrgChart, { loadCanvas } from 'orgchart/light'` and `await loadCanvas()` before the first Canvas construction or renderer switch. Both browser ESM entries load html2canvas and jsPDF only when required by an export, unless supplied globally. Use a bundler with code splitting to deliver dependencies in separate chunks.
 
 ### TypeScript
 
@@ -292,7 +318,7 @@ You need the solution based on new datasource structure with **levelOffset data 
 
 Compact layouts support `draggable`, `visibleLevel`, direction, pan, zoom and minimap together. Use `compact: true` to compact every branch, or a callback to select dense branches. `drag` is an alias for `draggable`; when both are supplied, `draggable` takes precedence. Compact drag/drop and node editing may rebuild the chart, so reacquire rendered node elements afterward.
 
-Grouped family sources use the configured `nodeId` for every member and the same one-based depth as JSON and UL sources. Compact family children are arranged as household grids. Drag/drop and editing modify the selected member and its descendants, not its surrounding household; family mutations may rebuild rendered nodes. `getHierarchy()` preserves grouped family arrays, and related-node queries include all members with the same chart parent.
+Grouped family sources use the configured `nodeId` for every member and the same one-based depth as JSON and UL sources. Compact family children are arranged as household grids. Dragging moves the entire household and its descendants in both renderers. Every member must pass the configured drop checks. Editing or removing one member does not remove their partner. Family mutations may rebuild rendered nodes. `getHierarchy()` preserves grouped family arrays, and related-node queries include all members with the same chart parent.
 
 - [ I want to visualize genealogy/pedigree/family tree information (grouped family arrays)](https://dabeng.github.io/OrgChart/family-tree.html)
 
@@ -504,6 +530,24 @@ The `createNode` callback runs without prebuilt interaction controls; customize 
 
 ### Canvas compatibility
 
+**Sizing and lifecycle.** Enable `canvasAutoSize: true` for HTML cards, as in **HTML cards** in the [renderer demo](../demo/renderer-switch.html). By default slots are fixed. With this option, `ResizeObserver` measures mounted cards only. All slots grow to the largest observed width and height until the renderer is rebuilt. Use `canvasTemplateMode: 'html'` for simple templates that depend on CSS. Initial readiness does not wait for later measurements.
+
+Listen on the container for `cardmount.orgchart` after insertion and `cardunmount.orgchart` before removal. `detail.node` is the HTML element and `detail.data` a shallow snapshot. These events exclude scratch cards used for export and drop checks. With fixed or automatic sizing, the focused editor stays mounted offscreen until blur. Save drafts before blur, updates or renderer changes.
+
+Node visibility events, graph drag/move and context menu events also expose `event.ref` (null for non-node targets). On `nodedrop.orgchart`, `ref`, `parentRef` and `targetRef` identify the dragged node, its original parent and the drop target. Missing references are null. The existing event details and cancellation rules are unchanged.
+
+Use `nodeStyle(data)` to return `{ backgroundColor, color, contentColor }` for the card, title and content. Use literal CSS colors such as `#123456`; omit fields or return `undefined` to use the theme. Hover and selection take precedence over the background.
+
+Both renderers also accept `avatarSize` (positive pixels, capped at row height) and `avatarRadius` (nonnegative pixels, `0` for square) for `img.avatar` inside the title. Set `textAlign` to `left`, `center` or `right` for both rows. `statusColor` adds a dot; `badge` adds a short text label in place of `span.office`, with `badgeColor` and `badgeTextColor` for background and text. See **Avatars** in the [renderer demo](../demo/renderer-switch.html).
+
+Use `canDrop({ draggedData, parentData, targetData })` to allow or deny reparenting and sibling sorting when enabled. Both callbacks receive shallow snapshots, not elements, and may run repeatedly. `parentData` may be `null`. If configured, `dropCriteria` must also allow the drop.
+
+`centerNode(id)` centers a visible card without changing zoom or selection. It returns `true` on success, `false` for hidden cards without expanding them, and throws `RangeError` for missing IDs. Try [jumping to the millionth node](../demo/1000000-nodes-canvas.html).
+
+`chart.batch(() => { ... })` groups synchronous edits, deferring Canvas layout and DOM graph refresh until the outer callback exits. DOM edits and events remain synchronous; exceptions do not roll back completed operations. `await chart.loadChildren(id, (parent, signal) => fetch(url, { signal }).then(r => r.json()))` appends tree or family children. The loader receives a node reference and an abort signal. Concurrent calls share one promise per ID. `chart.cancelLoad(id)` reports whether it canceled a pending request. Removal of the parent, rebuilding or destroying the chart also aborts requests with `AbortError`. Retry failed loads by calling again.
+
+`const ref = chart.getNodeRef(id)` resolves the ID against the current chart. `ref.data` returns a fresh shallow snapshot; `ref.element` returns the mounted card or `null`. Use `state(relation?)`, `select()`, `center()`, `update(patch)`, `parents()`, `children()` and `siblings()` across renderer switches. Relationships return snapshot arrays. Missing IDs throw `RangeError`; reinserting the ID restores access. `selectionchange.orgchart`, `update.orgchart`, `cardmount.orgchart` and `cardunmount.orgchart` expose `event.ref` without changing `event.detail`. The reference is `null` on deselection or without a valid ID.
+
 For single-root trees, `selectNode(id)` uses `nodeId` and throws `RangeError` for a missing ID without changing selection. `getSelectedNode()` returns a shallow snapshot without `children`, `level` or `parentId`, or `null`. `clearSelection()` deselects. Clicks and these calls emit a bubbling `selectionchange.orgchart` only when the selection changes. Listen on the container for `event.detail.previous` and `event.detail.data` (snapshots or `null`). Switching renderers preserves selection without emitting another event.
 
 For ordinary trees, both renderers use the same model for edits. `updateNode(id, patch)` emits one bubbling `update.orgchart` event for a nonempty patch. Read `event.detail.data` for the updated record in either renderer. `event.detail.node` is the existing element in DOM mode and `null` in Canvas mode. Empty patches do not emit an event.
@@ -537,8 +581,16 @@ Use IDs for `hideParent` / `showParent` and `hideSiblings` / `showSiblings` (opt
 - Both renderers support all four `direction` values: `t2b`, `b2t`, `l2r` and `r2l`. Canvas keeps text upright on screen and in exports.
 - `minimap: true` enables a draggable overview with wheel zoom. Toggle it with `setOptions('minimap', true)` without rebuilding. For `contextMenu` node actions use `ctx.data` and the configured node ID. `ctx.node` is an `HTMLElement` in DOM mode and `null` on Canvas.
 - Use `compact: true`, a `compact(data)` predicate or a branch's `compact: true` to start groups closed. `showChildren(id)` opens a grid; `hideChildren(id)` closes it and resets nested groups. Vertical layout takes precedence.
-- Canvas draws the text template from [custom-template.html](../demo/custom-template.html) natively. Return one `div.title` and optionally one `div.content` and one `span.office` from `nodeTemplate`. Use plain text or HTML entities inside each element, with no extra attributes. The root is checked at initialization, other cards when drawn or updated. Unsupported markup throws `TypeError`. Templates should be pure: results are cached, and a two-row height is reserved even for title-only cards.
-- Graphs, family groups, arbitrary HTML/CSS, images, `createNode`, `dropCriteria`, graph options and APIs requiring node elements are unsupported.
+- **Trusted HTML only.** Escape untrusted fields before interpolating them. The default `canvasTemplateMode: 'auto'` draws simple `nodeTemplate` results natively: a `div.title`, optional `div.content` and `span.office`, plain text or entities, and the optional avatar below. Other markup mounts as real HTML. Use `'html'` to force HTML for templates with custom CSS or `'native'` to reject unsupported markup and `createNode`. Templates are cached; keep them pure.
+- **Avatars**: include one `<img class="avatar" src="photo.jpg" alt="">` inside `div.title`. Canvas loads images on demand, caches them by source and crops them to a circle on the left. Cross-origin images must allow anonymous CORS. Export waits for images at label detail (scale ≥ 0.5). On failure or a 10-second timeout, Canvas emits `avatarerror.orgchart` (`event.detail.src`) and uses a placeholder without aborting export. Try **Avatars** in the [renderer demo](../demo/renderer-switch.html).
+- Canvas accepts grouped family rows at every generation, e.g. `[[{id: 'a'}, {id: 'b', children: [[{id: 'c'}]]}]]`. A couple with one child list shares a connector; queries and exports retain the member who owns that list. Multiple partners keep separate branches. Use IDs to update fields or toggle descendants.
+- `addChildren(id, rows)` appends groups to that member. `addSiblings(id, rows, 'before' | 'after')` inserts relative to the entire group; omit the position to append. Flat arrays create one group per member. `removeNodes(id)` removes the member and their descendants, not their partners. Use `init({ data })` to replace parents or regroup partners.
+- ID-based `hideSiblings` / `showSiblings` toggle other groups, keeping partners together. `hideParent` isolates the current group and its descendants; `showParent` restores one generation at a time. Canvas arrows follow these rules. Legacy DOM element sibling controls can still toggle individual partners.
+- Family drag moves the whole group, keeping each member's descendants. With `draggable`, drop on a card's center to append the group under that member. With `sortableSiblings`, drop near a sibling card's edge to reorder whole groups. All members must pass `canDrop`. A single `nodedrop.orgchart` event identifies the member grabbed; `preventDefault()` cancels the entire move.
+- Set `toggleSiblingsResp: true` to toggle family groups to the left and right independently. Each partner controls the same groups. `hideSiblings(id, 'left')` and `showSiblings(id, 'right')` also work at the root level.
+- Family layouts keep partners side by side. `compact: true` packs child families into a grid, initially collapsed. Call `showChildren(id)` on the member who owns the list to open it. `verticalLevel: 3` stacks groups from the third generation onward, overriding compact layout at those levels. Try **Family → Family layout** in the [renderer demo](../demo/renderer-switch.html).
+- Switching renderers preserves both sides' visibility, selection, zoom and explicit child expansion. The visible selection anchors the viewport, otherwise a visible top member does. Replacing data or changing `nodeId` or `visibleLevel` resets this state.
+- Try **HTML cards** in the [renderer demo](../demo/renderer-switch.html). `createNode` uses real HTML cards. At label detail (scale ≥ 0.5), cards are mounted in fixed-size slots and recycled offscreen. Save edits in data, not elements; callbacks may run again. Tree `dropCriteria` gets real cards (temporary if necessary), not a complete DOM hierarchy. Both it and `canDrop` must allow a move. HTML export requires html2canvas and inherits its CSS limitations.
 
 ### Options
 <table>
@@ -569,7 +621,7 @@ Use IDs for `hideParent` / `showParent` and `hideSiblings` / `showSiblings` (opt
     </tr>
     <tr>
       <td>renderer</td><td>string</td><td>no</td><td>dom</td>
-      <td>Use <code>canvas</code> for a single-root tree in a container with a defined height. Keep orgchart.css and load leafer-ui/dist/web.min.js and @leafer-in/viewport/dist/viewport.min.js before OrgChart. Click to select a node; use the arrows on hover to toggle parents, siblings or children. Supports compact, direction, verticalLevel, visibleLevel, collapsed, pan and zoom. Call <code>resetView(true)</code> to fit the visible tree or <code>resetView()</code> to reset. Only text templates are supported. <a href="../demo/1000000-nodes-canvas.html">Million-node demo</a></td>
+      <td>Use <code>canvas</code> in a container with a defined height. Keep orgchart.css and load leafer-ui/dist/web.min.js and @leafer-in/viewport/dist/viewport.min.js before OrgChart. Click to select a node; use the arrows on hover to toggle parents, siblings or children. Supports compact, direction, verticalLevel, visibleLevel, collapsed, pan and zoom. Call <code>resetView(true)</code> to fit the visible tree or <code>resetView()</code> to reset. Complex templates use HTML overlays. <a href="../demo/1000000-nodes-canvas.html">Million-node demo</a></td>
     </tr>
     <tr>
       <td>pan</td>
@@ -830,8 +882,8 @@ The standalone script groups implementation methods by lifecycle, minimap, viewp
 | `oc.setOptions(options)`<br>`oc.setOptions(name, value)` | Partial options object, or an option name and value. | Applies navigation/export settings in place; rebuilds for data, layout or node-rendering settings; returns `oc`. |
 | `oc.attachMinimap()`<br>`oc.detachMinimap()`<br>`oc.updateMinimap(forceRefresh)` | `forceRefresh` is optional; `true` redraws preview nodes. | Creates, removes, or refreshes the minimap. Prefer `setOptions('minimap', value)` for normal enablement. |
 | `oc.addAncestors(data, parentId)` | Ancestor data and the id of the ancestor node that receives the existing root. | Inserts ancestor hierarchy; no return value. |
-| `oc.addDescendants(data, parent)` | Array of descendant data and a rendered parent `.node`. | Appends descendant hierarchy; no return value. |
-| `oc.addParent(currentRoot, data)` | Rendered root `.node` and its new parent data. | Wraps the current root with a parent; no return value. |
+| `oc.addDescendants(data, parent)` | Array of descendant data and a parent ID, or a parent `.node` in DOM mode. | Appends descendant hierarchy; no return value. |
+| `oc.addParent(target, data)` | Node ID or DOM card and its new parent data. | Wraps the root, a non-root node or an individual family member in place without moving siblings or partners; no return value. |
 | `oc.setOptions('sortableSiblings', enabled)` | Boolean, default `false`; independent of `draggable`. | Drag a subtree to an insertion line to reorder it under the same parent. With `draggable: true`, dropping on a highlighted center changes its parent instead. [Drag sorting demo](https://dabeng.github.io/OrgChart/sort-siblings.html) |
 | `oc.addSiblings(node, data, position?)` | Rendered anchor, sibling data, optional `'before'` or `'after'`. | Inserts the batch in input order without enabling drag sorting. Omit `position` for the original behavior. No return value. [Positioned insertion demo](https://dabeng.github.io/OrgChart/insert-siblings.html) |
 | `oc.addChildren(node, data)` | Rendered parent and an array of child data. | Adds child nodes; no return value. |
@@ -848,7 +900,7 @@ The standalone script groups implementation methods by lifecycle, minimap, viewp
 | `oc.getRelatedNodes(node, relation)` | Rendered `.node`; `relation` is `parent`, `children`, or `siblings`. | Equivalent generalized query; parent returns a node or `null`, other relations return arrays. |
 | `oc.hideParent(node)` / `oc.showParent(node)`<br>`oc.hideChildren(node)` / `oc.showChildren(node)` | Rendered `.node`; child methods also accept IDs in both renderers. | Hides or reveals the related branch; no return value. |
 | `oc.hideSiblings(node, direction)`<br>`oc.showSiblings(node, direction)` | Rendered `.node`; optional `direction` is `left` or `right`. | Hides or reveals siblings on one side, or all siblings when omitted; no return value. |
-| `oc.setChartScale(chart, multiplier, zoomAnchor)` | Usually pass `oc.chart`; positive relative scale multiplier; optional viewport point `{ x, y }`. | Scales within configured zoom limits and keeps `zoomAnchor` fixed when supplied. |
+| `oc.setChartScale(chart, multiplier, zoomAnchor)` | Usually pass `oc.chart`; positive relative scale multiplier; optional viewport point `{ x: event.clientX, y: event.clientY }` in CSS pixels. | Both engines keep the anchor fixed within configured zoom limits. Do not subtract the container offset or rotate the coordinates. |
 | `oc.export(filename, extension)` | Optional filename and `png` or `pdf` extension. | Returns a Promise resolving to the rendered canvas after download, or `false` when unavailable/busy. Errors reject the Promise and dispatch `export-error.orgchart` with `detail.error`; success and failure both clear the mask. Requires html2canvas, and jsPDF for PDF. |
 | `oc.exportPNG(canvas, filename)`<br>`oc.exportPDF(canvas, filename, exportScale)` | Prepared canvas; filename; PDF scale defaults to `1`. | Downloads the supplied canvas directly as PNG or PDF; normally call `export()` instead. |
 

@@ -60,18 +60,31 @@ function compileStyles(done) {
   done();
 }
 
-function browserBundle(compiled) {
-  return '(function (module) {\n' + compiled +
-    '\n})(typeof module === "object" && typeof module.exports === "object" ? module : { set exports(value) { window.OrgChart = value; } });\n';
+async function bundle(outfile, { esm = false, light = false, minify = false, dev = false } = {}) {
+  const classic = '(function (module, __orgchartCommonJS) {';
+  const publish = `})(typeof module === 'object' && module.exports ? module : {
+    set exports(value) { window.OrgChart = value; }
+  }, typeof module === 'object' && !!module.exports);`;
+  await require('esbuild').build({
+    entryPoints: [esm ? 'src/browser.mjs' : 'src/orgchart.ts'], outfile, bundle: true, target: 'es2020', minify,
+    format: esm ? 'esm' : 'cjs', external: ['leafer-ui', '@leafer-in/viewport', 'html2canvas', 'jspdf'],
+    sourcemap: dev ? 'inline' : 'linked',
+    define: { ...(esm && { __orgchartCommonJS: 'false' }), ...((!esm || light) && { __orgchartLeafer: 'undefined' }) },
+    banner: { js: !esm ? classic : light ? '' : "import * as __orgchartLeafer from 'leafer-ui'; import '@leafer-in/viewport';" },
+    footer: { js: esm ? '' : publish }
+  });
 }
 
-gulp.task('compile', function (done) {
+gulp.task('compile', async function () {
   tsc('tsconfig.json');
-  fs.mkdirSync(paths.distJSFolder, { recursive: true });
-  const compiled = fs.readFileSync('.build/orgchart.js', 'utf8');
-  fs.writeFileSync(paths.compiledJS, browserBundle(compiled));
+  await Promise.all([bundle(paths.compiledJS), bundle('dist/js/orgchart.mjs', { esm: true }),
+    bundle('dist/js/light.mjs', { esm: true, light: true }),
+    bundle('dist/js/orgchart.min.js', { minify: true })]);
+  fs.writeFileSync('dist/js/orgchart.node.mjs', "export { default } from './orgchart.min.js';\n");
+  fs.mkdirSync('dist/js/core', { recursive: true });
+  fs.copyFileSync('.build/core/ReservedFields.d.ts', 'dist/js/core/ReservedFields.d.ts');
+  fs.copyFileSync('src/light.d.mts', 'dist/js/light.d.mts');
   fs.writeFileSync('dist/js/orgchart.d.ts', fs.readFileSync('.build/orgchart.d.ts', 'utf8') + '\nexport as namespace OrgChart;\n');
-  done();
 });
 
 gulp.task('type-tests', gulp.series('compile', function (done) {
@@ -100,10 +113,10 @@ const demoDependencies = [
   'node_modules/jspdf/dist/jspdf.umd.min.js'
 ];
 function copyDemoScripts() {
-  return gulp.src([paths.compiledJS, ...demoDependencies]).pipe(gulp.dest(paths.demoJSFolder));
+  return gulp.src([paths.compiledJS, paths.compiledJS + '.map', ...demoDependencies]).pipe(gulp.dest(paths.demoJSFolder));
 }
 
-gulp.task('compatibility-tests', gulp.series('type-tests', compileStyles, copyDemoScripts, function () {
+gulp.task('compatibility-tests', gulp.series('type-tests', compileStyles, minifyStyles, copyDemoScripts, function () {
   return runMocha(['test/compatibility/*.tests.js']);
 }));
 
@@ -165,15 +178,10 @@ gulp.task('eslint', async function () {
 });
 
 gulp.task('minifyJS', function () {
-  const uglify = require('gulp-uglify');
-  const rename = require('gulp-rename');
-  return gulp.src(paths.compiledJS, { sourcemaps: true })
-    .pipe(uglify())
-    .pipe(rename('orgchart.min.js'))
-    .pipe(gulp.dest(paths.distJSFolder, { sourcemaps: '.' }));
+  return bundle('dist/js/orgchart.min.js', { minify: true });
 });
 
-gulp.task('js', gulp.series('test', 'eslint', 'minifyJS'));
+gulp.task('js', gulp.series('test', 'eslint'));
 
 gulp.task('cleanupCSS', function() {
   return deletePaths([paths.compiledCSS, paths.distCSSFolder + '/orgchart.min.css']);
@@ -204,14 +212,16 @@ gulp.task('csslint', gulp.series(compileStyles, async function lintStyles() {
   }
 }));
 
-gulp.task('css', gulp.series('csslint', function () {
+function minifyStyles() {
   const cleanCSS = require('gulp-clean-css');
   const rename = require('gulp-rename');
   return gulp.src(paths.compiledCSS)
     .pipe(cleanCSS())
     .pipe(rename('orgchart.min.css'))
     .pipe(gulp.dest(paths.distCSSFolder));
-}));
+}
+
+gulp.task('css', gulp.series('csslint', minifyStyles));
 
 gulp.task('build', gulp.series('js', 'css'));
 
@@ -220,27 +230,8 @@ gulp.task('reload', function (done) {
   done();
 });
 
-// Development only: transpile the single entry point without running the release pipeline.
 async function devScript() {
-  const ts = require('typescript');
-  const fileName = 'src/orgchart.ts';
-  const { target, module: moduleKind } = require('./tsconfig.json').compilerOptions;
-  const result = ts.transpileModule(fs.readFileSync(fileName, 'utf8'), {
-    fileName, reportDiagnostics: true,
-    compilerOptions: { target, module: moduleKind, sourceMap: true, inlineSources: true }
-  });
-  if (result.diagnostics.length) {
-    throw new Error(ts.formatDiagnostics(result.diagnostics, {
-      getCanonicalFileName: name => name, getCurrentDirectory: process.cwd, getNewLine: () => '\n'
-    }));
-  }
-  const map = JSON.parse(result.sourceMapText);
-  map.mappings = ';' + map.mappings; // Account for the browser wrapper's first line.
-  map.sources = ['../../' + fileName];
-  const code = browserBundle(result.outputText.replace(/\/\/# sourceMappingURL=.*$/, ''));
-  fs.mkdirSync(paths.demoJSFolder, { recursive: true });
-  fs.writeFileSync(paths.demoJSFolder + '/orgchart.js', code +
-    '//# sourceMappingURL=data:application/json;base64,' + Buffer.from(JSON.stringify(map)).toString('base64') + '\n');
+  await bundle(paths.demoJSFolder + '/orgchart.js', { dev: true });
 }
 
 async function devStyles() {

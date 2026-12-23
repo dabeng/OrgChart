@@ -22,6 +22,35 @@
 
 ## 图表如何渲染
 
+### 后台布局、历史和导出
+
+`workerLayout: true` 用于 Canvas 普通树首次初始化。主线程扫描树结构、计算业务回调，连续叶子只传数量，Worker 计算几何布局。等待 `initCompleted` 再定位或导出。监听容器 `layout.orgchart` 的 `detail.worker`、`stale` 和 `error` 查看结果。禁用 Worker 或 CSP 禁止 Blob Worker 时回退主线程。家庭树、Graph、自动测量、编辑后的重排和视口迁移使用同步布局。
+
+`history: true` 默认保留 30 步，`history: 10` 可限制为十步。结构历史只记录路径、移除的分支或图的节点、边及位置差异，不保存整图快照。删除大分支仍需保留该分支。切换引擎保留历史；直接替换数据、销毁图表（含移除整棵树）会清空记录。
+
+DOM 和 Canvas 共用编辑命令。撤销和重做结构变更时保留图表根元素和渲染器，不重新初始化图表。布局仍可能重新计算，节点卡片或图层可能被替换，请使用 ID 或 NodeRef。焦点、视口、折叠、文本框和未提交的编辑内容不属于数据历史。
+
+在容器上监听 `changeset.orgchart`，`detail.source` 为 `edit`、`undo` 或 `redo`，`detail.changes` 列出操作。同步批次在最外层结束时将已完成的编辑合并为一步，先将同一份变更交给渲染器，再通知一次监听器。回调抛错也会处理已完成的编辑。DOM 编辑保持同步，不会推迟每一次 DOM 写入。
+
+```js
+const controller = new AbortController();
+const onProgress = (done, total) => console.log(done, total);
+const svg = chart.exportSVG(); // 传入不带后缀的文件名还会下载
+await chart.exportTiles({
+  width: 2048, height: 2048, signal: controller.signal, onProgress,
+  async onTile({ canvas, x, y, index }) {
+    // saveTile 是业务侧保存函数；等待本块保存完再渲染下一块。
+    await saveTile(index, x, y, canvas.toDataURL('image/png'));
+  }
+});
+await chart.exportPages({ width: 794, height: 1123, margin: 32,
+  orientation: 'landscape', filename: 'organization', signal: controller.signal, onProgress });
+```
+
+图块和纸张尺寸为逻辑像素。图块按行输出，`index` 从 0 开始，`scale` 为实际倍率；单块仍受浏览器尺寸保护。`controller.abort()` 在图块间取消，Promise 以 `AbortError` 拒绝。PDF 使用 jsPDF，按几何边界分页，可能切开节点；DOM 与 HTML 卡片截图需要 html2canvas。SVG 以路径和文本表示结构，不复制任意 HTML、图片和交互控件；大型图表建议分块输出。
+
+`nodeStyle` 可设置 `borderColor`、`borderWidth`、`borderRadius`、`shadowColor`、`shadowBlur`、`fontSize`、`fontFamily`、`fontWeight`、`hoverColor`、`selectedColor` 和 `matchColor`。`connectorStyle: { color: '#397b72', width: 2, dashed: true, route: 'orthogonal', radius: 6 }` 可调整连线，路径也可选 `straight` 或 `bezier`。
+
 “使用原生 DOM”不等于“只使用 HTML 和 CSS”：内联 SVG 元素也是浏览器 DOM 的一部分。引入多父节点后，改变的是**汇报线的画法**，不是把员工卡片改画成 SVG。组件按数据源选择渲染方式，不需要开启 SVG 选项。
 
 | 数据源 | 卡片和连线的画法 |
@@ -33,7 +62,15 @@
 
 **对现有项目的影响。** 传统树图和家谱无需迁移。在图模式下，`nodeTemplate`、`createNode` 仍然定制 HTML 卡片，但针对树图连线伪元素写的 CSS 不会作用于 SVG 路径。要统一连线颜色，可在 `.orgchart` 上设置 `--oc-line-color`。平移和缩放会同时作用于卡片和连线。图模式目前只支持自上而下布局，不支持树模式的拖拽换上级和同级排序。
 
-**依赖与导出。** 图模式使用浏览器内置的 SVG，不需要额外安装绘图库，也不靠 Canvas 渲染交互图表。使用 SVG 画线**不等于支持导出 SVG 文件**：PNG/PDF 通过 `html2canvas` 导出当前可见的卡片和连线，PDF 还需要 `jsPDF`。要保存完整关系（包括已折叠的部分），使用 `getGraph()` 导出节点和边。
+**渲染与导出。** 保留 `{ nodes, edges }` 数据，设置 `renderer: 'canvas'` 即可用 Leafer 绘制卡片和连线，替代 DOM 卡片和 SVG 连线。两种引擎均可用 `edgeTypes` 设置实线、虚线和图例文字。未配置的关系类型默认使用实线，以 `kind` 为图例文字。只要还有一条展开的上级路径，共享子节点就保持可见。PNG/PDF 导出可见内容，Canvas 直接绘制，DOM 使用 `html2canvas`，PDF 还需要 `jsPDF`。使用 SVG 画线不等于支持导出 SVG 文件。使用 `getGraph()` 可导出完整节点和边，包括已折叠的关系。
+
+**移动卡片。** 两种引擎均支持 `graphDraggable: true` 自由拖动，或设置为 `'horizontal'` 限定同层横向移动。拖动时重新布线，不改变汇报关系，最后一个有效位置保存到 `graphPosition`。
+
+**图表剪贴板。** 启用 `graphClipboard: true`（`graphDraggable: true` 时默认开启）后，Ctrl/⌘ 点击可混选卡片和文本框，整组拖动保持间距。Ctrl/⌘ + C/X/V 或 `copySelection()`、`cutSelection()`、`pasteSelection()` 只携带选中卡片之间的边。按 Delete 或调用 `deleteSelection()` 只删除选中项及其关联边，保留未选中的下级，不覆盖剪贴板。切换引擎保留卡片多选和复制内容。Canvas 使用当前选区，不接受显式传入的 DOM 元素。
+
+**[双引擎对照示例](../demo/renderer-switch.html)。** Canvas 原生绘制卡片和连线。右键点击连线时，菜单回调收到 `ctx.type === 'edge'` 和关系数据副本 `ctx.edge`。文本框使用随图平移、缩放的可编辑 HTML 覆盖层。导出位图时绘制纯文本，不复刻任意 HTML 或 CSS。
+
+**切换引擎。** 只改变 `renderer` 时，保留图的选中节点、折叠状态和缩放比例，不重复触发 `selectionchange.orgchart`。选中卡片在容器内的位置保持不变；没有可见的选中节点时，以第一个根节点定位。被折叠隐藏的节点仍保留选中状态。
 
 ## 能做什么
 
@@ -117,6 +154,10 @@ $ bower install orgchart
 $ npm install orgchart
 ```
 在 CommonJS 环境中，`require('orgchart')`会直接导出 `OrgChart` 构造函数。
+
+浏览器打包项目可使用 `import OrgChart from 'orgchart'` 和 `import 'orgchart/style.css'`。浏览器 ESM 入口静态引入 Leafer 和视口插件，保证同步初始化 Canvas。Node ESM 复用 CommonJS，导入时不加载浏览器引擎。传统脚本仍使用 `window.OrgChart`。
+
+轻量入口使用 `import OrgChart, { loadCanvas } from 'orgchart/light'`。首次创建 Canvas 或切换到 Canvas 之前调用 `await loadCanvas()`。两个浏览器 ESM 入口按导出需要动态加载 html2canvas 和 jsPDF，优先使用已有全局依赖。业务打包器需开启代码分割才能分包下载。
 
 从 8.1.0 开始，npm 包自带 TypeScript 类型声明，无需安装 `@types`。启用 ES 模块互操作时可使用 `import OrgChart from 'orgchart'`，CommonJS 可使用 `import OrgChart = require('orgchart')`。通过 `new OrgChart<Employee>(...)` 可指定节点的业务字段。普通浏览器脚本仍使用 `window.OrgChart`。
 
@@ -248,7 +289,7 @@ $ npm install orgchart
 
 紧凑布局可以与 `draggable`、`visibleLevel`、方向、平移、缩放和小地图同时使用。`compact: true` 会将所有分支设为紧凑布局，也可以通过回调选择子节点较多的分支。`drag` 是 `draggable` 的别名，同时提供两者时以 `draggable` 为准。紧凑布局中的拖放和节点编辑可能重建图表，操作后应重新查询已渲染的节点元素。
 
-家谱分组数据中的每个成员都使用配置的 `nodeId`，层级与 JSON、UL 数据一样从第 1 层起算。紧凑家谱的子节点按家庭分组排列成网格。拖放和编辑只修改选中成员及其后代，不会误移动整个家庭；家谱修改可能重建节点元素。`getHierarchy()` 会保留家谱分组数组，关联节点查询包含同一图表父级下的全部成员。
+家谱分组数据中的每个成员都使用配置的 `nodeId`，层级与 JSON、UL 数据一样从第 1 层起算。紧凑家谱的子节点按家庭分组排列成网格。两种渲染器都按家庭整组拖放，保留各成员名下的后代，组内每位成员都必须通过配置的拖放权限检查。编辑或删除单个成员不会删除配偶。家谱修改可能重建节点元素。`getHierarchy()` 会保留家谱分组数组，关联节点查询包含同一图表父级下的全部成员。
 
 - [我想构造族谱，家谱，宗谱的关系图 (家谱分组数组)](https://dabeng.github.io/OrgChart/family-tree.html)
 
@@ -447,6 +488,81 @@ const oc = new OrgChart({
 
 ### Canvas 兼容范围
 
+#### 双引擎兼容矩阵
+
+下表按公开类型的成员名归类，重载合并列出。“两者”表示适用的数据模式相同，不保证像素、事件目标或 DOM 结构相同。跨引擎业务代码请使用 ID，不要保存节点元素引用。
+
+| 配置项 | DOM | Canvas |
+|---|---|---|
+| `renderer`、`chartContainer`、`container`、`data`、`dataFormat`、`chartClass` | 默认引擎 | 需 Leafer 和有高度的容器 |
+| `nodeId`、`nodeTitle`、`nodeContent`、`visibleLevel` | 支持 | 支持 |
+| `direction`、`verticalLevel`、`compact`、`toggleSiblingsResp` | 树、家族树 | 同左；Graph 仅自上而下，不支持树布局 |
+| `pan`、`zoom`、`zoominLimit`、`zoomoutLimit`、`minimap` | 支持 | 支持 |
+| `draggable`、`drag`、`sortableSiblings`、`canDrop`、`dropCriteria` | 树的移动与排序 | 同左；回调元素可能是临时卡片 |
+| `graphDraggable`、`graphClipboard`、`edgeTypes` | 仅 Graph | 仅 Graph |
+| `nodeTemplate`、`createNode`、`nodeStyle`、`icons` | DOM 节点与控件 | 原生或混合卡片，控件复用；原生绘制不解析任意 CSS |
+| `canvasTemplateMode`、`canvasAutoSize` | 不适用 | 模板选择与按需测量 |
+| `enhancedInteractions` | 默认关闭；开启键盘、框选、长按和拖拽边缘平移 | 同左；原生卡片增加标题级 LOD |
+| `history` | 默认关闭，`true` 保留 30 步，或指定正整数 | 同左，普通树复用未改动的分支 |
+| `workerLayout` | 同步布局 | 可选的普通树首屏后台布局 |
+| `connectorStyle` | 颜色、横线及 Graph 线宽和虚线 | 颜色、宽度、虚线；普通树横排还支持路径类型和圆角 |
+| `contextMenu`、`initCompleted` | 支持 | 节点菜单以数据为准；初始化完成不代表异步测量结束 |
+| `exportButton`、`exportButtonName`、`exportFilename`、`exportFileextension`、`exportScale` | 支持 | 支持，超大画布限制实际导出比例 |
+
+| 方法或属性 | 适用范围及差异 |
+|---|---|
+| `chart`、`chartContainer`、`init`、`setOptions`、`destroy` | 两者；`chart` 是渲染根元素，不是每张卡片 |
+| `setChartScale`、`resetView`、`centerNode`、`attachMinimap`、`detachMinimap`、`updateMinimap` | 两者；`resetCanvasView` 仅 Canvas |
+| `getNodeRef`、`selectNode`、`clearSelection`、`getSelectedNode` | 两者；选择与居中相互独立 |
+| `getNodeState`、`getParent`、`getParents`、`getChildren`、`getSiblings`、`getRelatedNodes` | 两者用 ID；Graph 多父关系用 `getParents` |
+| `addChildren`、`addDescendants`、`addSiblings`、`removeNodes` | 两者的树及家族树，按 ID；`addDescendants(data, parentId)` 的数据在前 |
+| `batch` | 两者；同步回调可嵌套，合并 Canvas 数据编辑布局与 DOM 图刷新；DOM 节点修改和单节点事件仍同步。异常不回滚，回调结束后再读取布局。 |
+| `loadChildren`、`cancelLoad` | 两者的普通树和家族树；显式加载，按 ID 去重，支持取消和重试。 |
+| `undo()`、`redo()`、`canUndo()`、`canRedo()`、`clearHistory()` | 两者；撤销和重做返回是否成功。同步批次合并为一步，切换渲染器保留记录。 |
+| `exportSVG(filename?)`、`exportTiles(options)`、`exportPages(options?)` | 两者；返回 SVG 字符串，或异步返回图块数、PDF 页数。 |
+| `searchNodes`、`filterNodes`、`clearFilter` | 两者；文本不区分大小写，匹配 ID、标题、内容，或传入快照谓词。前两者返回命中 ID 数组，后者清除结果。过滤保留祖先路径，不改变数据和折叠状态。 |
+| `selectNodes(ids)`、`getSelectedIds()` | 两者；普通树和家庭树批量选择，监听 `multiselectionchange.orgchart` 的 `detail.ids`。Graph 沿用原多选手势。 |
+| `addParent`、`addAncestors` | 两种引擎都支持 `addParent` 包裹普通树根、非根节点或单个家庭成员；旧 `addAncestors` 仍为 DOM 操作 |
+| `updateNode` | 两者；DOM 成功返回元素，Canvas 返回 `null` |
+| `hideChildren`、`showChildren`、`hideParent`、`showParent`、`hideSiblings`、`showSiblings` | 两者；Graph 只切换子代 |
+| `getHierarchy`、`getFlatDatasource` | 两者的树及家族树 |
+| `getGraph`、`getEdges`、`compareGraphs` | 两者的 Graph；比较为静态方法 |
+| `addTextBox`、`getTextBoxes`、`removeTextBox` | 两者均使用真实编辑器 |
+| `copySelection`、`cutSelection`、`pasteSelection`、`canPaste`、`deleteSelection` | Graph 剪贴板；Canvas 操作当前选择，不传元素数组 |
+| `export`、`exportPNG`、`exportPDF` | 两者；HTML 栅格化需要 html2canvas，PDF 另需 jsPDF |
+
+| 事件 | 适用范围及差异 |
+|---|---|
+| `init.orgchart`、`selectionchange.orgchart`、`update.orgchart` | 两者；数据读 `detail.data`，Canvas 更新事件的 `detail.node` 为 `null` |
+| `show-parent.orgchart`、`hide-parent.orgchart`、`show-children.orgchart`、`hide-children.orgchart`、`show-siblings.orgchart`、`hide-siblings.orgchart` | 两者的关系控件；不要假定调用同名方法必然触发控件事件 |
+| `nodedrop.orgchart`、`otherdropped.orgchart` | 两者的树内拖放可取消；外部拖入事件仅 DOM |
+| `orgchart:graphdrag`、`orgchart:graphmove`、`orgchart:clipboard`、`orgchart:clipboardblocked` | 两者的 Graph 移动及剪贴板 |
+| `orgchart:contextmenu`、`orgchart:contextmenuopen`、`orgchart:contextmenuaction`、`orgchart:contextmenuclose` | 两者的菜单请求、打开、操作与关闭 |
+| `export-error.orgchart`、`avatarerror.orgchart` | 两者报告导出失败；原生头像错误仅 Canvas |
+| `cardmount.orgchart`、`cardunmount.orgchart` | Canvas HTML 卡片插入后、移除前；`detail.node` 为真实元素，`detail.data` 为浅快照 |
+
+#### 自动测量与回收
+
+在[对照示例](../demo/renderer-switch.html)勾选 **HTML cards**。`canvasAutoSize: true` 通过 `ResizeObserver` 测量已挂载的 HTML 卡片，按已测最大宽高统一预留空间。默认关闭。尺寸只增不减，重建渲染器后重新测量；未进入视口的模板不预先测量。仅靠 CSS 修改简单模板时，使用 `canvasTemplateMode: 'html'`。
+
+固定尺寸和自动测量两种模式都将有焦点的卡片离屏暂留到失焦。失焦、切换引擎、更新或销毁前应持久化草稿。可在容器监听上述挂载和卸载事件来绑定、释放组件资源；临时拖放和导出元素不是视口挂载。
+
+节点显隐、Graph 拖动和右键菜单事件也提供 `event.ref`（非节点目标为 `null`）。`nodedrop.orgchart` 的 `ref`、`parentRef`、`targetRef` 分别指向拖动节点、原父节点和投放目标；缺失的引用为 `null`。原有事件详情和取消规则不变。
+
+两种引擎都可通过 `nodeStyle(data)` 返回 `{ backgroundColor, color, contentColor }`，分别设置卡片背景、标题和正文颜色。使用 `#123456` 等颜色值，省略字段或返回 `undefined` 恢复主题。悬停和选中背景优先。
+
+标题中的 `img.avatar` 可设置 `avatarSize`（正数，最大为行高）和 `avatarRadius`（非负数，`0` 表示方形），单位均为像素。`textAlign` 设置标题和正文对齐方式（`left`、`center`、`right`）。`statusColor` 添加状态点；`badge` 用短文本徽标替代 `span.office`，`badgeColor` 和 `badgeTextColor` 分别设置徽标背景和文字颜色。可在[双引擎示例](../demo/renderer-switch.html)中勾选 **Avatars** 查看。
+
+启用拖拽或同级排序后，`canDrop({ draggedData, parentData, targetData })` 返回布尔值决定是否允许放下。两个回调都接收浅快照，不依赖元素，可能多次执行。原父节点 `parentData` 可能为 `null`。若还配置了 `dropCriteria`，两者都必须允许。
+
+`centerNode(id)` 将可见卡片移到视口中心，不改变缩放或选择。成功返回 `true`，目标隐藏时返回 `false`，不会自动展开；找不到 ID 时抛出 `RangeError`。[跳转到第 100 万个节点](../demo/1000000-nodes-canvas.html)。
+
+`enhancedInteractions: true` 时，Ctrl/⌘ 点击或长按 500 ms 切换树节点选择，Shift 拖框按卡片中心选取（Canvas 缩放至少 0.5）。启用 `pan` 和拖动后，靠近边缘时自动平移。Tab 聚焦图表，上下移动，左右折叠、展开或访问父子节点，Home/End 到首尾，Esc 清除。原生 Canvas 在 0.5 到 0.75 倍之间只画标题，更小时画色块并合并密集叶子。`chart.centerNode(id, 250)` 或 `ref.center(250)` 以毫秒指定动画时长；默认立即定位，尊重减少动态效果设置。搜索结果是快照，编辑后请重新查询。
+
+`await chart.loadChildren(id, (parent, signal) => fetch(url, { signal }).then(r => r.json()))` 将返回的子节点数组追加到指定节点。`parent` 是实时节点引用，同一 ID 的并发调用共享 Promise。`chart.cancelLoad(id)` 返回是否取消了待处理请求；移除父节点、重建图表及销毁也会取消请求。取消以 `AbortError` 拒绝，失败后可重新调用。`chart.batch(() => { ... })` 仅接收同步回调，不要在其中等待加载。
+
+`const ref = chart.getNodeRef(id)` 按图表和 ID 实时查找。`ref.data` 返回新的浅快照，`ref.element` 返回当前挂载的卡片或 `null`。支持 `state(relation?)`、`select()`、`center()`、`update(patch)`、`parents()`、`children()`、`siblings()`，关系查询返回快照数组。切换引擎无需重新获取引用；节点不存在时查找或操作抛出 `RangeError`，重新插入同 ID 后引用恢复可用。`selectionchange.orgchart`、`update.orgchart`、`cardmount.orgchart` 和 `cardunmount.orgchart` 提供 `event.ref`，不改变 `event.detail`；取消选择或无有效 ID 时为 `null`。
+
 普通单根树可用 `selectNode(id)` 按 `nodeId` 选中节点。找不到 ID 时抛出 `RangeError`，原选择不变。`getSelectedNode()` 返回不含 `children`、`level`、`parentId` 的浅快照，未选中时返回 `null`。`clearSelection()` 取消选中。点击或调用这些方法改变选择时，触发冒泡的 `selectionchange.orgchart`。在容器上监听即可通过 `event.detail.previous` 和 `event.detail.data` 读取前后快照或 `null`。切换引擎保留选择，不重复发事件。
 
 普通树的两种引擎共用编辑模型。`updateNode(id, patch)` 成功应用非空补丁时触发一次冒泡的 `update.orgchart` 事件。两种引擎都可通过 `event.detail.data` 读取更新后的记录。`event.detail.node` 在 DOM 模式下是原节点元素，在 Canvas 模式下为 `null`。空补丁不触发事件。
@@ -480,8 +596,16 @@ console.log(chart.getChildren('lead'));
 - **布局方向**：两种引擎都支持 `direction` 的四个值：`t2b`、`b2t`、`l2r`、`r2l`。Canvas 在屏幕和导出图片中均保持文字正向。
 - **小地图和右键菜单**：`minimap: true` 支持拖动视口框和滚轮缩放，`setOptions('minimap', true)` 不重建树。`contextMenu` 的节点操作可使用 `ctx.data` 和配置的节点 ID。`ctx.node` 在 DOM 下为 `HTMLElement`，在 Canvas 下为 `null`。
 - **紧凑布局**：可设置 `compact: true`、提供 `compact(data)` 判断函数，或在分支数据中标记 `compact: true`。紧凑组默认收起，`showChildren(id)` 展开网格，`hideChildren(id)` 收起并重置嵌套组。竖排布局优先。
-- **文字模板**：Canvas 原生绘制 [custom-template.html](../demo/custom-template.html) 中的文字结构。`nodeTemplate` 必须返回一个 `div.title`，可另含一个 `div.content` 和一个 `span.office`。元素内仅限纯文本或 HTML 实体，不能有额外属性。初始化时校验根节点，其余卡片在绘制或更新时校验。不支持的结构会抛出 `TypeError`。模板结果会缓存，请使用纯函数；仅含标题的模板也预留两行高度。
-- **限制**：不支持图数据、家庭分组、任意 HTML/CSS、图片、`createNode`、`dropCriteria`、图专用选项及依赖真实节点元素的 API。
+- **仅使用可信 HTML**，插入外部字段前请转义。默认 `canvasTemplateMode: 'auto'` 原生绘制简单的 `nodeTemplate`：一个 `div.title`、可选的 `div.content` 和 `span.office`，内容为纯文本、HTML 实体或下述头像。其他结构使用真实 HTML。依赖自定义 CSS 时可设为 `'html'` 强制使用 HTML 模板；`'native'` 会拒绝不支持的结构及 `createNode`。模板结果会缓存，请使用纯函数。
+- **头像**：可在 `div.title` 内放一个 `<img class="avatar" src="photo.jpg" alt="">`。Canvas 按需加载、按地址缓存，在标题左侧居中裁剪成圆形。跨域图片需允许匿名 CORS。导出比例 ≥ 0.5 时会等待头像加载；加载失败或超过 10 秒会触发 `avatarerror.orgchart`（`event.detail.src` 为图片地址），用占位头像继续导出。在[双引擎示例](../demo/renderer-switch.html)中勾选 **Avatars** 体验。
+- **家族树**：每代使用二维分组，例如 `[[{id: 'a'}, {id: 'b', children: [[{id: 'c'}]]}]]`。夫妻只有一份子代列表时从中间连线，查询和导出仍以挂载列表的成员为准。多配偶的子代分别连线。可按 ID 编辑字段、展开或折叠子代。
+- **家族树编辑**：`addChildren(id, rows)` 向指定成员追加子代分组。`addSiblings(id, rows, 'before' | 'after')` 在成员所在整组之前或之后插入，省略位置则追加到同级末尾。一维数组中每位成员单独成组。`removeNodes(id)` 删除成员及其名下的子代，保留配偶。更换父母或重组配偶请用 `init({ data })`。
+- **家族树显隐**：按 ID 调用 `hideSiblings` / `showSiblings` 只影响其他分组，保留同组配偶。`hideParent` 只保留当前组及其子代，`showParent` 每次恢复一代。Canvas 箭头遵循该规则；旧版 DOM 元素的同级箭头仍可单独切换配偶。
+- **家族树拖拽**：拖动任一成员都会移动整组，各自的子代归属不变。开启 `draggable` 后，拖到目标卡片中央可将整组追加到该成员名下；开启 `sortableSiblings` 后，拖到同级卡片边缘可调整分组顺序。同组成员必须全部通过 `canDrop` 检查。每次放置只触发一次 `nodedrop.orgchart`，事件标识实际拖动的成员，调用 `preventDefault()` 可取消整组移动。
+- **家族树左右独立显隐**：设置 `toggleSiblingsResp: true` 后，任一配偶的左右箭头都以当前家庭为单位，独立控制两侧的其他家庭。根层分组也支持 `hideSiblings(id, 'left')` 和 `showSiblings(id, 'right')`。
+- **家族树布局**：同组配偶保持并排。`compact: true` 将子代家庭排成网格，默认收起，可对持有子代列表的成员调用 `showChildren(id)` 展开。`verticalLevel: 3` 从第三代开始将家庭上下排列，优先于紧凑布局。在[双引擎示例](../demo/renderer-switch.html)中选择 **Family → Family layout** 体验。
+- **家族树切换引擎**：保留两侧显隐状态、选中成员、缩放比例和子代展开折叠状态。以可见的选中成员定位，否则以当前顶层的可见成员定位。替换数据、改变 `nodeId` 或 `visibleLevel` 会重置状态。
+- 在[对照示例](../demo/renderer-switch.html)勾选 **HTML cards**。`createNode` 使用真实卡片。缩放比例 ≥ 0.5 时，HTML 卡片按视口挂载到固定尺寸的节点位置，离屏回收。回调可能再次运行，请将编辑状态保存到数据中。树的 `dropCriteria` 接收真实卡片（必要时临时创建），但没有完整 DOM 树层级。导出 HTML 卡片需加载 html2canvas，CSS 支持以该库为准。
 
 ### 选项
 <table>
@@ -512,7 +636,7 @@ console.log(chart.getChildren('lead'));
     </tr>
     <tr>
       <td>renderer</td><td>string</td><td>否</td><td>dom</td>
-      <td>设为 <code>canvas</code> 时，在有明确高度的容器中绘制单根树。保留 orgchart.css，在 OrgChart 前依次加载 leafer-ui/dist/web.min.js 和 @leafer-in/viewport/dist/viewport.min.js。点击节点选中，使用悬停箭头展开或折叠父级、同级和子级。支持 compact、direction、verticalLevel、visibleLevel、collapsed、pan 和 zoom。调用 <code>resetView(true)</code> 查看当前整棵树，调用 <code>resetView()</code> 重置视图。仅支持文字模板。<a href="../demo/1000000-nodes-canvas.html">百万节点示例</a></td>
+      <td>设为 <code>canvas</code> 时，在有明确高度的容器中绘制图表。保留 orgchart.css，在 OrgChart 前依次加载 leafer-ui/dist/web.min.js 和 @leafer-in/viewport/dist/viewport.min.js。点击节点选中，使用悬停箭头展开或折叠父级、同级和子级。支持 compact、direction、verticalLevel、visibleLevel、collapsed、pan 和 zoom。调用 <code>resetView(true)</code> 查看当前整棵树，调用 <code>resetView()</code> 重置视图。复杂模板使用 HTML 覆盖层。<a href="../demo/1000000-nodes-canvas.html">百万节点示例</a></td>
     </tr>
     <tr>
       <td>pan</td>
@@ -773,8 +897,8 @@ OrgChart 默认在**四周各预留三格（60 CSS 像素）**，从卡片量到
 | `oc.setOptions(options)`<br>`oc.setOptions(name, value)` | 部分选项对象，或选项名称及对应值。 | 原地更新导航与导出设置；数据、布局或节点渲染设置会重建图表；返回 `oc`。 |
 | `oc.attachMinimap()`<br>`oc.detachMinimap()`<br>`oc.updateMinimap(forceRefresh)` | `forceRefresh` 可选；传入 `true` 会重绘节点预览。 | 创建、移除或刷新小地图。常规启用应使用 `setOptions('minimap', value)`。 |
 | `oc.addAncestors(data, parentId)` | 祖先数据，以及接收原根节点的祖先节点 id。 | 插入祖先层级；无返回值。 |
-| `oc.addDescendants(data, parent)` | 后代数据数组和已渲染的父 `.node`。 | 追加后代层级；无返回值。 |
-| `oc.addParent(currentRoot, data)` | 已渲染的根 `.node` 和新父节点数据。 | 用新父节点包裹当前根；无返回值。 |
+| `oc.addDescendants(data, parent)` | 后代数据数组和父节点 ID，DOM 也可传父 `.node`。 | 追加后代层级；无返回值。 |
+| `oc.addParent(target, data)` | 节点 ID 或 DOM 节点元素，以及新父节点数据。 | 在原位置用新父节点包裹目标节点，不移动其兄弟或配偶；无返回值。 |
 | `oc.setOptions('sortableSiblings', enabled)` | 布尔值，默认 `false`，独立于 `draggable`。 | 拖到插入线可调整同一上级下的顺序，子树随节点移动。若同时开启 `draggable`，拖到高亮的节点中央则是换上级。[同级拖拽排序示例](https://dabeng.github.io/OrgChart/sort-siblings.html) |
 | `oc.addSiblings(node, data, position?)` | 已渲染的参照节点、同级节点数据、可选的 `'before'` 或 `'after'`。 | 按传入顺序整批插入，无需启用拖拽。省略 `position` 保持原行为，无返回值。[指定位置插入示例](https://dabeng.github.io/OrgChart/insert-siblings.html) |
 | `oc.addChildren(node, data)` | 已渲染的父节点和子节点数据数组。 | 新增子节点，无返回值。 |
@@ -791,7 +915,7 @@ OrgChart 默认在**四周各预留三格（60 CSS 像素）**，从卡片量到
 | `oc.getRelatedNodes(node, relation)` | 已渲染 `.node`；`relation` 为 `parent`、`children` 或 `siblings`。 | 通用关联查询；parent 返回节点或 `null`，其他关系返回数组。 |
 | `oc.hideParent(node)` / `oc.showParent(node)`<br>`oc.hideChildren(node)` / `oc.showChildren(node)` | 已渲染 `.node`；子级方法在两种引擎中也接受 ID。 | 隐藏或显示关联分支；无返回值。 |
 | `oc.hideSiblings(node, direction)`<br>`oc.showSiblings(node, direction)` | 已渲染 `.node`；可选 `direction` 为 `left` 或 `right`。 | 隐藏或显示指定一侧的兄弟节点；省略方向时处理全部兄弟节点；无返回值。 |
-| `oc.setChartScale(chart, multiplier, zoomAnchor)` | 通常传入 `oc.chart`；正数的相对缩放倍数；可选视口坐标 `{ x, y }`。 | 在配置的缩放范围内缩放，提供 `zoomAnchor` 时固定该点。 |
+| `oc.setChartScale(chart, multiplier, zoomAnchor)` | 通常传入 `oc.chart`；正数的相对缩放倍数；可选浏览器视口坐标 `{ x: event.clientX, y: event.clientY }`，单位为 CSS 像素。 | 两种引擎都在缩放范围内固定锚点。无需减去容器偏移或根据布局方向旋转坐标。 |
 | `oc.export(filename, extension)` | 可选文件名和 `png` 或 `pdf` 扩展名。 | 返回 Promise，下载后完成并提供渲染 canvas；不可用或忙碌时返回 `false`。错误使 Promise 拒绝，并触发带 `detail.error` 的 `export-error.orgchart`；成功和失败都会清理遮罩。需要 html2canvas；PDF 还需要 jsPDF。 |
 | `oc.exportPNG(canvas, filename)`<br>`oc.exportPDF(canvas, filename, exportScale)` | 已准备的 canvas、文件名；PDF 缩放默认 `1`。 | 将传入 canvas 直接下载为 PNG 或 PDF；通常应调用 `export()`。 |
 

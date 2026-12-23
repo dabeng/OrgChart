@@ -1,11 +1,29 @@
-declare const reservedNodeFields: readonly ["id", "children", "parent_id", "parentId", "family_id", "level", "relationship", "className", "collapsed", "compact", "hybrid", "vertical", "associatedCompact", "outsider"];
+import { reservedNodeFields } from './core/ReservedFields';
 interface OrgChart<T extends object = Record<string, unknown>> {
+    exportSVG(filename?: string): string;
+    exportTiles(settings: OrgChart.TileOptions): Promise<number>;
+    exportPages(settings?: OrgChart.PageOptions): Promise<number>;
+    undo(): boolean;
+    redo(): boolean;
+    canUndo(): boolean;
+    canRedo(): boolean;
+    clearHistory(): void;
     readonly chart: HTMLDivElement | null;
     readonly chartContainer: HTMLElement | null;
     init(options?: Partial<OrgChart.Options<T>>): this;
     destroy(): this;
     resetView(fit?: boolean): void;
     selectNode(id: OrgChart.Id): void;
+    getNodeRef(id: OrgChart.Id): OrgChart.NodeRef<T>;
+    searchNodes(query: OrgChart.NodeQuery<T>): OrgChart.Id[];
+    filterNodes(query: OrgChart.NodeQuery<T>): OrgChart.Id[];
+    clearFilter(): void;
+    selectNodes(ids: OrgChart.Id[]): void;
+    getSelectedIds(): OrgChart.Id[];
+    batch(callback: () => void): void;
+    loadChildren(id: OrgChart.Id, loader: OrgChart.ChildLoader<T>): Promise<void>;
+    cancelLoad(id: OrgChart.Id): boolean;
+    centerNode(id: OrgChart.Id, duration?: number): boolean;
     clearSelection(): void;
     getSelectedNode(): OrgChart.NodeSnapshot<T> | null;
     resetCanvasView(fit?: boolean): void;
@@ -15,7 +33,7 @@ interface OrgChart<T extends object = Record<string, unknown>> {
     detachMinimap(): void;
     updateMinimap(forceRefresh?: boolean): void;
     addAncestors(data: OrgChart.NodeData<T>, parentId: OrgChart.Id): void;
-    addDescendants(data: OrgChart.Branches<T>, parent: HTMLElement): void;
+    addDescendants(data: OrgChart.Branches<T>, parent: HTMLElement | OrgChart.Id): void;
     addParent(root: HTMLElement | OrgChart.Id, data: OrgChart.NodeData<T>): void;
     addChildren(node: HTMLElement | OrgChart.Id, data: OrgChart.Branches<T>): void;
     addSiblings(node: HTMLElement | OrgChart.Id, data: OrgChart.Branches<T> | OrgChart.NodeData<T>): void;
@@ -30,6 +48,7 @@ interface OrgChart<T extends object = Record<string, unknown>> {
     getTextBoxes(): Required<OrgChart.TextBox>[];
     copySelection(items?: HTMLElement[]): boolean;
     cutSelection(items?: HTMLElement[]): boolean;
+    deleteSelection(): boolean;
     pasteSelection(point?: OrgChart.GraphPosition): boolean;
     canPaste(): boolean;
     removeTextBox(box: HTMLElement): void;
@@ -73,7 +92,66 @@ interface OrgChart<T extends object = Record<string, unknown>> {
 }
 declare namespace OrgChart {
     type Id = string | number;
+    type NodeQuery<T extends object = Record<string, unknown>> = string | ((node: NodeSnapshot<T>) => boolean);
+    type ChildLoader<T extends object = Record<string, unknown>> = (parent: NodeRef<T>, signal: AbortSignal) => Branches<T> | Promise<Branches<T>>;
+    interface NodeRef<T extends object = Record<string, unknown>> {
+        readonly id: Id;
+        readonly data: NodeSnapshot<T>;
+        readonly element: HTMLElement | null;
+        state(relation?: Relation | 'self'): {
+            exist: boolean;
+            visible: boolean;
+        };
+        select(): void;
+        center(duration?: number): boolean;
+        update(patch: NodePatch<T>): void;
+        parents(): NodeSnapshot<T>[];
+        children(): NodeSnapshot<T>[];
+        siblings(): NodeSnapshot<T>[];
+    }
+    type NodeEvent<T extends object = Record<string, unknown>, D = unknown> = CustomEvent<D> & {
+        readonly ref: NodeRef<T> | null;
+    };
+    type NodeDropEvent<T extends object = Record<string, unknown>, D = unknown> = NodeEvent<T, D> & {
+        readonly parentRef: NodeRef<T> | null;
+        readonly targetRef: NodeRef<T> | null;
+    };
     type NodeSnapshot<T extends object = Record<string, unknown>> = Omit<NodeData<T>, 'children' | 'parentId' | 'level'>;
+    interface ConnectorStyle {
+        color?: string;
+        width?: number;
+        dashed?: boolean;
+        radius?: number;
+        route?: 'orthogonal' | 'straight' | 'bezier';
+    }
+    interface NodeStyle {
+        borderColor?: string;
+        borderWidth?: number;
+        borderRadius?: number;
+        shadowColor?: string;
+        shadowBlur?: number;
+        fontSize?: number;
+        fontWeight?: number | 'normal' | 'bold';
+        fontFamily?: string;
+        hoverColor?: string;
+        selectedColor?: string;
+        matchColor?: string;
+        backgroundColor?: string;
+        color?: string;
+        contentColor?: string;
+        avatarSize?: number;
+        avatarRadius?: number;
+        badge?: string;
+        badgeColor?: string;
+        badgeTextColor?: string;
+        statusColor?: string;
+        textAlign?: 'left' | 'center' | 'right';
+    }
+    interface DropData<T extends object = Record<string, unknown>> {
+        draggedData: NodeSnapshot<T>;
+        parentData: NodeSnapshot<T> | null;
+        targetData: NodeSnapshot<T>;
+    }
     type NodePatch<T extends object = Record<string, unknown>> = Partial<T & {
         name: string;
         title: string;
@@ -81,6 +159,37 @@ declare namespace OrgChart {
         [K in typeof reservedNodeFields[number]]?: never;
     };
     type Extension = 'png' | 'pdf';
+    interface Change {
+        readonly kind: 'fields' | 'insert' | 'remove' | 'move' | 'replace';
+        readonly id?: Id;
+        readonly fields?: readonly string[];
+    }
+    interface ChangeSet {
+        readonly source: 'edit' | 'undo' | 'redo';
+        readonly changes: readonly Change[];
+    }
+    interface Tile {
+        canvas: HTMLCanvasElement;
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        index: number;
+        total: number;
+        scale: number;
+    }
+    interface TileOptions {
+        width?: number;
+        height?: number;
+        signal?: AbortSignal;
+        onProgress?(completed: number, total: number): void;
+        onTile(tile: Tile): void | Promise<void>;
+    }
+    interface PageOptions extends Omit<TileOptions, 'onTile'> {
+        margin?: number;
+        orientation?: 'portrait' | 'landscape';
+        filename?: string;
+    }
     type Relation = 'parent' | 'children' | 'siblings';
     type SiblingPosition = 'before' | 'after';
     type Container = string | HTMLElement;
@@ -184,6 +293,10 @@ declare namespace OrgChart {
     type Hierarchy<T extends object = object> = HierarchyNode<T> | HierarchyNode<T>[][];
     type Icon = 'theme' | 'parentNode' | 'expandToUp' | 'collapseToDown' | 'collapseToLeft' | 'expandToRight' | 'backToCompact' | 'backToLoose' | 'collapsed' | 'expanded' | 'spinner';
     interface ChartOptions<T extends object = Record<string, unknown>> {
+        enhancedInteractions?: boolean;
+        history?: boolean | number;
+        workerLayout?: boolean;
+        connectorStyle?: ConnectorStyle;
         renderer?: 'dom' | 'canvas';
         data: DataSource<T>;
         dataFormat?: 'auto' | 'tree' | 'graph';
@@ -218,6 +331,10 @@ declare namespace OrgChart {
         compact?: boolean | ((data: NodeData<T>) => boolean);
         createNode?: (node: HTMLElement, data: NodeData<T>) => void;
         nodeTemplate?: (data: NodeData<T>) => string;
+        canvasTemplateMode?: 'auto' | 'native' | 'html';
+        canvasAutoSize?: boolean;
+        nodeStyle?: (data: NodeSnapshot<T>) => NodeStyle | undefined;
+        canDrop?: (context: DropData<T>) => boolean;
         dropCriteria?: (dragged: HTMLElement, parent: HTMLElement | null, target: HTMLElement) => boolean;
         initCompleted?: (chart: HTMLDivElement) => void;
     }

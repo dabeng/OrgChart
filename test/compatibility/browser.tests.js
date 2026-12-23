@@ -47,6 +47,127 @@ describe('orgchart browser option compatibility', function () {
     }
   });
 
+  it('loads the light entry before Canvas and replays field batches without remounting either view', async function () {
+    const build = await require('esbuild').build({
+      stdin: {
+        contents: "import Chart, { loadCanvas } from 'orgchart/light'; window.light = { Chart, loadCanvas };",
+        resolveDir: repositoryRoot
+      },
+      bundle: true, platform: 'browser', write: false, metafile: true
+    });
+    const entry = Object.entries(build.metafile.inputs).find(([key]) => key.endsWith('light.mjs'))[1];
+    chai.expect(entry.imports.every(item => item.kind === 'dynamic-import')).to.equal(true);
+    await page.addScriptTag({ content: build.outputFiles[0].text });
+    const result = await page.evaluate(async () => {
+      const { Chart, loadCanvas } = window.light;
+      const host = document.getElementById('chart-container');
+      const chart = new Chart(host, { data: { id: 0, name: 'A' }, history: true });
+      let earlyError;
+      try { chart.setOptions('renderer', 'canvas'); } catch (err) { earlyError = err.message; }
+      const results = [];
+      const events = [];
+      host.addEventListener('changeset.orgchart', e => events.push([e.detail.source, e.detail.changes.length]));
+      for (const renderer of ['dom', 'canvas']) {
+        if (renderer === 'canvas') {
+          await Promise.all([loadCanvas(), loadCanvas()]);
+          chart.setOptions('renderer', renderer);
+        }
+        chart.selectNode(0);
+        const root = chart.chart;
+        chart.batch(() => {
+          chart.updateNode(0, { name: 'B' });
+          chart.batch(() => chart.updateNode(0, { custom: 12 }));
+        });
+        chart.undo();
+        const data = chart.getSelectedNode();
+        chart.redo();
+        results.push([data.name, 'custom' in data, chart.getSelectedNode().custom, chart.chart === root]);
+        chart.undo();
+      }
+      chart.destroy();
+      return { earlyError, results, events };
+    });
+    chai.expect(result.earlyError).to.include('loadCanvas');
+    chai.expect(result.results).to.deep.equal([['A', false, 12, true], ['A', false, 12, true]]);
+    const sequence = [['edit', 2], ['undo', 2], ['redo', 2], ['undo', 2]];
+    chai.expect(result.events).to.deep.equal([...sequence, ...sequence]);
+  });
+
+  it('keeps the same edit, event and history contract through the browser ESM entry', async function () {
+    const result = await require('esbuild').build({
+      stdin: {
+        contents: "import Chart from 'orgchart'; import 'orgchart/style.css'; window.ModuleChart = Chart;",
+        resolveDir: repositoryRoot
+      },
+      bundle: true, platform: 'browser', write: false, outdir: 'out'
+    });
+    const js = result.outputFiles.find(output => output.path.endsWith('.js'));
+    const css = result.outputFiles.find(output => output.path.endsWith('.css'));
+    chai.expect(css.text).to.include('.orgchart');
+    await page.addScriptTag({ content: js.text });
+    for (const renderer of ['dom', 'canvas']) {
+      const actual = await page.evaluate(renderer => {
+        const host = document.getElementById('chart-container');
+        const chart = new window.ModuleChart(host, { renderer, history: true, nodeId: 'key',
+          data: [{ key: 0, name: 'Root' }, { key: 1, parent_id: 0, name: 'First' }] });
+        const events = [];
+        const record = event => events.push(event.ref?.id);
+        host.addEventListener('selectionchange.orgchart', record);
+        const ref = chart.getNodeRef(1);
+        ref.select();
+        ref.update({ name: 'Edited' });
+        chart.setOptions('renderer', renderer === 'dom' ? 'canvas' : 'dom');
+        const edited = ref.data.name;
+        const parent = ref.parents()[0].key;
+        chart.undo();
+        const original = ref.data.name;
+        chart.redo();
+        const restored = ref.data.name;
+        host.removeEventListener('selectionchange.orgchart', record);
+        chart.destroy();
+        return { edited, parent, original, restored, events, charts: host.querySelectorAll('.orgchart').length };
+      }, renderer);
+      chai.expect(actual).to.deep.equal({
+        edited: 'Edited', parent: 0, original: 'First', restored: 'Edited', events: [1], charts: 0
+      });
+    }
+  });
+
+  it('wraps non-root nodes and individual family members identically across engines', async function () {
+    const build = await require('esbuild').build({
+      stdin: { contents: "import Chart from 'orgchart'; window.EditChart = Chart;", resolveDir: repositoryRoot },
+      bundle: true, platform: 'browser', write: false
+    });
+    await page.addScriptTag({ content: build.outputFiles[0].text });
+    const results = await page.evaluate(() => {
+      const host = document.getElementById('chart-container');
+      const results = [];
+      for (const renderer of ['dom', 'canvas']) {
+        for (const family of [false, true]) {
+          const data = family ? [[{ key: 1, children: [[{ key: 0 }, { key: 2 }]] }]]
+            : { key: 1, children: [{ key: 0 }, { key: 2 }] };
+          const initial = JSON.stringify(data);
+          const chart = new window.EditChart(host, { data, renderer, history: true, nodeId: 'key' });
+          const parent = id => chart.getParent(id).key;
+          chart.addParent(0, { key: 3 });
+          const parents = [parent(0), parent(3), parent(2)];
+          chart.setOptions('renderer', renderer === 'dom' ? 'canvas' : 'dom');
+          const root = chart.chart;
+          chart.undo();
+          parents.push(parent(0));
+          chart.redo();
+          parents.push(parent(0), parent(2));
+          results.push({ parents, mounted: root === chart.chart, unchanged: initial === JSON.stringify(data) });
+          chart.destroy();
+        }
+      }
+      return results;
+    });
+    for (const result of results) chai.expect(result).to.deep.equal({
+      parents: [3, 1, 1, 1, 3, 1], mounted: true, unchanged: true
+    });
+  });
+
   it('routes context menus to graph edges and tree nodes, with cancellation and lifecycle cleanup', async function () {
     await page.evaluate(() => {
       const host = document.querySelector('#chart-container');
@@ -2952,10 +3073,13 @@ describe('orgchart browser option compatibility', function () {
                 assert(chart.getParent(nodeFor('first')).id === nodeFor('middle').id, 'wrong drop parent', mask);
                 assert(nodeFor('first').getClientRects().length > 0 && getComputedStyle(nodeFor('first')).opacity !== '0', 'drop target stayed collapsed', mask);
                 if (settings.sourceType === 'family') {
-                  assert(chart.getParent(nodeFor('first-partner')).id === nodeFor('root').id, 'drag moved spouse too', mask);
+                  assert(chart.getParent(nodeFor('first-partner')).id === nodeFor('middle').id, 'drag split the family group', mask);
                 }
                 chart.setOptions('chartClass', 'workflow-chart secondary');
                 assert(chart.getParent(nodeFor('first')).id === nodeFor('middle').id, 'reconfiguration lost drop', mask);
+                if (settings.sourceType === 'family') {
+                  assert(chart.getParent(nodeFor('first-partner')).id === nodeFor('middle').id, 'reconfiguration split the family group', mask);
+                }
               }
               assert(chart.chart.querySelectorAll('.node').length === expectedCount, 'nodes lost after workflow', mask);
               assert(chart.chart.querySelectorAll('[data-custom=true]').length === expectedCount, 'createNode lost', mask);
