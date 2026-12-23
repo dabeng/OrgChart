@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrgChart 1,000,000 Nodes - Leafer UI Canvas</title>
+  <link rel="icon" href="img/logo.png">
+  <link rel="stylesheet" href="css/orgchart.css">
+  <link rel="stylesheet" href="css/style.css">
+  <script defer src="theme-picker.js"></script>
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #f3f5f7;
+      color: #1f2933;
+    }
+    .page-header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      padding: 16px 20px;
+      background: rgba(255, 255, 255, 0.95);
+      border-bottom: 1px solid #d9e2ec;
+      backdrop-filter: blur(8px);
+    }
+    .page-header h1 { margin: 0 0 8px; font-size: 22px; }
+    .page-header p { margin: 0; font-size: 14px; line-height: 1.5; color: #52606d; }
+    #status { margin-top: 12px; color: #0b6e4f; font-weight: 700; }
+    #jump { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+    #jump input, #jump button { padding: 5px 8px; border: 1px solid #abbfb9; border-radius: 5px; }
+    #jump button { background: #175749; color: white; cursor: pointer; }
+    #node-path { display: flex; align-items: center; gap: 8px; min-height: 30px; overflow-x: auto; white-space: nowrap; font-size: 14px; color: #52606d; }
+    #node-path button { border: 0; padding: 4px; background: transparent; color: #175749; text-decoration: underline; cursor: pointer; font: inherit; }
+    #node-path [aria-current] { font-weight: bold; color: #1f2933; }
+    #chart-container {
+      min-height: calc(var(--demo-viewport-height, 100vh) - 150px);
+      padding: 24px;
+      box-sizing: border-box;
+      overflow: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="page-header">
+    <h1>1,000,000 Nodes</h1>
+    <p>This demo generates exactly 1,000,000 nodes and starts rendering on Canvas immediately after the page loads. The render duration is written to the browser console after initialization completes.</p>
+    <form id="jump">
+      <label>Dataset <select id="shape">
+        <option value="regular">Regular</option>
+        <option value="wide">Wide</option>
+        <option value="deep">Deep spine</option>
+        <option value="skew">Uneven</option>
+      </select></label>
+      <label>Node ID <input id="target-id" value="n1000000" size="12" required></label>
+      <button type="submit">Go to node</button>
+      <button type="button" id="reset-view">Reset view</button>
+      <output id="jump-result"></output>
+    </form>
+    <nav id="node-path" aria-label="Selected node path" aria-live="polite">Select a node to see its path.</nav>
+    <div id="status" role="status">Preparing demo...</div>
+  </div>
+  <div id="chart-container"></div>
+  <script src="js/web.min.js"></script>
+  <script src="js/viewport.min.js"></script>
+  <script src="js/orgchart.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      const status = document.getElementById('status');
+      if (!window.OrgChart || !window.LeaferUI || !window.LeaferIN?.viewport) {
+        status.textContent = 'Missing demo scripts. Run npm run addAssets and reload.';
+        return;
+      }
+      const selector = document.getElementById('shape');
+      const shape = new URLSearchParams(location.search).get('shape') || 'regular';
+      selector.value = shape;
+      if (!selector.value) throw new Error('Unknown dataset: ' + shape);
+      selector.onchange = () => { location.search = '?shape=' + selector.value; };
+      function createDatasource() {
+        if (shape === 'wide' || shape === 'deep') {
+          const root = { id: 'n1', name: 'n1' };
+          let parent = root, next = 2;
+          if (shape === 'deep') {
+            for (; next <= 128; next++) {
+              const label = 'n' + next;
+              parent.children = [{ id: label, name: label }];
+              parent = parent.children[0];
+            }
+          }
+          parent.children = Array.from({ length: 1000001 - next }, (_, i) => {
+            const label = 'n' + (i + next);
+            return { id: label, name: label };
+          });
+          return root;
+        }
+        const branchCount = 999;
+        const root = { id: 'n1', name: 'n1', children: new Array(branchCount) };
+        let nextId = 2;
+        for (let i = 0; i < branchCount; i++) {
+          const branchLabel = 'n' + nextId++;
+          const leafCountPerBranch = shape === 'skew' && i < 998 ? (i % 2 ? 1990 : 10) : 1000;
+          const leaves = new Array(leafCountPerBranch);
+          for (let j = 0; j < leafCountPerBranch; j++) {
+            const leafLabel = 'n' + nextId++;
+            leaves[j] = { id: leafLabel, name: leafLabel };
+          }
+          root.children[i] = { id: branchLabel, name: branchLabel, children: leaves };
+        }
+        if (nextId - 1 !== 1000000) throw new Error('Unexpected node count: ' + (nextId - 1));
+        return root;
+      }
+
+      const start = performance.now();
+      const data = createDatasource();
+      const renderStart = performance.now();
+      window.largeOrgChart = new OrgChart({
+        chartContainer: '#chart-container',
+        data,
+        renderer: 'canvas',
+        workerLayout: new URLSearchParams(location.search).get('worker') === '1',
+        enhancedInteractions: true,
+        verticalLevel: 3,
+        pan: true,
+        zoom: true,
+        zoomoutLimit: 0.0005,
+        zoominLimit: 4,
+        initCompleted: function () {
+          const duration = (performance.now() - renderStart).toFixed(2);
+          const generation = (renderStart - start).toFixed(2);
+          status.textContent = `Initialization completed. ${shape}: generation ${generation} ms, ready ${duration} ms.`;
+          console.log('[1000000-nodes-canvas] datasource generation time: ' + generation + 'ms');
+          console.log('[1000000-nodes-canvas] orgchart render time: ' + duration + 'ms');
+        }
+      });
+      const chart = window.largeOrgChart;
+      const result = document.getElementById('jump-result');
+      const input = document.getElementById('target-id');
+      const path = document.getElementById('node-path');
+      const emptyPath = path.textContent;
+      chart.chart.addEventListener('selectionchange.orgchart', event => {
+        const selected = event.detail.data;
+        result.value = '';
+        if (!selected) {
+          path.textContent = emptyPath;
+          return;
+        }
+        input.value = selected.id;
+        const nodes = [];
+        for (let node = selected; node; node = chart.getParent(node.id)) nodes.push(node);
+        path.replaceChildren('Path:');
+        for (const node of nodes.reverse()) {
+          if (node === selected) {
+            const current = document.createElement('span');
+            current.setAttribute('aria-current', 'location');
+            current.textContent = node.name;
+            path.append(current);
+          } else {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = node.name;
+            button.onclick = () => jumpTo(node.id);
+            path.append(button, '\u203a');
+          }
+        }
+      });
+      document.getElementById('jump').onsubmit = event => {
+        event.preventDefault();
+        const value = input.value.trim();
+        jumpTo(/^\d+$/.test(value) ? 'n' + value : value);
+      };
+      function jumpTo(id) {
+        if (!id) {
+          result.value = 'Enter a node ID.';
+          return;
+        }
+        try {
+          if (!chart.centerNode(id)) {
+            result.value = `${id} is hidden. Expand its branch first.`;
+            return;
+          }
+        } catch (error) {
+          if (!(error instanceof RangeError)) throw error;
+          result.value = error.message;
+          return;
+        }
+        chart.selectNode(id);
+        input.value = id;
+        result.value = `Centered ${id}`;
+      }
+      document.getElementById('reset-view').onclick = () => {
+        chart.resetView();
+        chart.clearSelection();
+        result.value = '';
+      };
+    });
+  </script>
+</body>
+</html>
