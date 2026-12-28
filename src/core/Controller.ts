@@ -3,9 +3,11 @@ import { type RuntimeChart } from './ChartState';
 import { getElement, getState, setState } from './Elements';
 import { lifecycleMethods } from './Lifecycle';
 import { datasourceMethods } from './NodeAPI';
+import { InteractionState } from './InteractionState';
 import { dragDropMethods, externalDropMethods } from '../interactions/DragDrop';
 import { viewportMethods } from '../interactions/Viewport';
-import { visibilityMethods } from '../interactions/Visibility';
+import { controlMethods } from '../renderers/DOMControls';
+import { nodeOperations } from '../renderers/RendererFactory';
 import { compareGraphs } from '../models/GraphData';
 import { isPlainObject } from '../models/TreeData';
 import { renderingMethods } from '../renderers/DOMBuilder';
@@ -31,6 +33,9 @@ export const ChartConstructor = function (this: RuntimeChart | void, ...args: Or
     this.opts = opts || {};
   }
   this.chart = null;
+  // Detached legacy HTMLElement calls are supported before init and after destroy.
+  Object.defineProperty(this, 'nodeOperations', { get: () => nodeOperations(this) });
+  this.interaction = new InteractionState();
   this.exportButtonElement = null;
   this.defaultOptions = {
     'icons': {
@@ -82,7 +87,7 @@ if (__orgchartCommonJS) {
 }
 
 export const methods = { ...lifecycleMethods, ...minimapMethods, ...viewportMethods, ...datasourceMethods,
-  ...visibilityMethods, ...dragDropMethods, ...externalDropMethods, ...renderingMethods, ...exportMethods };
+  ...controlMethods, ...dragDropMethods, ...externalDropMethods, ...renderingMethods, ...exportMethods };
 ChartConstructor.prototype = { constructor: ChartConstructor, ...methods satisfies Omit<OrgChart, 'chart' | 'chartContainer'> };
 
 export const controller = Object.assign(ChartConstructor, { compareGraphs });

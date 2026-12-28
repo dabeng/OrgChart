@@ -113,9 +113,12 @@
       if (path.dataset.kind === 'matrix') {
         group.append(...routing.directionSymbol(parts, getComputedStyle(path).stroke));
       }
-      group.append(routing.svgNode('path', { class: 'graph-hit', d: route?.hit ?? path.getAttribute('d'), fill: 'none',
+      const hit = routing.svgNode('path', { class: 'graph-hit', d: route?.hit ?? path.getAttribute('d'), fill: 'none',
         stroke: 'transparent', 'stroke-width': 12, 'data-edge': key,
-        'data-oc-from': path.dataset.from, 'data-oc-to': path.dataset.to }));
+        'data-oc-from': path.dataset.from, 'data-oc-to': path.dataset.to });
+      hit.addEventListener('pointerenter', () => ink.classList.add('builder-hover-line'));
+      hit.addEventListener('pointerleave', () => ink.classList.remove('builder-hover-line'));
+      group.append(hit);
     }
     layer.append(group);
     for (const [key, { ink }] of rendered) {
@@ -336,6 +339,7 @@
     clearBoxSelection();
     if (event.pointerType === 'mouse' && !marquee && !connection && !paletteDrag && !source &&
       nodeButton.ariaPressed !== 'true' && !event.target.closest(`.node, ${lineTarget}`)) {
+      chart.clearSelection();
       workspace.focus({ preventScroll: true });
       marquee = { id: event.pointerId, x: event.clientX, y: event.clientY, start: boxPoint(event) };
       workspace.setPointerCapture(event.pointerId);

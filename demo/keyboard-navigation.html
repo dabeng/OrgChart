@@ -12,7 +12,8 @@
 <body>
   <section class="demo-notes">
     <h1>Explore a chart without a mouse</h1>
-    <p>Use <kbd>Tab</kbd> or <kbd>Shift</kbd> + <kbd>Tab</kbd> to enter or leave the chart.
+    <p>This DOM demo has one Tab stop for the entire chart.
+      Use <kbd>Tab</kbd> or <kbd>Shift</kbd> + <kbd>Tab</kbd> to enter or leave the chart.
       Press <kbd>Enter</kbd> or <kbd>Space</kbd> on a card to expand or collapse its reports.</p>
     <p>Use <kbd>&uarr;</kbd> to move to the manager, <kbd>&darr;</kbd> to move to the first visible report,
       and <kbd>&larr;</kbd> / <kbd>&rarr;</kbd> to move between visible cards under the same manager.</p>
@@ -27,7 +28,7 @@
         { id: 'platform', name: 'Platform' }, { id: 'product', name: 'Product' }
       ] }
     });
-    window.demoChart = orgchart;
+    // Navigation binds to these DOM cards, so don't opt into the shared renderer switcher.
     const chart = orgchart.chart;
     const cards = [...chart.querySelectorAll('.node')];
     let activeCard = cards[0];

@@ -5,10 +5,10 @@ import {
   templateParts
 } from '../core/Elements';
 import { mergeObjects, type Branches } from '../core/Options';
-import { snapshotOf } from '../models/Hierarchy';
+import { describeCard, describeTemplate } from './Drawing';
 import { compactColumns, usesCompactLayout } from '../models/LayoutRules';
 import { isFamilySource } from '../models/TreeData';
-import { cardStyle, styleCard } from './CardStyle';
+import { styleCard } from './CardStyle';
 import { placeFamilyGroups } from './DOMFamily';
 
 export const renderingMethods = {
@@ -43,7 +43,7 @@ export const renderingMethods = {
     }
 
     if (opts.nodeTemplate) {
-      nodeMarkupParts.push(markup ?? opts.nodeTemplate(data));
+      nodeMarkupParts.push(describeTemplate(data, opts.nodeTemplate, markup).html);
     } else {
       nodeMarkupParts.push(`<div class="title">${titleMarkupParts.join('')}</div>`);
       if (typeof opts.nodeContent !== 'undefined') {
@@ -71,14 +71,15 @@ export const renderingMethods = {
     const surface = nodeElement.appendChild(getDocument().createElement('span'));
     surface.className = 'node-surface';
     surface.setAttribute('aria-hidden', 'true');
+    const description = describeCard(data, opts);
     if (!opts.nodeTemplate) {
       const title = nodeElement.querySelector(':scope > .title');
       if (!title) throw new Error('Default node template is missing its title');
-      renderFieldText(title, data[opts.nodeTitle]);
+      renderFieldText(title, description.title);
       if (typeof opts.nodeContent !== 'undefined') {
         const content = nodeElement.querySelector(':scope > .content');
         if (!content) throw new Error('Default node template is missing its content');
-        renderFieldText(content, data[opts.nodeContent]);
+        renderFieldText(content, description.content);
       }
     }
     //
@@ -93,7 +94,7 @@ export const renderingMethods = {
     }
 
     // allow user to append dom modification after finishing node create of orgchart
-    if (opts.nodeStyle) styleCard(nodeElement, cardStyle(opts.nodeStyle(snapshotOf(data))));
+    if (opts.nodeStyle) styleCard(nodeElement, description.colors);
     if (opts.createNode) {
       opts.createNode(nodeElement, data);
     }
@@ -106,7 +107,7 @@ export const renderingMethods = {
     const opts = this.options;
     const hierarchyElement = getElement(hierarchyEl);
     const nodeElement = getElement(nodeEl);
-    const isHidden = (this.tree ?? this.domFamily)?.isClosed(data, level) ?? (level + 1 > opts.visibleLevel || data.collapsed);
+    const isHidden = this.tree?.isClosed(data, level) ?? (level + 1 > opts.visibleLevel || data.collapsed);
     const isCompactLayout = usesCompactLayout(data, opts, level);
     let nodesLayerElement: HTMLUListElement | undefined;
 
@@ -132,19 +133,19 @@ export const renderingMethods = {
       }
       if (((opts.verticalLevel && level + 1 === opts.verticalLevel) || data.hybrid)
         && !hierarchyElement.closest('.vertical')) {
-          if (!this.domFamily) nodesLayerElement.classList.add('vertical');
+          if (!this.tree?.family) nodesLayerElement.classList.add('vertical');
       }
-      if (this.domFamily) nodesLayerElement.classList.add('family-stack');
+      if (this.tree?.family) nodesLayerElement.classList.add('family-stack');
       hierarchyElement.appendChild(nodesLayerElement);
     } else if (isCompactLayout) {
       if (nodeElement && nodeElement.classList) {
         nodeElement.classList.add('compact');
-        if ((this.tree ?? this.domFamily)?.collapsed.get(data) === false) nodeElement.classList.add('looseMode');
+        if (this.tree?.collapsed.get(data) === false) nodeElement.classList.add('looseMode');
       }
       if (Array.isArray(data.children[0])) {
         nodesLayerElement = getDocument().createElement('ul');
         nodesLayerElement.className = 'nodes compact-family';
-        if (this.domFamily?.collapsed.get(data) !== false) nodesLayerElement.classList.add('hidden');
+        if (this.tree?.collapsed.get(data) !== false) nodesLayerElement.classList.add('hidden');
         nodesLayerElement.style.setProperty('--compact-columns', String(Math.ceil(Math.sqrt(data.children.length))));
         hierarchyElement.appendChild(nodesLayerElement);
       }

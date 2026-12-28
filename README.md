@@ -8,6 +8,18 @@
 
 ## [Demos](https://dabeng.github.io/OrgChart/)
 
+## Local validation
+
+Both renderers use the same tree and family models, implement the same node operations and project selection from the chart's interaction state. Browser-specific controls and legacy element calls stay in the adapters. Card surfaces and Graph crossing gaps are described once for DOM, Canvas and structural SVG. Graph export uses the routed strokes, not the live SVG attributes. The tests cover custom ID `0`, stale CSS marks, selection across renderer switches and crossing versus junction geometry.
+
+The Canvas family Cypress suite checks that left and right sibling controls remain independent across renderer switches. Canvas resolves these controls against the hovered member, not the temporary overlay.
+
+SVG and Canvas connectors default to 1px, including previews and selected lines. The SVG builder uses a transparent 12px hit area for easier pointing. Hover and selection change the line color, not its width.
+
+- `npm run test:package` builds and unpacks an actual npm tarball without publishing. It checks CommonJS, Node ESM, legacy paths, consumer types, CSS and browser bundles, including lazy dependencies.
+- `npm run benchmark` compares 1,000-node DOM and Canvas initialization and synchronous 100-edit batches, then checks million-node Canvas lookup, centering, Worker execution and native card virtualization across four shapes. Each case warms up once and reports the median of three Chromium runs in `.build/benchmark.json`.
+- Save that JSON separately and run `npm run benchmark -- baseline.json` on comparable hardware. Initialization, batch or lookup time exceeding its baseline by more than both 30% and 5 ms fails the check. Data generation is reported separately.
+
 ## What it can do
 
 OrgChart is a browser component for building, exploring and maintaining organization charts, family trees and other hierarchical relationships. It covers the full workflow from loading records to editing a tree, tracing a relationship and sharing the result.

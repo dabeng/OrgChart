@@ -28,7 +28,9 @@
 
 DOM 和 Canvas 共用編輯命令。復原和重做結構變更時會保留圖表根元素和渲染器，不重新初始化圖表。版面仍可能重新計算，節點卡片或圖層可能被替換，請使用 ID 或 NodeRef。
 
-監聽容器上的 `changeset.orgchart`，以 `detail.source` 和 `detail.changes` 取得來源與操作。同步批次在最外層結束時將已完成的編輯合併為一步，先交給渲染器，再通知一次監聽器。回呼拋錯時也會處理已完成的編輯。DOM 編輯保持同步。`workerLayout: true` 將固定尺寸 Canvas 一般樹的首次幾何計算交給 Worker，請等待 `initCompleted`；不支援時回退主執行緒。
+監聽容器上的 `changeset.orgchart`，以 `detail.source` 和 `detail.changes` 取得來源與操作。同步批次在最外層結束時將已完成的編輯合併為一步，先交給渲染器，再通知一次監聽器。回呼拋錯時也會處理已完成的編輯。DOM 編輯保持同步。
+
+`workerLayout: true` 適用於固定尺寸 Canvas 初始化、展開摺疊、篩選及樹形結構編輯。Graph 由 Worker 計算已排序層級的橫座標，連線、碰撞判斷和剪貼簿提交仍在主執行緒。首次初始化請等待 `initCompleted`。後續 `layout.orgchart` 事件的 `detail.reason` 為 `visibility`、`filter` 或 `edit`，`detail.worker` 表示是否採用背景結果。新請求取代舊任務；立即定位或匯出時會同步完成待處理的佈局（`detail.synchronous`）。自動測量、分支隔離、視口遷移和 Worker 不可用時使用主執行緒。
 
 `exportSVG(filename?)` 回傳結構向量圖，不複製 HTML 或圖片。`exportTiles({width, height, onTile})` 逐塊交付畫布，`exportPages({width, height, margin, orientation})` 使用 jsPDF 分頁下載，可能切開節點。兩者支援 `signal` 與 `onProgress(done, total)`。`nodeStyle` 可設定框線、圓角、陰影、字型與互動色彩；`connectorStyle` 設定連線，Canvas 一般樹橫排另支援直線與貝茲曲線。
 
@@ -50,6 +52,8 @@ DOM 和 Canvas 共用編輯命令。復原和重做結構變更時會保留圖�
 **圖表剪貼簿。** 啟用 `graphClipboard: true`（`graphDraggable: true` 時預設開啟）後，Ctrl/⌘ 點選可混選卡片和文字方塊，整組拖曳保持間距。Ctrl/⌘ + C/X/V 或 `copySelection()`、`cutSelection()`、`pasteSelection()` 只攜帶選取卡片之間的邊。按 Delete 或呼叫 `deleteSelection()` 只刪除選取項目及其關聯邊，保留未選取的下屬，不覆蓋剪貼簿。切換引擎保留卡片多選和複製內容。Canvas 使用目前的選取範圍，不接受直接傳入的 DOM 元素。
 
 **[雙引擎對照範例](../demo/renderer-switch.html)。** Canvas 原生繪製卡片和連線。以滑鼠右鍵點選連線時，選單回呼收到 `ctx.type === 'edge'` 和關係資料副本 `ctx.edge`。文字方塊使用隨圖平移、縮放的可編輯 HTML 覆蓋層。匯出點陣圖時繪製純文字，不重現任意 HTML 或 CSS。
+
+請透過圖表 API 讀取選取狀態，不要查詢 CSS 類別。圖表統一管理選取，切換渲染器時保留選取。為相容舊版 Graph 框選，DOM 適配器增量接收卡片和文字方塊的 `.selected` 變更，同一輪操作中立即讀取也能生效。Canvas 與 SVG 共用文字和裝飾佈局；結構化 SVG 不包含外部圖片和互動式 HTML 控制項。
 
 **切換引擎。** 只改變 `renderer` 時，保留圖的選取節點、收合狀態和縮放比例，不重複觸發 `selectionchange.orgchart`。選取卡片在容器內的位置保持不變；沒有可見的選取節點時，以第一個根節點定位。因收合而隱藏的節點仍保留選取狀態。
 

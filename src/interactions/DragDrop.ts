@@ -42,7 +42,7 @@ function dropIntent(chart: ActiveChart, target: HTMLElement, point: { clientX?: 
   const coord = screenY ? point.clientY : point.clientX;
   const size = screenY ? r.height : r.width;
   if (coord === undefined || !size) return inside;
-  const siblings = chart.domFamily ? chart.getParent(source) === chart.getParent(target) : sortablePair(source, target);
+  const siblings = chart.tree?.family ? chart.getParent(source) === chart.getParent(target) : sortablePair(source, target);
   return resolveDrop((coord - (screenY ? r.top : r.left)) / size, chart.options.draggable,
     siblings, verticalList, reverse);
 }
@@ -293,7 +293,7 @@ export const dragDropMethods = {
     setState(chartElement, 'dragged', draggedNodeEl);
     const source = draggedRoot && getState(draggedRoot, 'sourceData');
     const parent = draggedParentNodeEl && getState(draggedParentNodeEl, 'sourceData');
-    const family = this.domFamily;
+    const family = this.tree?.family ? this.tree : undefined;
     findAll(chartElement, '.node').forEach(function (node) {
       node.classList.remove('allowedDrop');
       if (family && source) {
@@ -405,8 +405,8 @@ export const dragDropMethods = {
       const source = getState(draggedEl, 'sourceData');
       const target = getState(dropZoneEl, 'sourceData');
       const parent = draggedParentNodeEl && getState(draggedParentNodeEl, 'sourceData');
-      if (this.domFamily) {
-        commitFamily = this.domFamily.familyDrop(source, target, position);
+      if (this.tree?.family) {
+        commitFamily = this.tree.familyDrop(source, target, position);
         if (!commitFamily) return;
       } else if (source && target && !allowsDrop(this.options, source, parent, target)) return;
       const triggeredDropEvent = nodeDropEvent(this, source, parent, target, {

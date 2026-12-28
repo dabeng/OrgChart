@@ -1,5 +1,5 @@
-import { CanvasScene, type CanvasBox, type CanvasNode } from './CanvasLayout';
-import { graphDash } from './GraphGeometry';
+import { LayoutScene, type LayoutBox, type LayoutNode } from '../layout/LayoutEngine';
+import { drawEdge, drawRoute, legendStroke, verticalSegments } from './Drawing';
 
 interface CanvasDrawFrame {
   connector?: import('../orgchart').ConnectorStyle;
@@ -10,14 +10,16 @@ interface CanvasDrawFrame {
 export type ConnectionPen = Pick<CanvasRenderingContext2D, 'fillStyle' | 'fillRect' | 'beginPath' | 'moveTo' | 'lineTo' |
   'bezierCurveTo' | 'quadraticCurveTo' | 'stroke' | 'setLineDash' | 'font' | 'textAlign' | 'fillText'>;
 
-export function drawCanvasScene(ctx: ConnectionPen, scene: CanvasScene, layout: CanvasBox, frame: CanvasDrawFrame,
-  card: (node: CanvasNode, x: number, y: number, level: number, parent?: CanvasBox) => void) {
+const crossings = new WeakMap<LayoutScene, { revision: number; verticals: ReturnType<typeof verticalSegments> }>();
+
+export function drawCanvasScene(ctx: ConnectionPen, scene: LayoutScene, layout: LayoutBox, frame: CanvasDrawFrame,
+  card: (node: LayoutNode, x: number, y: number, level: number, parent?: LayoutBox) => void) {
   const { links, graphLines, dashedLines, legendItems, center } = scene;
   const { width, height, row, column, indent, gutter, levelGap } = scene.metrics;
   const { left, right, top, bottom, scale, labels, line, text, legendFont } = frame;
 
 
-  function draw(box: CanvasBox, x: number, y: number) {
+  function draw(box: LayoutBox, x: number, y: number) {
     if (x > right || x + box.width < left || y > bottom || y + box.height < top) return;
     const cx = x + center(box);
     card(box.node, cx, y, box.level, box.parent);
@@ -66,18 +68,7 @@ export function drawCanvasScene(ctx: ConnectionPen, scene: CanvasScene, layout: 
       if (y + height + gutter <= bottom && y + levelGap - gutter >= top) for (let i = start; i < stop; i++) {
         const x1 = cx, y1 = y + height + gutter;
         const x2 = childX(i), y2 = childY(i) - gutter;
-        ctx.moveTo(x1, y1);
-        if (route === 'straight') ctx.lineTo(x2, y2);
-        else if (route === 'bezier') ctx.bezierCurveTo(x1, split, x2, split, x2, y2);
-        else {
-          const r = Math.min(frame.connector?.radius ?? 0, Math.abs(x2 - x1) / 2, split - y1, y2 - split);
-          const dx = Math.sign(x2 - x1) * r;
-          ctx.lineTo(x1, split - r);
-          ctx.quadraticCurveTo(x1, split, x1 + dx, split);
-          ctx.lineTo(x2 - dx, split);
-          ctx.quadraticCurveTo(x2, split, x2, split + r);
-          ctx.lineTo(x2, y2);
-        }
+        drawEdge(ctx, { kind: 'edge', style: frame.connector, x1, y1, x2, y2, split });
       }
     } else {
       ctx.moveTo(cx, y + height + gutter);
@@ -107,13 +98,18 @@ export function drawCanvasScene(ctx: ConnectionPen, scene: CanvasScene, layout: 
   }
 
   if (scene.kind === 'graph') {
+    let routes = crossings.get(scene);
+    if (!routes || routes.revision !== scene.routeRevision) {
+      routes = { revision: scene.routeRevision, verticals: verticalSegments([...graphLines, ...dashedLines]) };
+      crossings.set(scene, routes);
+    }
+    const { verticals } = routes;
     for (const lines of [graphLines, dashedLines]) {
       if (!lines.length) continue;
-      ctx.setLineDash(lines === dashedLines || frame.connector?.dashed ? graphDash : []);
+      ctx.setLineDash(legendStroke(lines === dashedLines || !!frame.connector?.dashed));
       ctx.beginPath();
       for (const points of lines) {
-        ctx.moveTo(...points[0]);
-        for (let i = 1; i < points.length; i++) ctx.lineTo(...points[i]);
+        drawRoute(ctx, { kind: 'route', points, verticals });
       }
       ctx.stroke();
     }
@@ -124,7 +120,7 @@ export function drawCanvasScene(ctx: ConnectionPen, scene: CanvasScene, layout: 
       ctx.textAlign = 'left';
       ctx.fillStyle = text;
       for (const item of legendItems) {
-        ctx.setLineDash(item.dashed ? graphDash : []);
+        ctx.setLineDash(legendStroke(item.dashed));
         ctx.beginPath();
         ctx.moveTo(item.x, item.y);
         ctx.lineTo(item.x + 24, item.y);

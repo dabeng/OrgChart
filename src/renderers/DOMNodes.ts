@@ -7,20 +7,21 @@ import {
   setState, templateParts, waitForTransition
 } from '../core/Elements';
 import type { NodeAction } from '../core/Options';
-import { toggleDomFamily } from '../interactions/Visibility';
-import { missingId, snapshotOf } from '../models/Hierarchy';
+import { toggleDomFamily } from './DOMControls';
+import { missingId } from '../models/Hierarchy';
 import { isFamilySource } from '../models/TreeData';
 import { collectHierarchy, requireTree } from '../core/TreeAdapter';
-import { cardStyle, styleCard } from './CardStyle';
+import { styleCard } from './CardStyle';
+import { describeCard, describeTemplate } from './Drawing';
 import { setGraphCollapsed } from './DOMGraph';
 
 export function prepareDomCard(chart: RuntimeChart, id: OrgChart.Id, draft: OrgChart.NodeData, patch: OrgChart.NodePatch) {
   const node = renderedNode(chart, id);
   if (!node) throw new RangeError(`Node ID not found: ${id}`);
   const opts = chart.options;
-  const colors = cardStyle(opts.nodeStyle?.(snapshotOf(draft)));
+  const { colors, title: titleText, content: contentText } = describeCard(draft, opts);
   const fragment = opts.nodeTemplate ? node.ownerDocument.createElement('template') : undefined;
-  if (fragment && opts.nodeTemplate) fragment.innerHTML = opts.nodeTemplate(draft);
+  if (fragment && opts.nodeTemplate) fragment.innerHTML = describeTemplate(draft, opts.nodeTemplate).html;
   return () => {
     const keys = Object.keys(patch);
     const updates = patch;
@@ -34,11 +35,11 @@ export function prepareDomCard(chart: RuntimeChart, id: OrgChart.Id, draft: OrgC
     } else {
       if (keys.includes(opts.nodeTitle)) {
         const title = node.querySelector(':scope > .title');
-        if (title) renderFieldText(title, updates[opts.nodeTitle]);
+        if (title) renderFieldText(title, titleText);
       }
       if (opts.nodeContent !== undefined && keys.includes(opts.nodeContent)) {
         const content = node.querySelector(':scope > .content');
-        if (content) renderFieldText(content, updates[opts.nodeContent]);
+        if (content) renderFieldText(content, contentText);
       }
     }
     applyPatch(getState(node, 'nodeData'), updates);
@@ -111,7 +112,7 @@ export const domNodes: NodeOperations & ThisType<ActiveChart> = {
           : !!childContainer && !childContainer.closest('.hidden') && this.getNodeState(nodeElement).visible
       };
     } else if (relation === 'siblings') {
-      const view = this.domFamily?.groupsView;
+      const view = this.tree?.groupsView;
       if (view && (typeof nodeEl !== 'object' || this.options.toggleSiblingsResp)) {
         const groups = view.peers(getState(nodeElement, 'sourceData'));
         return { exist: !!groups.length, visible: !!groups.length && groups.every(group => {
@@ -131,7 +132,7 @@ export const domNodes: NodeOperations & ThisType<ActiveChart> = {
     return { exist: true, visible: !nodeElement.closest('.hidden') && !collapsedCompactAncestor };
   },
   hideParent: function (nodeEl: HTMLElement | OrgChart.Id) {
-    if (this.domFamily) return toggleDomFamily(this, nodeEl, 'parent', true);
+    if (this.tree?.family) return toggleDomFamily(this, nodeEl, 'parent', true);
     requireTree(this);
     const nodeElement = renderedNode(this, nodeEl);
     let parentEl;
@@ -173,7 +174,7 @@ export const domNodes: NodeOperations & ThisType<ActiveChart> = {
     }
   },
   showParent: function (nodeEl: HTMLElement | OrgChart.Id) {
-    if (this.domFamily) return toggleDomFamily(this, nodeEl, 'parent', false);
+    if (this.tree?.family) return toggleDomFamily(this, nodeEl, 'parent', false);
     requireTree(this);
     const orgChart = this;
     const nodeElement = renderedNode(this, nodeEl);
@@ -229,7 +230,7 @@ export const domNodes: NodeOperations & ThisType<ActiveChart> = {
       return;
     }
 
-    (this.tree ?? this.domFamily)?.recordCollapse(nodeElement, true);
+    this.tree?.recordCollapse(nodeElement, true);
     if (hierarchyElement) {
       hierarchyElement.classList.add('isChildrenCollapsed');
     }
@@ -293,7 +294,7 @@ export const domNodes: NodeOperations & ThisType<ActiveChart> = {
       return;
     }
 
-    (this.tree ?? this.domFamily)?.recordCollapse(nodeElement, false);
+    this.tree?.recordCollapse(nodeElement, false);
     if (hierarchyElement) {
       hierarchyElement.classList.remove('isChildrenCollapsed');
     }
@@ -332,7 +333,7 @@ export const domNodes: NodeOperations & ThisType<ActiveChart> = {
     }
   },
   hideSiblings: function (nodeEl: HTMLElement | OrgChart.Id, direction?: 'left' | 'right') {
-    if (this.domFamily && (typeof nodeEl !== 'object' || this.options.toggleSiblingsResp)) {
+    if (this.tree?.family && (typeof nodeEl !== 'object' || this.options.toggleSiblingsResp)) {
       return toggleDomFamily(this, nodeEl, 'siblings', true, direction);
     }
     requireTree(this);
@@ -457,7 +458,7 @@ export const domNodes: NodeOperations & ThisType<ActiveChart> = {
     }
   },
   showSiblings: function (nodeEl: HTMLElement | OrgChart.Id, direction?: 'left' | 'right') {
-    if (this.domFamily && (typeof nodeEl !== 'object' || this.options.toggleSiblingsResp)) {
+    if (this.tree?.family && (typeof nodeEl !== 'object' || this.options.toggleSiblingsResp)) {
       return toggleDomFamily(this, nodeEl, 'siblings', false, direction);
     }
     requireTree(this);

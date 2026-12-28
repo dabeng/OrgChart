@@ -3,8 +3,11 @@ import { type RuntimeChart } from '../core/ChartState';
 import { createTriggeredEvent, isElementNode } from '../core/Elements';
 import { graphVertex, indexGraph } from '../models/GraphData';
 import { clampValue } from '../renderers/CanvasView';
-import { graphOverlap, graphPad, type GraphRect, type GraphVertex } from '../renderers/GraphGeometry';
+import { graphOverlap, graphPad, type GraphRect, type GraphVertex } from '../layout/GraphGeometry';
 import { commitGraph } from '../services/History';
+import { changeGraphSelection, changeSelection } from '../core/NodeRef';
+import { clipboardItem, graphSelection, markSelection, registerNote } from '../renderers/SelectionProjection';
+export { clipboardItem } from '../renderers/SelectionProjection';
 
 export function createTextBox(chart: RuntimeChart, root: HTMLElement, { x, y, text = '', width = 192, height = 64 }: OrgChart.TextBox, pasted = false) {
   if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0 || typeof text !== 'string') {
@@ -23,6 +26,7 @@ export function createTextBox(chart: RuntimeChart, root: HTMLElement, { x, y, te
     layer.style.minHeight = `${Math.max(parseFloat(layer.style.minHeight) || 0, y + height)}px`;
   }
   const box = layer.appendChild(doc.createElement('div'));
+  registerNote(chart, box);
   box.className = 'oc-text-box';
   box.tabIndex = 0;
   box.setAttribute('aria-label', 'Text box. Press Enter to edit.');
@@ -45,10 +49,10 @@ export function createTextBox(chart: RuntimeChart, root: HTMLElement, { x, y, te
     box.classList.add('editing');
     editor.focus({ preventScroll: true });
   }
-  box.addEventListener('focusin', () => box.classList.add('selected'));
+  box.addEventListener('focusin', () => markSelection(chart, box, true));
   box.addEventListener('focusout', event => {
     if (event.relatedTarget === box || event.relatedTarget === editor) return;
-    box.classList.remove('selected');
+    markSelection(chart, box, false);
     if (!editor.value.trim() && layer.isConnected) chart.removeTextBox(box);
   });
   editor.addEventListener('blur', () => box.classList.remove('editing'));
@@ -102,45 +106,45 @@ export interface GraphClipboard {
   cut: boolean;
   offset: number;
 }
-export const clipboardItem = ':is(.graph-stage > .node, .oc-text-layer > .oc-text-box)';
 export const editingControl = 'input, textarea, select, button, a, [contenteditable], [role="textbox"]';
-
-export function graphSelection(root: HTMLElement) {
-  const items = Array.from(root.querySelectorAll<HTMLElement>(`${clipboardItem}.selected:not(.hidden)`));
-  if (!items.length) {
-    const active = root.querySelector<HTMLElement>('.graph-stage > .node.graph-selected:not(.hidden)');
-    if (active) items.push(active);
-  }
-  return items;
-}
 
 export function clearGraphMultiSelection(chart: RuntimeChart) {
   if (!chart.graph || !chart.chart) return;
-  chart.rendererView?.selectIds([]);
-  for (const item of graphSelection(chart.chart)) item.classList.remove('selected');
+  changeGraphSelection(chart, []);
+  for (const item of graphSelection(chart, chart.chart)) markSelection(chart, item, false);
 }
 
-export function bindClipboard(chart: RuntimeChart, root: HTMLElement, container: HTMLElement) {
-  root.tabIndex = -1;
+export function bindCardSelection(chart: RuntimeChart, root: HTMLElement) {
   root.addEventListener('pointerdown', event => {
-    if (chart.canvasTree || event.button || !isElementNode(event.target) || event.target.closest(editingControl)) return;
+    if (event.button || !isElementNode(event.target) || event.target.closest(editingControl)) return;
     const item = event.target.closest<HTMLElement>(clipboardItem);
     if (item && (event.ctrlKey || event.metaKey)) {
-      const selected = new Set(graphSelection(root));
+      const selected = new Set(graphSelection(chart, root));
       if (!selected.delete(item)) selected.add(item);
       event.preventDefault();
       event.stopPropagation();
       root.focus({ preventScroll: true });
-      item.classList.remove('selected');
-      for (const el of selected) el.classList.add('selected');
+      markSelection(chart, item, false);
+      const ids: string[] = [];
+      for (const el of selected) {
+        if (el.matches('.node')) ids.push(el.id);
+        else markSelection(chart, el, true);
+      }
+      changeSelection(chart);
+      changeGraphSelection(chart, ids);
     } else {
-      for (const el of graphSelection(root)) el.classList.remove('selected');
+      clearGraphMultiSelection(chart);
     }
   }, true);
   root.addEventListener('click', event => {
     if ((event.ctrlKey || event.metaKey) && isElementNode(event.target) &&
       !event.target.closest(editingControl) && event.target.closest(clipboardItem)) event.stopImmediatePropagation();
   }, true);
+}
+
+export function bindClipboard(chart: RuntimeChart, root: HTMLElement, container: HTMLElement) {
+  root.tabIndex = -1;
+  chart.rendererView?.browser.bindClipboardPointer();
   function keydown(event: KeyboardEvent) {
     const target = event.target;
     if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
@@ -150,7 +154,7 @@ export function bindClipboard(chart: RuntimeChart, root: HTMLElement, container:
     const deleting = key === 'delete' && !event.ctrlKey && !event.metaKey;
     if (!deleting && !(event.ctrlKey || event.metaKey)) return;
     if (key === 'v' ? !chart.canPaste() : (!deleting && !['c', 'x'].includes(key)) ||
-      !graphSelection(root).length && !chart.rendererView?.clipboardIds(new Set(), false).length) return;
+      !graphSelection(chart, root).length && !chart.rendererView?.clipboardIds().length) return;
     event.preventDefault();
     if (event.repeat) return;
     if (deleting) chart.deleteSelection();
@@ -186,8 +190,8 @@ function commitClipboardGraph(chart: RuntimeChart, data: OrgChart.GraphData) {
 export function storeSelection(chart: RuntimeChart, action: 'copy' | 'cut' | 'delete', items?: HTMLElement[]) {
   const root = chart.chart;
   if (!root || !chart.graph || !chart.disposeClipboard || !chart.rendererView) return false;
-  const selected = new Set(items ?? graphSelection(root));
-  const cards = new Set(chart.rendererView.clipboardIds(selected, !!items));
+  const selected = new Set(items ?? graphSelection(chart, root));
+  const cards = new Set(chart.rendererView.clipboardIds(items?.filter(item => item.matches('.node')).map(item => item.id)));
   let count = cards.size;
   for (const item of selected) {
     if (item.closest('.orgchart') !== root || !item.matches(`${clipboardItem}:not(.hidden)`)) throw new Error('Invalid clipboard selection');
@@ -312,10 +316,10 @@ export function pasteGraphSelection(chart: RuntimeChart, point?: OrgChart.GraphP
   if (clip.nodes.length && !commitClipboardGraph(chart, data)) return false;
   const root = chart.chart;
   root.focus({ preventScroll: true });
-  for (const el of graphSelection(root)) el.classList.remove('selected');
-  chart.rendererView?.selectIds(Array.from(ids.values(), String));
+  for (const el of graphSelection(chart, root)) markSelection(chart, el, false);
+  changeGraphSelection(chart, Array.from(ids.values(), String));
   for (const box of clip.boxes) {
-    createTextBox(chart, root, { ...box, x: box.x + dx, y: box.y + dy }, true).classList.add('selected');
+    markSelection(chart, createTextBox(chart, root, { ...box, x: box.x + dx, y: box.y + dy }, true), true);
   }
   if (clip.cut) chart.clipboard = undefined;
   else if (!point) clip.offset = dy;

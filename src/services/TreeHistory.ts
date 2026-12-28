@@ -104,7 +104,7 @@ export function captureTreeEdit(chart: RuntimeChart, action: TreeAction, target:
   position?: OrgChart.SiblingPosition) {
   const list = roots(chart.datasource);
   const grouped = Array.isArray(chart.datasource);
-  const model = chart.tree ?? chart.domFamily;
+  const model = chart.tree;
   let node: Node;
   let path: Path;
   if (typeof target === 'object') {

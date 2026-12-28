@@ -1,7 +1,8 @@
 import { type RuntimeChart } from '../core/ChartState';
-import { findAll, getDocument, getState, getWindow, isElementNode, isVisibleElement, setState } from '../core/Elements';
+import { findAll, getDocument, getState, getWindow, isVisibleElement, setState } from '../core/Elements';
 import { wheelScale } from '../interactions/Viewport';
 import { clampValue } from '../renderers/CanvasView';
+import { overviewCard } from '../renderers/Drawing';
 
 function isTransparentColor(colorValue: string) {
   const normalizedColor = (colorValue || '').replace(/\s+/g, '').toLowerCase();
@@ -77,12 +78,12 @@ export function renderMinimapNodes(chartElement: HTMLElement, minimapContentElem
     const minimapNodeElement = getDocument().createElement('div');
     const nodeTop = (nodeRect.top - chartRect.top) / chartScale;
 
+    const card = overviewCard(Math.max((nodeRect.left - chartRect.left) / chartScale, 0),
+      Math.max(nodeTop + ((nodeRect.height / chartScale - MINIMAP_NODE_HEIGHT) / 2), 0),
+      Math.max(nodeRect.width / chartScale, 6), MINIMAP_NODE_HEIGHT, getMinimapNodeColor(nodeElement));
     minimapNodeElement.className = 'orgchart-minimap-node';
-    minimapNodeElement.style.left = Math.max((nodeRect.left - chartRect.left) / chartScale, 0) + 'px';
-    minimapNodeElement.style.top = Math.max(nodeTop + ((nodeRect.height / chartScale - MINIMAP_NODE_HEIGHT) / 2), 0) + 'px';
-    minimapNodeElement.style.width = Math.max(nodeRect.width / chartScale, 6) + 'px';
-    minimapNodeElement.style.height = MINIMAP_NODE_HEIGHT + 'px';
-    minimapNodeElement.style.backgroundColor = getMinimapNodeColor(nodeElement);
+    Object.assign(minimapNodeElement.style, { left: `${card.x}px`, top: `${card.y}px`, width: `${card.width}px`,
+      height: `${card.height}px`, backgroundColor: card.color });
     fragment.appendChild(minimapNodeElement);
   });
 
@@ -146,37 +147,7 @@ export const minimapMethods = {
     chartContainerElement.addEventListener('scroll', minimapViewportChangeBoundHandler);
     getWindow().addEventListener('resize', minimapViewportChangeBoundHandler);
 
-    if (!this.canvasTree && typeof getWindow().MutationObserver !== 'undefined') {
-      minimapMutationObserver = new (getWindow().MutationObserver)(function (mutations) {
-        const controlsSelector = '.edge, .toggleBtn, .backToCompactSymbol, .backToLooseSymbol';
-        const needsRefresh = mutations.some(function (mutation) {
-          if (mutation.type === 'childList') {
-            return Array.from(mutation.addedNodes).concat(Array.from(mutation.removedNodes)).some(function (node) {
-              return !isElementNode(node) || !node.matches(controlsSelector);
-            });
-          }
-          if (!isElementNode(mutation.target) || mutation.target.matches(controlsSelector)) {
-            return false;
-          }
-          const layoutClasses = function (value: string | null) {
-            return (value || '').split(/\s+/).filter(function (className) {
-              return className && !['controls-active', 'focused', 'allowedDrop', 'currentDropTarget'].includes(className);
-            }).sort().join(' ');
-          };
-          return layoutClasses(mutation.oldValue) !== layoutClasses(mutation.target.getAttribute('class'));
-        });
-        if (needsRefresh) {
-          orgChart.scheduleMinimapUpdate(true);
-        }
-      });
-      minimapMutationObserver.observe(chartElement, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeOldValue: true,
-        attributeFilter: ['class']
-      });
-    }
+    minimapMutationObserver = this.rendererView?.browser.observeOverview(() => orgChart.scheduleMinimapUpdate(true));
     if (typeof getWindow().ResizeObserver !== 'undefined') {
       minimapResizeObserver = new (getWindow().ResizeObserver)(function () {
         orgChart.scheduleMinimapUpdate(true);
@@ -418,7 +389,7 @@ export const minimapMethods = {
     const minimapOffsetX = (stageWidth - contentWidth * minimapScale) / 2;
     const minimapOffsetY = (stageHeight - contentHeight * minimapScale) / 2;
     if (forceRefresh || !minimapContentElement.firstElementChild) {
-      renderer.renderOverview(minimapContentElement, minimapScale);
+      renderer.browser.renderOverview(minimapContentElement, minimapScale);
     }
     const minimapElement = getState(chartElement, 'minimapElement');
     minimapElement.style.transform = 'translate(' + chartContainerElement.scrollLeft + 'px, ' + chartContainerElement.scrollTop + 'px)';

@@ -860,7 +860,7 @@ var init_CanvasView = __esm({
   }
 });
 
-// src/renderers/GraphGeometry.ts
+// src/layout/GraphGeometry.ts
 function orderGraphRanks(ranks) {
   const sweep = (down) => {
     for (let i = 0; i < ranks.length; i++) {
@@ -1098,7 +1098,7 @@ function placeGraph(baseRects, routePaths, horizontal, preview) {
 }
 var graphClearance, graphSegments, graphOverlap, graphBlocked, graphPad, graphDash;
 var init_GraphGeometry = __esm({
-  "src/renderers/GraphGeometry.ts"() {
+  "src/layout/GraphGeometry.ts"() {
     "use strict";
     graphClearance = 8;
     graphSegments = (points) => points.slice(1).flatMap((b, i) => {
@@ -1113,6 +1113,27 @@ var init_GraphGeometry = __esm({
 });
 
 // src/core/Changes.ts
+function projectChanges(chart, detail) {
+  const state = chart.interaction;
+  if (detail.changes.some((change) => change.kind === "replace" || detail.source !== "edit" && !change.fields)) {
+    const id = state.selected?.[chart.options.nodeId];
+    state.replaceGraph([]);
+    state.focus = void 0;
+    state.select();
+    if (detail.source !== "edit" && (typeof id === "string" || typeof id === "number")) {
+      if (chart.graph) state.select(chart.graph.byId.get(String(id))?.data);
+      else if (chart.tree) {
+        try {
+          const path = chart.tree.locate(id);
+          state.select(path[path.length - 1]);
+        } catch (error) {
+          if (!(error instanceof RangeError)) throw error;
+        }
+      }
+    }
+  }
+  chart.rendererView?.applyChanges(detail);
+}
 function publishChanges(chart, changes, source = "edit") {
   if (!changes.length) return;
   if (chart.changes) {
@@ -1120,7 +1141,32 @@ function publishChanges(chart, changes, source = "edit") {
     return;
   }
   const detail = { source, changes };
-  chart.rendererView?.applyChanges(detail);
+  const tree = chart.tree;
+  const removing = tree && changes.some((change) => change.kind === "remove" || source !== "edit" && !change.fields);
+  const pruned = removing && chart.interaction.prune((id) => {
+    try {
+      tree.locate(id);
+      return true;
+    } catch (error) {
+      if (error instanceof RangeError) return false;
+      throw error;
+    }
+  });
+  projectChanges(chart, detail);
+  if (removing && chart.interaction.selected) {
+    const selected = chart.interaction.selected;
+    const id = selected[chart.options.nodeId];
+    try {
+      tree.locate(typeof id === "string" || typeof id === "number" ? id : selected);
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      chart.interaction.select();
+    }
+  }
+  if (pruned) chart.chart?.dispatchEvent(createTriggeredEvent(
+    "multiselectionchange.orgchart",
+    { ids: [...chart.interaction.picked.values()] }
+  ));
   notifyChanges(chart, detail);
 }
 function notifyChanges(chart, detail) {
@@ -1237,7 +1283,7 @@ function applyTreeDelta(list, delta) {
 function captureTreeEdit(chart, action, target, position) {
   const list = roots(chart.datasource);
   const grouped = Array.isArray(chart.datasource);
-  const model = chart.tree ?? chart.domFamily;
+  const model = chart.tree;
   let node;
   let path;
   if (typeof target === "object") {
@@ -1385,10 +1431,10 @@ function commitGraph(chart, data) {
   const before = chart.graph.data;
   const detail = { source: "edit", changes: [{ kind: "replace" }] };
   replaceGraph(chart, data);
-  chart.rendererView.applyChanges(detail);
-  if (chart.chart.classList.contains("graph-placement-blocked")) {
+  projectChanges(chart, detail);
+  if (chart.interaction.placementBlocked) {
     replaceGraph(chart, before);
-    chart.rendererView.applyChanges(detail);
+    projectChanges(chart, detail);
     return false;
   }
   if (chart.edits && !chart.edits.busy && chart.graph) {
@@ -1466,7 +1512,7 @@ function replayStructure(chart, commands) {
   if (graph && chart.graph) {
     replaceGraph(chart, graph);
   } else {
-    const model = chart.tree ?? chart.domFamily;
+    const model = chart.tree;
     if (!model) throw new TypeError("Expected a tree during replay");
     model.restore(tree);
   }
@@ -1508,6 +1554,88 @@ var init_History = __esm({
   }
 });
 
+// src/renderers/SelectionProjection.ts
+function registerNote(chart, note) {
+  let elements = noteElements.get(chart);
+  if (!elements) noteElements.set(chart, elements = /* @__PURE__ */ new Map());
+  elements.set(chart.interaction.noteKey(note), note);
+}
+function forgetNote(chart, note) {
+  const key = chart.interaction.noteKey(note);
+  chart.interaction.markNote(note, false);
+  noteElements.get(chart)?.delete(key);
+}
+function releaseNotes(chart) {
+  noteElements.delete(chart);
+  chart.interaction.clearNotes();
+}
+function markSelection(chart, element, selected) {
+  if (element.classList.contains("oc-text-box")) {
+    chart.interaction.markNote(element, selected);
+  } else {
+    const node = chart.graph?.byId.get(element.id)?.data;
+    if (node && chart.nodeIndex.get(node) === element) chart.interaction.markGraph(node, selected);
+  }
+  element.classList.toggle("selected", selected);
+}
+function observeLegacySelection(chart, root) {
+  const state = chart.interaction;
+  const Observer = root.ownerDocument.defaultView?.MutationObserver;
+  if (!Observer || !chart.graph) return;
+  function ingest(records) {
+    for (const { target, oldValue } of records) {
+      if (!isHtmlElement(target) || !root.contains(target)) continue;
+      const selected = target.classList.contains("selected");
+      if (selected === (oldValue ?? "").split(/\s+/).includes("selected") || !target.matches(clipboardItem)) continue;
+      if (target.classList.contains("oc-text-box")) {
+        state.markNote(target, selected);
+      } else {
+        const node = chart.graph?.byId.get(target.id)?.data;
+        if (!node || chart.nodeIndex.get(node) !== target) continue;
+        state.markGraph(node, selected);
+        if (chart.options.enhancedInteractions) {
+          target.setAttribute("aria-selected", String(state.isSelected(target.id, chart.options.nodeId, node)));
+        }
+      }
+    }
+  }
+  const observer = new Observer(ingest);
+  observer.observe(root, { attributes: true, subtree: true, attributeOldValue: true, attributeFilter: ["class"] });
+  state.connectLegacy(() => ingest(observer.takeRecords()));
+  return () => {
+    observer.disconnect();
+    state.connectLegacy();
+  };
+}
+function graphSelection(chart, root) {
+  const state = chart.interaction;
+  const selected = state.selection();
+  const items = [];
+  for (const node of state.graphNodes) {
+    const card = chart.nodeIndex.get(node);
+    if (card && root.contains(card) && !card.classList.contains("hidden")) items.push(card);
+  }
+  for (const key of state.notes) {
+    const box = noteElements.get(chart)?.get(key);
+    if (box && root.contains(box) && !box.classList.contains("hidden")) items.push(box);
+  }
+  const focus = state.focus ?? selected;
+  if (!items.length && focus) {
+    const active = chart.nodeIndex.get(focus);
+    if (active && root.contains(active) && !active.classList.contains("hidden")) items.push(active);
+  }
+  return items;
+}
+var clipboardItem, noteElements;
+var init_SelectionProjection = __esm({
+  "src/renderers/SelectionProjection.ts"() {
+    "use strict";
+    init_Elements();
+    clipboardItem = ":is(.graph-stage > .node, .oc-text-layer > .oc-text-box)";
+    noteElements = /* @__PURE__ */ new WeakMap();
+  }
+});
+
 // src/interactions/Clipboard.ts
 function createTextBox(chart, root, { x, y, text = "", width = 192, height = 64 }, pasted = false) {
   if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0 || typeof text !== "string") {
@@ -1525,6 +1653,7 @@ function createTextBox(chart, root, { x, y, text = "", width = 192, height = 64 
     layer.style.minHeight = `${Math.max(parseFloat(layer.style.minHeight) || 0, y + height)}px`;
   }
   const box = layer.appendChild(doc.createElement("div"));
+  registerNote(chart, box);
   box.className = "oc-text-box";
   box.tabIndex = 0;
   box.setAttribute("aria-label", "Text box. Press Enter to edit.");
@@ -1546,10 +1675,10 @@ function createTextBox(chart, root, { x, y, text = "", width = 192, height = 64 
     box.classList.add("editing");
     editor.focus({ preventScroll: true });
   }
-  box.addEventListener("focusin", () => box.classList.add("selected"));
+  box.addEventListener("focusin", () => markSelection(chart, box, true));
   box.addEventListener("focusout", (event) => {
     if (event.relatedTarget === box || event.relatedTarget === editor) return;
-    box.classList.remove("selected");
+    markSelection(chart, box, false);
     if (!editor.value.trim() && layer.isConnected) chart.removeTextBox(box);
   });
   editor.addEventListener("blur", () => box.classList.remove("editing"));
@@ -1596,46 +1725,47 @@ function createTextBox(chart, root, { x, y, text = "", width = 192, height = 64 
   if (!text) editor.focus({ preventScroll: true });
   return box;
 }
-function graphSelection(root) {
-  const items = Array.from(root.querySelectorAll(`${clipboardItem}.selected:not(.hidden)`));
-  if (!items.length) {
-    const active = root.querySelector(".graph-stage > .node.graph-selected:not(.hidden)");
-    if (active) items.push(active);
-  }
-  return items;
-}
 function clearGraphMultiSelection(chart) {
   if (!chart.graph || !chart.chart) return;
-  chart.rendererView?.selectIds([]);
-  for (const item of graphSelection(chart.chart)) item.classList.remove("selected");
+  changeGraphSelection(chart, []);
+  for (const item of graphSelection(chart, chart.chart)) markSelection(chart, item, false);
 }
-function bindClipboard(chart, root, container) {
-  root.tabIndex = -1;
+function bindCardSelection(chart, root) {
   root.addEventListener("pointerdown", (event) => {
-    if (chart.canvasTree || event.button || !isElementNode(event.target) || event.target.closest(editingControl)) return;
+    if (event.button || !isElementNode(event.target) || event.target.closest(editingControl)) return;
     const item = event.target.closest(clipboardItem);
     if (item && (event.ctrlKey || event.metaKey)) {
-      const selected = new Set(graphSelection(root));
+      const selected = new Set(graphSelection(chart, root));
       if (!selected.delete(item)) selected.add(item);
       event.preventDefault();
       event.stopPropagation();
       root.focus({ preventScroll: true });
-      item.classList.remove("selected");
-      for (const el of selected) el.classList.add("selected");
+      markSelection(chart, item, false);
+      const ids = [];
+      for (const el of selected) {
+        if (el.matches(".node")) ids.push(el.id);
+        else markSelection(chart, el, true);
+      }
+      changeSelection(chart);
+      changeGraphSelection(chart, ids);
     } else {
-      for (const el of graphSelection(root)) el.classList.remove("selected");
+      clearGraphMultiSelection(chart);
     }
   }, true);
   root.addEventListener("click", (event) => {
     if ((event.ctrlKey || event.metaKey) && isElementNode(event.target) && !event.target.closest(editingControl) && event.target.closest(clipboardItem)) event.stopImmediatePropagation();
   }, true);
+}
+function bindClipboard(chart, root, container) {
+  root.tabIndex = -1;
+  chart.rendererView?.browser.bindClipboardPointer();
   function keydown(event) {
     const target = event.target;
     if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || !isElementNode(target) || target.closest(editingControl) || target !== container && target.closest(".orgchart") !== root || root.matches(".graph-dragging") || root.querySelector(".graph-dragging")) return;
     const key = event.key.toLowerCase();
     const deleting = key === "delete" && !event.ctrlKey && !event.metaKey;
     if (!deleting && !(event.ctrlKey || event.metaKey)) return;
-    if (key === "v" ? !chart.canPaste() : !deleting && !["c", "x"].includes(key) || !graphSelection(root).length && !chart.rendererView?.clipboardIds(/* @__PURE__ */ new Set(), false).length) return;
+    if (key === "v" ? !chart.canPaste() : !deleting && !["c", "x"].includes(key) || !graphSelection(chart, root).length && !chart.rendererView?.clipboardIds().length) return;
     event.preventDefault();
     if (event.repeat) return;
     if (deleting) chart.deleteSelection();
@@ -1667,8 +1797,8 @@ function commitClipboardGraph(chart, data) {
 function storeSelection(chart, action, items) {
   const root = chart.chart;
   if (!root || !chart.graph || !chart.disposeClipboard || !chart.rendererView) return false;
-  const selected = new Set(items ?? graphSelection(root));
-  const cards = new Set(chart.rendererView.clipboardIds(selected, !!items));
+  const selected = new Set(items ?? graphSelection(chart, root));
+  const cards = new Set(chart.rendererView.clipboardIds(items?.filter((item) => item.matches(".node")).map((item) => item.id)));
   let count = cards.size;
   for (const item of selected) {
     if (item.closest(".orgchart") !== root || !item.matches(`${clipboardItem}:not(.hidden)`)) throw new Error("Invalid clipboard selection");
@@ -1789,17 +1919,17 @@ function pasteGraphSelection(chart, point) {
   if (clip.nodes.length && !commitClipboardGraph(chart, data)) return false;
   const root = chart.chart;
   root.focus({ preventScroll: true });
-  for (const el of graphSelection(root)) el.classList.remove("selected");
-  chart.rendererView?.selectIds(Array.from(ids.values(), String));
+  for (const el of graphSelection(chart, root)) markSelection(chart, el, false);
+  changeGraphSelection(chart, Array.from(ids.values(), String));
   for (const box of clip.boxes) {
-    createTextBox(chart, root, { ...box, x: box.x + dx, y: box.y + dy }, true).classList.add("selected");
+    markSelection(chart, createTextBox(chart, root, { ...box, x: box.x + dx, y: box.y + dy }, true), true);
   }
   if (clip.cut) chart.clipboard = void 0;
   else if (!point) clip.offset = dy;
   root.dispatchEvent(createTriggeredEvent("orgchart:clipboard", { action: "paste", count: positions.length }));
   return true;
 }
-var clipboardItem, editingControl;
+var editingControl;
 var init_Clipboard = __esm({
   "src/interactions/Clipboard.ts"() {
     "use strict";
@@ -1808,7 +1938,9 @@ var init_Clipboard = __esm({
     init_CanvasView();
     init_GraphGeometry();
     init_History();
-    clipboardItem = ":is(.graph-stage > .node, .oc-text-layer > .oc-text-box)";
+    init_NodeRef();
+    init_SelectionProjection();
+    init_SelectionProjection();
     editingControl = 'input, textarea, select, button, a, [contenteditable], [role="textbox"]';
   }
 });
@@ -2031,102 +2163,18 @@ var init_ChartNavigation = __esm({
   }
 });
 
-// src/renderers/DOMViewport.ts
-function getChartTransform(chartElement) {
-  let currentTransform;
-  let matrixValues = [1, 0, 0, 1, 0, 0];
-  let currentScale = 1;
-  let currentTranslateX = 0;
-  let currentTranslateY = 0;
-  if (!chartElement) {
-    return {
-      scale: currentScale,
-      translateX: currentTranslateX,
-      translateY: currentTranslateY,
-      matrix: matrixValues
-    };
-  }
-  currentTransform = chartElement.ownerDocument.defaultView?.getComputedStyle(chartElement).transform || chartElement.style.transform || "none";
-  if (currentTransform && currentTransform !== "none") {
-    if (currentTransform.indexOf("matrix3d(") === 0) {
-      matrixValues = currentTransform.slice(9, -1).split(",").map(function(value) {
-        return parseFloat(value.trim());
-      });
-      currentScale = Math.hypot(matrixValues[0], matrixValues[1], matrixValues[2]) || 1;
-      currentTranslateX = matrixValues[12] || 0;
-      currentTranslateY = matrixValues[13] || 0;
-    } else if (currentTransform.indexOf("matrix(") === 0) {
-      matrixValues = currentTransform.slice(7, -1).split(",").map(function(value) {
-        return parseFloat(value.trim());
-      });
-      currentScale = Math.hypot(matrixValues[0], matrixValues[1]) || 1;
-      currentTranslateX = matrixValues[4] || 0;
-      currentTranslateY = matrixValues[5] || 0;
-    } else if (currentTransform.indexOf("scale3d(") === 0) {
-      matrixValues = currentTransform.slice(8, -1).split(",").map(function(value) {
-        return parseFloat(value.trim());
-      });
-      currentScale = Math.abs(matrixValues[0]) || 1;
-      matrixValues = [matrixValues[0], 0, 0, 0, 0, matrixValues[1], 0, 0, 0, 0, matrixValues[2], 0, 0, 0, 0, 1];
-    } else if (currentTransform.indexOf("scale(") === 0) {
-      matrixValues = currentTransform.slice(6, -1).split(",").map(function(value) {
-        return parseFloat(value.trim());
-      });
-      currentScale = Math.abs(matrixValues[0]) || 1;
-      matrixValues = [matrixValues[0], 0, 0, matrixValues[1] === void 0 ? matrixValues[0] : matrixValues[1], 0, 0];
-    }
-  }
-  return {
-    scale: currentScale,
-    translateX: currentTranslateX,
-    translateY: currentTranslateY,
-    matrix: matrixValues
-  };
-}
-function applyChartTransform(chartElement, chartTransform, scale, translateX, translateY) {
-  const matrixValues = chartTransform.matrix.slice();
-  const scaleRatio = scale / chartTransform.scale;
-  const is3d = matrixValues.length === 16;
-  const linearIndexes = is3d ? [0, 1, 2, 4, 5, 6, 8, 9, 10] : [0, 1, 2, 3];
-  linearIndexes.forEach(function(index) {
-    matrixValues[index] *= scaleRatio;
-  });
-  matrixValues[is3d ? 12 : 4] = translateX;
-  matrixValues[is3d ? 13 : 5] = translateY;
-  chartElement.style.transformOrigin = "0 0";
-  chartElement.style.transform = (is3d ? "matrix3d(" : "matrix(") + matrixValues.join(", ") + ")";
-}
-function cardRect(node) {
-  const face = node.matches(".compact.looseMode") && node.querySelector(":scope > .title");
-  return (face || node).getBoundingClientRect();
-}
-var init_DOMViewport = __esm({
-  "src/renderers/DOMViewport.ts"() {
-    "use strict";
-  }
-});
-
 // src/interactions/Navigation.ts
-function containsPoint(rect, x, y) {
-  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
-}
 function markCard(chart, node, id) {
-  node.classList.toggle("oc-match", !!chart.matches?.has(id));
-  node.classList.toggle("oc-picked", !!chart.picked?.has(id));
-  node.classList.toggle("oc-filtered", !!chart.included && !chart.included.has(id));
+  node.classList.toggle("oc-match", !!chart.interaction.matches?.has(id));
+  node.classList.toggle("oc-picked", !!chart.interaction.picked?.has(id));
+  node.classList.toggle("oc-filtered", !!chart.interaction.included && !chart.interaction.included.has(id));
   if (chart.options.enhancedInteractions) {
     node.setAttribute("role", chart.graph ? "option" : "treeitem");
-    node.setAttribute("aria-selected", String(!!chart.picked?.has(id) || node.classList.contains("focused") || node.classList.contains("selected")));
+    node.setAttribute("aria-selected", String(chart.interaction.isSelected(id, chart.options.nodeId, chart.graph?.byId.get(id)?.data)));
   }
 }
 function refreshMarks(chart, reflow) {
-  if (chart.canvasTree) return chart.canvasTree.refreshMarks(reflow);
-  if (!chart.chart) return;
-  for (const node of findAll(chart.chart, ".node[id]")) markCard(chart, node, node.id);
-  if (reflow) for (const edge of findAll(chart.chart, ".graph-lines path[data-from][data-to]")) {
-    edge.classList.toggle("oc-filtered", !!chart.included && (!chart.included.has(edge.dataset.from) || !chart.included.has(edge.dataset.to)));
-  }
-  chart.scheduleMinimapUpdate(true);
+  chart.rendererView?.refreshMarks(reflow);
 }
 function searchChart(chart, query, filter) {
   if (!chart.rendererView) throw new Error("Search requires an initialized chart");
@@ -2162,37 +2210,37 @@ function searchChart(chart, query, filter) {
         for (const parent of v.parents) ancestors.push(parent);
       }
     } else {
-      const model = chart.tree ?? chart.domFamily;
+      const model = chart.tree;
       if (!model) throw new Error("Search requires a tree or graph");
       if (model.family) for (const group of model.family) for (const node of group) visit(node);
       else visit(model.root());
     }
   } else filter = false;
-  const reflow = filter || !!chart.included;
-  chart.matches = results.length ? new Set(results.map(String)) : void 0;
-  chart.included = filter ? include : void 0;
+  const reflow = chart.interaction.search(results, filter ? include : void 0);
   refreshMarks(chart, reflow);
   return results;
 }
 function chooseNodes(chart, ids, toggle) {
   if (!chart.chart || !chart.rendererView || chart.graph) throw new Error("Tree selection requires a tree or family");
-  const next = toggle ? new Map(chart.picked) : /* @__PURE__ */ new Map();
-  const selected = chart.rendererView.selection()?.[chart.options.nodeId];
+  const next = toggle ? new Map(chart.interaction.picked) : /* @__PURE__ */ new Map();
+  const selected = chart.interaction.selection()?.[chart.options.nodeId];
   if (toggle && (typeof selected === "string" || typeof selected === "number")) next.set(String(selected), selected);
   for (const id of ids) {
     const key = String(id);
     if (!toggle || !next.delete(key)) next.set(key, id);
   }
-  chart.picked = void 0;
+  chart.interaction.picked = void 0;
   changeSelection(chart);
-  chart.picked = next;
+  chart.interaction.picked = next;
   refreshMarks(chart, false);
   chart.chart.dispatchEvent(createTriggeredEvent("multiselectionchange.orgchart", { ids: [...next.values()] }));
 }
 function setupNavigation(chart) {
   const root = chart.chart, container = chart.chartContainer;
   if (!root || !container) return;
-  if (!chart.canvasTree && (chart.options.enhancedInteractions || chart.matches || chart.included || chart.picked)) refreshMarks(chart, true);
+  if (chart.options.enhancedInteractions || chart.interaction.matches || chart.interaction.included || chart.interaction.picked) {
+    chart.rendererView?.browser.syncAccessibility();
+  }
   if (!chart.options.enhancedInteractions) return;
   const { nodeId, nodeTitle } = chart.options;
   const proxy = root.ownerDocument.createElement("span");
@@ -2201,7 +2249,7 @@ function setupNavigation(chart) {
   proxy.setAttribute("role", chart.graph ? "option" : "treeitem");
   root.append(proxy);
   function accessible() {
-    const node = chart.rendererView?.selection();
+    const node = chart.interaction.selection();
     if (!node) {
       root?.removeAttribute("aria-activedescendant");
       proxy.hidden = true;
@@ -2212,7 +2260,7 @@ function setupNavigation(chart) {
     proxy.textContent = String(node[nodeTitle] ?? node[nodeId]);
     proxy.setAttribute("aria-selected", "true");
     root?.setAttribute("aria-activedescendant", el?.id || proxy.id);
-    if (!chart.canvasTree) refreshMarks(chart, false);
+    chart.rendererView?.browser.syncAccessibility();
   }
   root.addEventListener("selectionchange.orgchart", accessible);
   accessible();
@@ -2222,28 +2270,15 @@ function setupNavigation(chart) {
     editing: editingControl,
     tree: !chart.graph,
     draggable: !!(chart.graph ? chart.options.graphDraggable : chart.options.draggable || chart.options.sortableSiblings),
-    hit(event) {
-      if (chart.canvasTree) return chart.canvasTree.hitId(event);
-      const node = isElementNode(event.target) && event.target.closest(".node[id]");
-      return node ? getState(node, "sourceData")[nodeId] : void 0;
-    },
-    inside(rect) {
-      if (chart.canvasTree) return chart.canvasTree.inside(rect);
-      const ids = [];
-      for (const el of findAll(root, ".node[id]")) {
-        const r = cardRect(el);
-        const id = getState(el, "sourceData")[nodeId];
-        if (r.width && r.height && containsPoint(rect, r.left + r.width / 2, r.top + r.height / 2) && (typeof id === "string" || typeof id === "number")) ids.push(id);
-      }
-      return ids;
-    },
+    hit: (event) => chart.rendererView?.browser.hitId(event),
+    inside: (rect) => chart.rendererView?.browser.inside(rect) ?? [],
     choose: (ids, toggle) => chooseNodes(chart, ids, toggle),
     pan(dx, dy) {
       if (chart.options.pan) chart.rendererView?.panBy(dx, dy);
     },
     key(key) {
       if (key === "Escape") return chart.clearSelection();
-      const selected = chart.rendererView?.selection();
+      const selected = chart.interaction.selection();
       const id = selected?.[nodeId];
       function focus(value) {
         if ((typeof value === "string" || typeof value === "number") && chart.centerNode(value, 150)) chart.selectNode(value);
@@ -2266,14 +2301,14 @@ function setupNavigation(chart) {
           if (!state.exist) return;
           if (!state.visible) return chart.showChildren(id);
           if (chart.graph) {
-            const child = [...graphVertex(chart.graph, id).children.keys()].find((v) => !chart.included || chart.included.has(String(v.data[nodeId])));
+            const child = [...graphVertex(chart.graph, id).children.keys()].find((v) => !chart.interaction.included || chart.interaction.included.has(String(v.data[nodeId])));
             return focus(child?.data[nodeId]);
           }
         }
       }
-      const model = chart.tree ?? chart.domFamily;
+      const model = chart.tree;
       function* visit(node) {
-        if (chart.included && !chart.included.has(String(node[nodeId]))) return;
+        if (chart.interaction.included && !chart.interaction.included.has(String(node[nodeId]))) return;
         yield node;
         if (node.children?.length && chart.getNodeState(String(node[nodeId]), "children").visible) {
           for (const child of node.children) {
@@ -2301,7 +2336,7 @@ function setupNavigation(chart) {
       if (key === "End") focus(previous?.[nodeId]);
     }
   });
-  chart.disposeNavigation = () => {
+  chart.interaction.disposeNavigation = () => {
     cleanup();
     root.removeEventListener("selectionchange.orgchart", accessible);
     proxy.remove();
@@ -2317,25 +2352,390 @@ var init_Navigation = __esm({
     init_GraphData();
     init_Hierarchy();
     init_ChartNavigation();
-    init_DOMViewport();
     init_GraphGeometry();
     navigationSequence = 0;
   }
 });
 
-// src/models/LayoutRules.ts
-function compactColumns(count) {
-  return Math.floor(Math.sqrt(count + 1));
+// src/core/NodeRef.ts
+function resolveRecord(chart, id) {
+  if (!chart.rendererView) throw new Error("Node access requires an initialized chart");
+  if (chart.graph) return graphVertex(chart.graph, id).data;
+  const model = chart.tree;
+  if (!model) throw new Error("Node access requires a tree or graph");
+  const path = model.locate(id);
+  return path[path.length - 1];
 }
-function usesCompactLayout(data, options, level, compact = !!data.compact) {
-  return compact && !data.hybrid && !data.vertical && !(options.verticalLevel && level + 1 >= options.verticalLevel);
+function liveNode(chart, id) {
+  const read = () => resolveRecord(chart, id);
+  return Object.freeze({
+    id,
+    get data() {
+      return snapshotOf(read());
+    },
+    get element() {
+      return chart.nodeIndex.get(read()) ?? null;
+    },
+    state(relation) {
+      read();
+      return chart.getNodeState(id, relation);
+    },
+    select() {
+      chart.selectNode(id);
+    },
+    center(duration) {
+      return chart.centerNode(id, duration);
+    },
+    update(patch) {
+      read();
+      chart.updateNode(id, patch);
+    },
+    parents() {
+      read();
+      return chart.getParents(id);
+    },
+    children() {
+      read();
+      return chart.getChildren(id);
+    },
+    siblings() {
+      read();
+      return chart.getSiblings(id);
+    }
+  });
 }
-function familyColumns(count, vertical, compact) {
-  return vertical ? 1 : compact ? Math.ceil(Math.sqrt(count)) : count;
+function eventRef(chart, data) {
+  const id = data?.[chart.options.nodeId];
+  return typeof id === "string" && id.length || typeof id === "number" && Number.isFinite(id) ? liveNode(chart, id) : null;
 }
-var init_LayoutRules = __esm({
-  "src/models/LayoutRules.ts"() {
+function nodeEvent(chart, name, data, detail) {
+  return Object.assign(createTriggeredEvent(name, detail), { ref: eventRef(chart, data) });
+}
+function nodeDropEvent(chart, source, parent, target, detail) {
+  return Object.assign(nodeEvent(chart, "nodedrop.orgchart", source, detail), {
+    parentRef: eventRef(chart, parent),
+    targetRef: eventRef(chart, target)
+  });
+}
+function graphMoveEvent(chart, target, name, vertex, x, y, blocked) {
+  const detail = { id: vertex.data[chart.options.nodeId], x, y, blocked };
+  const event = new (getWindow()).CustomEvent(name, { bubbles: true, detail });
+  target.dispatchEvent(Object.assign(event, { ref: eventRef(chart, vertex.data) }));
+}
+function changeGraphSelection(chart, ids) {
+  const graph = chart.graph;
+  if (!graph || !chart.rendererView) return;
+  const previous = chart.interaction.replaceGraph(ids.map((id) => graphVertex(graph, id).data));
+  chart.rendererView.projectGraphSelection(previous);
+}
+function changeSelection(chart, data) {
+  const view = chart.rendererView;
+  if (!chart.tree && !chart.graph || !view || !chart.chart) throw new Error("Selection requires an initialized chart");
+  if (chart.interaction.picked?.size) {
+    chart.interaction.picked.clear();
+    refreshMarks(chart, false);
+    chart.chart.dispatchEvent(createTriggeredEvent("multiselectionchange.orgchart", { ids: [] }));
+  }
+  const previous = chart.interaction.selection();
+  if (previous === data) return;
+  chart.interaction.select(data);
+  try {
+    view.projectSelection(previous);
+  } catch (error) {
+    chart.interaction.select(previous);
+    throw error;
+  }
+  chart.chart.dispatchEvent(nodeEvent(chart, "selectionchange.orgchart", data, {
+    data: data ? snapshotOf(data) : null,
+    previous: previous ? snapshotOf(previous) : null
+  }));
+}
+function relatedData(chart, id, relation) {
+  if (chart.graph) return graphRelations(graphVertex(chart.graph, id), relation).map((peer) => snapshotOf(peer.data));
+  if (chart.tree) return chart.tree.related(id, relation).map(snapshotOf);
+  const node = chart.rendererView?.browser.cardForId?.(id);
+  if (!node) throw new RangeError(`Node ID not found: ${id}`);
+  const elements = relation === "parent" ? chart.getParents(node) : chart.getRelatedNodes(node, relation);
+  return elements.map((el) => snapshotOf(getState(el, "sourceData")));
+}
+function getParents(node) {
+  if (typeof node === "string" || typeof node === "number") return relatedData(this, node, "parent");
+  if (this.graph) {
+    const v = this.graph.byId.get(node.id);
+    if (!v || this.nodeIndex.get(v.data) !== node) return [];
+    return Array.from(v.parents, (parent2) => this.nodeIndex.get(parent2.data));
+  }
+  const parent = this.getParent(node);
+  return parent ? [parent] : [];
+}
+function getParent(node) {
+  if (typeof node !== "string" && typeof node !== "number") return this.getRelatedNodes(node, "parent");
+  const parents = relatedData(this, node, "parent");
+  return parents.length === 1 ? parents[0] : null;
+}
+function getChildren(node) {
+  return typeof node === "string" || typeof node === "number" ? relatedData(this, node, "children") : this.getRelatedNodes(node, "children");
+}
+function getSiblings(node) {
+  return typeof node === "string" || typeof node === "number" ? relatedData(this, node, "siblings") : this.getRelatedNodes(node, "siblings");
+}
+function validateNodeId(id) {
+  if (!(typeof id === "string" && id.length || typeof id === "number" && Number.isFinite(id))) {
+    throw new TypeError("Expected a nonempty string or finite numeric node ID");
+  }
+}
+var init_NodeRef = __esm({
+  "src/core/NodeRef.ts"() {
     "use strict";
+    init_Elements();
+    init_Navigation();
+    init_GraphData();
+    init_Hierarchy();
+  }
+});
+
+// src/core/Options.ts
+function nativeOf(event) {
+  return "originalEvent" in event ? event.originalEvent : event;
+}
+function mergeObjects(...objects) {
+  return Object.assign({}, ...objects);
+}
+function mergeChartOptions(defaults, ...overridesList) {
+  const options = mergeObjects({}, defaults);
+  options.icons = mergeObjects({}, defaults.icons);
+  overridesList.forEach(function(overrides) {
+    if (!overrides) {
+      return;
+    }
+    Object.assign(options, overrides, { icons: mergeObjects({}, options.icons, overrides.icons ?? {}) });
+    if (Object.prototype.hasOwnProperty.call(overrides, "drag") && !Object.prototype.hasOwnProperty.call(overrides, "draggable")) {
+      options.draggable = overrides.drag;
+    }
+    if (Object.prototype.hasOwnProperty.call(overrides, "visibleLevel") && overrides.visibleLevel === true) {
+      options.visibleLevel = defaults.visibleLevel;
+    }
+  });
+  options.visibleLevel = options.visibleLevel === true ? defaults.visibleLevel : options.visibleLevel === false ? 1 : Number(options.visibleLevel);
+  if (!Number.isInteger(options.visibleLevel) || options.visibleLevel < 0) {
+    throw new RangeError("visibleLevel must be a nonnegative integer or boolean");
+  }
+  options.zoomoutLimit = Number(options.zoomoutLimit);
+  options.zoominLimit = Number(options.zoominLimit);
+  if (!Number.isFinite(options.zoomoutLimit) || !Number.isFinite(options.zoominLimit) || options.zoomoutLimit <= 0 || options.zoominLimit < options.zoomoutLimit) {
+    throw new RangeError("zoom limits must be positive and zoomoutLimit must not exceed zoominLimit");
+  }
+  if (!["t2b", "b2t", "l2r", "r2l"].includes(options.direction)) {
+    throw new RangeError("direction must be t2b, b2t, l2r, or r2l");
+  }
+  return options;
+}
+var init_Options = __esm({
+  "src/core/Options.ts"() {
+    "use strict";
+  }
+});
+
+// src/interactions/ContextMenu.ts
+function contextTarget(chart, target) {
+  const textBox = target.closest(".oc-text-box");
+  if (textBox && chart.textLayer?.contains(textBox)) {
+    return { type: "textBox", textBox, editor: textBox.querySelector("textarea") };
+  }
+  const node = target.closest(".node");
+  if (node && chart.chart?.contains(node)) {
+    return { type: "node", node, data: { ...getState(node, "nodeData") } };
+  }
+  const line = target.closest(".graph-lines > path[data-from][data-to], [data-oc-from][data-oc-to]");
+  if (line && chart.graph) {
+    const from = chart.graph.byId.get(line.getAttribute("data-oc-from") ?? line.getAttribute("data-from"));
+    const to = chart.graph.byId.get(line.getAttribute("data-oc-to") ?? line.getAttribute("data-to"));
+    const edge = from && to && from.children.get(to);
+    return edge && { type: "edge", edge: { ...edge } };
+  }
+  const control = target.closest(".graph-legend, input, textarea, select, button, a, [contenteditable]");
+  return control ? { type: "control", control } : { type: "canvas" };
+}
+function actionMenu(root, items, context, ref) {
+  const doc = root.ownerDocument;
+  const menu = doc.createElement("div");
+  menu.className = "oc-context-menu";
+  menu.popover = "auto";
+  menu.setAttribute("role", "menu");
+  for (const item of items) {
+    const button = menu.appendChild(doc.createElement("button"));
+    button.type = "button";
+    button.setAttribute("role", "menuitem");
+    button.textContent = item.label;
+    button.disabled = !!item.disabled;
+    button.addEventListener("click", (event) => {
+      const detail = { ...context, menu, item, event };
+      if (!root.dispatchEvent(Object.assign(createTriggeredEvent("orgchart:contextmenuaction", detail), { ref })) || !menu.matches(":popover-open")) return;
+      if (!item.keepOpen) menu.hidePopover();
+      item.action(context, event);
+    });
+  }
+  menu.addEventListener("keydown", (event) => {
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const buttons = Array.from(menu.querySelectorAll("button:enabled"));
+    const index = buttons.findIndex((button) => button === doc.activeElement);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (index + (event.key === "ArrowUp" ? -1 : 1) + buttons.length) % buttons.length;
+    buttons[next]?.focus();
+  });
+  return menu;
+}
+function trackMenuViewport(root, menu, event) {
+  const win = root.ownerDocument.defaultView;
+  const controller2 = new win.AbortController();
+  const { signal } = controller2;
+  const dismiss = () => {
+    if (menu.matches(":popover-open")) menu.hidePopover();
+  };
+  function watchScroll(target, position) {
+    const initial = position();
+    target.addEventListener("scroll", () => {
+      if (position() !== initial) dismiss();
+    }, { signal });
+  }
+  const sizes = /* @__PURE__ */ new Map();
+  const size = (el) => `${el.clientWidth}:${el.clientHeight}`;
+  const resize = new win.ResizeObserver((entries) => {
+    if (entries.some(({ target }) => sizes.get(target) !== size(target))) dismiss();
+  });
+  const transform = win.getComputedStyle(root).transform;
+  const changes = new win.MutationObserver(() => {
+    if (win.getComputedStyle(root).transform !== transform) dismiss();
+  });
+  changes.observe(root, { attributes: true, attributeFilter: ["style", "class"] });
+  const clips = [];
+  let left = -Infinity, top = -Infinity, right = Infinity, bottom = Infinity;
+  let x = 0, y = 0;
+  for (let anchor = root; anchor; ) {
+    const view = anchor.ownerDocument.defaultView;
+    const viewport = view.visualViewport;
+    const doc = anchor.ownerDocument.documentElement;
+    const l = (viewport?.offsetLeft ?? 0) - x, t = (viewport?.offsetTop ?? 0) - y;
+    left = Math.max(left, l);
+    top = Math.max(top, t);
+    right = Math.min(right, l + Math.min(doc.clientWidth, viewport?.width ?? Infinity));
+    bottom = Math.min(bottom, t + Math.min(doc.clientHeight, viewport?.height ?? Infinity));
+    view.addEventListener("resize", dismiss, { signal });
+    view.addEventListener("pagehide", dismiss, { signal });
+    viewport?.addEventListener("resize", dismiss, { signal });
+    if (viewport) watchScroll(viewport, () => `${viewport.offsetLeft}:${viewport.offsetTop}`);
+    watchScroll(view, () => `${view.scrollX}:${view.scrollY}`);
+    for (let el = anchor; el && el !== doc; el = el.parentElement) {
+      sizes.set(el, size(el));
+      resize.observe(el);
+      const scroller = el;
+      watchScroll(scroller, () => `${scroller.scrollLeft}:${scroller.scrollTop}`);
+      if (el === root || view.getComputedStyle(el).overflow === "visible") continue;
+      const rect = el.getBoundingClientRect();
+      clips.push(new win.DOMRect(rect.left + el.clientLeft - x, rect.top + el.clientTop - y, el.clientWidth, el.clientHeight));
+    }
+    anchor = view.frameElement;
+    if (anchor) {
+      const rect = anchor.getBoundingClientRect();
+      x += rect.left + anchor.clientLeft;
+      y += rect.top + anchor.clientTop;
+    }
+  }
+  function switchChart(e) {
+    if (!isElementNode(e.target) || menu.contains(e.target)) return;
+    const other = e.target.closest(".orgchart");
+    if (other && other !== root) dismiss();
+  }
+  for (const type of ["focusin", "pointerdown", "contextmenu"]) {
+    root.ownerDocument.addEventListener(type, switchChart, { capture: true, signal });
+  }
+  menu.addEventListener("beforetoggle", () => {
+    controller2.abort();
+    resize.disconnect();
+    changes.disconnect();
+  }, { once: true });
+  return () => {
+    const { width, height } = menu.getBoundingClientRect();
+    let l = left, t = top, r = right, b = bottom;
+    for (const clip of clips) {
+      if (Math.min(r, clip.right) - Math.max(l, clip.left) >= width) {
+        l = Math.max(l, clip.left);
+        r = Math.min(r, clip.right);
+      }
+      if (Math.min(b, clip.bottom) - Math.max(t, clip.top) >= height) {
+        t = Math.max(t, clip.top);
+        b = Math.min(b, clip.bottom);
+      }
+    }
+    menu.style.left = `${clampValue(event.clientX, l, Math.max(l, r - width))}px`;
+    menu.style.top = `${clampValue(event.clientY, t, Math.max(t, b - height))}px`;
+  };
+}
+function bindContextMenu(chart, root, container, resolve) {
+  const doc = root.ownerDocument;
+  let active;
+  function open(event) {
+    const target = event.target;
+    if (event.defaultPrevented || !isElementNode(target) || target !== container && target.closest(".orgchart") !== root) return;
+    const hit = target === container || target.closest(".oc-text-box") ? contextTarget(chart, target) : chart.rendererView?.browser.menuTarget(event, target);
+    if (!hit) return;
+    active?.hidePopover();
+    const context = { ...hit, target, originalEvent: event };
+    let override;
+    const request = nodeEvent(chart, "orgchart:contextmenu", hit.type === "node" ? hit.data : void 0, {
+      ...context,
+      respondWith(result2) {
+        override = result2;
+      }
+    });
+    if (!root.dispatchEvent(request) || chart.chart !== root) return;
+    const result = override === void 0 ? resolve(context) : override;
+    if (result === false) event.preventDefault();
+    if (!result || chart.chart !== root || Array.isArray(result) && !result.length || typeof root.showPopover !== "function") return;
+    const menu = Array.isArray(result) ? actionMenu(root, result, context, request.ref) : result;
+    const generated = !menu.parentNode;
+    if (generated) {
+      menu.popover = "auto";
+      doc.body.append(menu);
+    }
+    if (!menu.isConnected || menu.popover !== "auto") {
+      throw new TypeError('contextMenu requires a connected element with popover="auto"');
+    }
+    menu.style.position = "fixed";
+    menu.style.margin = "0";
+    menu.style.inset = "auto";
+    menu.showPopover();
+    if (!menu.matches(":popover-open")) {
+      if (generated) menu.remove();
+      return;
+    }
+    event.preventDefault();
+    active = menu;
+    const detail = { ...context, menu };
+    menu.addEventListener("beforetoggle", () => {
+      active = void 0;
+      if (generated) menu.remove();
+      root.dispatchEvent(Object.assign(createTriggeredEvent("orgchart:contextmenuclose", detail), { ref: request.ref }));
+    }, { once: true });
+    const position = trackMenuViewport(root, menu, event);
+    position();
+    if (generated) menu.querySelector("button:enabled")?.focus({ preventScroll: true });
+    root.dispatchEvent(Object.assign(createTriggeredEvent("orgchart:contextmenuopen", detail), { ref: request.ref }));
+    if (active === menu) position();
+  }
+  const capture = chart.rendererView?.browser.captureMenu ?? false;
+  container.addEventListener("contextmenu", open, capture);
+  chart.disposeContextMenu = () => {
+    container.removeEventListener("contextmenu", open, capture);
+    active?.hidePopover();
+  };
+}
+var init_ContextMenu = __esm({
+  "src/interactions/ContextMenu.ts"() {
+    "use strict";
+    init_Elements();
+    init_NodeRef();
+    init_CanvasView();
   }
 });
 
@@ -2756,53 +3156,9 @@ var init_TreeModel = __esm({
   }
 });
 
-// src/renderers/DOMFamily.ts
-function placeFamilyGroups(chart, layer, groups) {
-  const units = groups.map((group) => {
-    const wrappers = /* @__PURE__ */ new Set();
-    for (const member of group) {
-      const wrapper = chart.nodeIndex.get(member)?.closest(".hierarchy");
-      if (wrapper && !wrapper.classList.contains("hidden")) wrappers.add(wrapper);
-    }
-    return [...wrappers];
-  }).filter((unit) => unit.length);
-  if (!units.length) return;
-  const columns = familyColumns(units.length, layer.classList.contains("family-stack"), true);
-  const tracks = Array(columns).fill(1);
-  units.forEach((unit, i) => {
-    tracks[i % columns] = Math.max(tracks[i % columns], unit.length);
-  });
-  let count = 0;
-  const starts = tracks.map((span) => {
-    const start = count + 1;
-    count += span;
-    return start;
-  });
-  layer.style.setProperty("--compact-columns", String(count));
-  units.forEach((unit, i) => {
-    const col = i % columns;
-    unit.forEach((wrapper, j) => {
-      wrapper.style.gridRow = String(Math.floor(i / columns) + 1);
-      wrapper.style.gridColumn = `${starts[col] + j} / span ${j === unit.length - 1 ? tracks[col] - j : 1}`;
-    });
-  });
-}
-function setSideArrow(control, left, visible, icons) {
-  control.classList.toggle("hidden", visible === void 0);
-  control.setAttribute("aria-expanded", String(!!visible));
-  control.classList.toggle(icons.expandToRight, left === visible);
-  control.classList.toggle(icons.collapseToLeft, left !== visible);
-}
-var init_DOMFamily = __esm({
-  "src/renderers/DOMFamily.ts"() {
-    "use strict";
-    init_LayoutRules();
-  }
-});
-
 // src/core/TreeAdapter.ts
 function requireTree(chart) {
-  if (chart.canvasTree) throw new Error("This operation requires DOM nodes. Edit the tree and call init({ data }) instead.");
+  chart.rendererView?.browser.requireElements("tree");
   if (chart.graph) throw new Error("This tree operation is not defined for graphs. Edit nodes/edges and call init({ data }) instead.");
 }
 function prepareNodeData(data, resetLayout = false) {
@@ -2840,47 +3196,8 @@ function collectHierarchy(chart, node, includeNodeData) {
   }
   return result;
 }
-function applyFamilyVisibility(chart, rows, { path, hiddenPeers }) {
-  if (!chart.chart) return;
-  for (const el of findAll(chart.chart, ".family-filtered")) el.classList.remove("hidden", "family-filtered");
-  for (const el of findAll(chart.chart, ".family-isolated")) el.classList.remove("isAncestorsCollapsed", "family-isolated");
-  function hide(el) {
-    if (el && !el.classList.contains("hidden")) el.classList.add("hidden", "family-filtered");
-  }
-  function visit(groups, depth) {
-    const owner = path[depth];
-    for (const group of groups) {
-      for (const member of group) {
-        const card = chart.nodeIndex.get(member);
-        const wrapper = card?.closest(".hierarchy");
-        if (hiddenPeers.has(member) || owner && !group.includes(owner)) {
-          hide(wrapper);
-          continue;
-        }
-        if (owner && depth < path.length - 1) {
-          if (member !== owner && group.length !== 2) hide(wrapper);
-          else hide(card);
-          if (member !== owner) {
-            if (wrapper) for (const layer of findAll(wrapper, ":scope > .nodes")) {
-              if (getState(layer, "parentData") === member) hide(layer);
-            }
-            continue;
-          }
-        } else if (owner) wrapper?.classList.add("isAncestorsCollapsed", "family-isolated");
-        if (member.children?.length && isFamilySource(member.children)) visit(member.children, depth + 1);
-      }
-    }
-  }
-  visit(rows, 0);
-  for (const layer of findAll(chart.chart, ".nodes.family-stack, .nodes.compact-family")) {
-    const children2 = getState(layer, "parentData")?.children;
-    if (children2 && isFamilySource(children2)) placeFamilyGroups(chart, layer, children2);
-  }
-  chart.refreshNodeControls();
-  chart.scheduleMinimapUpdate(true);
-}
 function createTreeModel2(chart, collapsed = /* @__PURE__ */ new WeakMap(), family, visibility, borrowed = false) {
-  const { planFamilyMove, groupsView: groups, ...model } = createTreeModel({
+  const { planFamilyMove, groupsView, ...model } = createTreeModel({
     get nodeId() {
       return chart.options.nodeId;
     },
@@ -2898,14 +3215,15 @@ function createTreeModel2(chart, collapsed = /* @__PURE__ */ new WeakMap(), fami
       if (chart.chart) setState(chart.chart, "datasource", data);
     },
     applyPatch,
-    changed: (copies, removed, newRoot) => chart.rendererView?.stageMutation({ kind: "transfer", copies, removed, newRoot }),
+    changed(copies, removed, newRoot) {
+      const state = chart.interaction;
+      if (state.selected) state.select(copies.get(state.selected) ?? state.selected);
+      if (removed && state.selected && findDataLocation(removed, state.selected)) state.select();
+      chart.rendererView?.stageMutation({ kind: "transfer", copies, removed, newRoot });
+    },
     childrenChanged: (node) => chart.rendererView?.stageMutation({ kind: "invalidate", node }),
     emptied: () => chart.destroy()
   }, collapsed, family, visibility);
-  const groupsView = family && groups && {
-    ...groups,
-    apply: (owner) => applyFamilyVisibility(owner, family, groups.visibility)
-  };
   function recordCollapse(element, hidden) {
     const data = getState(element, "sourceData");
     if (isPlainObject(data)) collapsed.set(data, hidden);
@@ -2936,1000 +3254,105 @@ var init_TreeAdapter = __esm({
     init_DropPolicy();
     init_TreeData();
     init_TreeModel();
-    init_DOMFamily();
     nodeLayoutStore = /* @__PURE__ */ new WeakMap();
     layoutKeys = ["compact", "associatedCompact", "vertical", "level", "parentId"];
   }
 });
 
-// src/interactions/Visibility.ts
-function toggleDomFamily(chart, target, relation, hide, direction) {
-  const view = chart.domFamily?.groupsView;
-  const card = renderedNode(chart, target);
-  if (!view || !card || card.closest(".hidden")) return;
-  view.change(getState(card, "sourceData"), relation, hide, direction);
-  view.apply(chart);
+// src/models/LayoutRules.ts
+function compactColumns(count) {
+  return Math.floor(Math.sqrt(count + 1));
 }
-var visibilityMethods;
-var init_Visibility = __esm({
-  "src/interactions/Visibility.ts"() {
+function usesCompactLayout(data, options, level, compact = !!data.compact) {
+  return compact && !data.hybrid && !data.vertical && !(options.verticalLevel && level + 1 >= options.verticalLevel);
+}
+function familyColumns(count, vertical, compact) {
+  return vertical ? 1 : compact ? Math.ceil(Math.sqrt(count)) : count;
+}
+function compactRule(options) {
+  return (node, level, inherited, parent) => {
+    if (!node.children?.length) return false;
+    const enabled = inherited || !!node.compact || options.compact === true || typeof options.compact === "function" && options.compact({ ...node, level, parentId: parent?.[options.nodeId] });
+    return usesCompactLayout(node, options, level, enabled);
+  };
+}
+var init_LayoutRules = __esm({
+  "src/models/LayoutRules.ts"() {
     "use strict";
-    init_Elements();
-    init_NodeRef();
-    init_LayoutRules();
-    init_TreeData();
-    init_TreeAdapter();
-    init_DOMFamily();
-    init_DOMNodes();
-    visibilityMethods = {
-      hideParentEnd: function(event) {
-        const nativeEvent = event.originalEvent || event;
-        const animatedNodeElement = getElement(event.animatedNode || nativeEvent.animatedNode || nativeEvent.target);
-        const parentElement = getElement(event.parent || nativeEvent.parent);
-        if (animatedNodeElement && animatedNodeElement.classList) {
-          animatedNodeElement.classList.remove("sliding");
-        }
-        if (parentElement && parentElement.classList) {
-          parentElement.classList.add("hidden");
-        }
-      },
-      // recursively hide the ancestor node and sibling nodes of the specified node
-      hideParent: function(nodeEl) {
-        return (this.rendererView?.nodes ?? domNodes).hideParent.call(this, nodeEl);
-      },
-      showParentEnd: function(event) {
-        const nativeEvent = event.originalEvent || event;
-        const animatedNodeElement = getElement(event.animatedNode || nativeEvent.animatedNode || nativeEvent.target);
-        const nodeElement = getElement(event.node || nativeEvent.node);
-        if (animatedNodeElement && animatedNodeElement.classList) {
-          animatedNodeElement.classList.remove("sliding");
-        }
-        this.refreshNodeControls(nodeElement);
-      },
-      // show the parent node of the specified node
-      showParent: function(nodeEl) {
-        return (this.rendererView?.nodes ?? domNodes).showParent.call(this, nodeEl);
-      },
-      stopAjax: function(nodeLevelEl) {
-        const nodeLevelElement = getElement(nodeLevelEl);
-        let chartElement;
-        if (!nodeLevelElement || !nodeLevelElement.querySelector(".spinner")) {
-          return;
-        }
-        chartElement = nodeLevelElement.closest(".orgchart");
-        if (chartElement) {
-          setState(chartElement, "inAjax", false);
-        }
-      },
-      isVisibleNode: function(index, elem) {
-        return this.getNodeState(elem).visible;
-      },
-      isCompactDescendant: function(index, elem) {
-        return !!(elem && elem.parentElement && elem.parentElement.matches(".node.compact"));
-      },
-      // do some necessary cleanup tasks when hide animation is finished
-      hideChildrenEnd: function(event) {
-        const nativeEvent = event.originalEvent || event;
-        const nodeElement = getElement(event.node || nativeEvent.node);
-        const animatedNodeElements = event.animatedNodes || nativeEvent.animatedNodes;
-        getElements(animatedNodeElements).forEach(function(animatedNodeEl) {
-          let lowerNodesElement;
-          if (animatedNodeEl.classList) {
-            animatedNodeEl.classList.remove("sliding");
-          }
-          lowerNodesElement = animatedNodeEl && typeof animatedNodeEl.closest === "function" ? animatedNodeEl.closest(".nodes") : null;
-          if (lowerNodesElement && lowerNodesElement.classList) {
-            lowerNodesElement.classList.add("hidden");
-          }
-        });
-        this.refreshNodeControls(nodeElement);
-      },
-      // recursively hide the descendant nodes of the specified node
-      hideChildren: function(nodeEl) {
-        return (this.rendererView?.nodes ?? domNodes).hideChildren.call(this, nodeEl);
-      },
-      //
-      showChildrenEnd: function(event) {
-        const nativeEvent = event.originalEvent || event;
-        const nodeElement = getElement(event.node || nativeEvent.node);
-        const animatedNodeElements = event.animatedNodes || nativeEvent.animatedNodes;
-        getElements(animatedNodeElements).forEach(function(animatedNodeEl) {
-          if (animatedNodeEl.classList) {
-            animatedNodeEl.classList.remove("sliding");
-          }
-        });
-        this.refreshNodeControls(nodeElement);
-      },
-      // show the children nodes of the specified node
-      showChildren: function(nodeEl) {
-        return (this.rendererView?.nodes ?? domNodes).showChildren.call(this, nodeEl);
-      },
-      //
-      hideSiblingsEnd: function(event) {
-        const orgChart = this;
-        const nativeEvent = event.originalEvent || event;
-        const nodeElement = getElement(event.node || nativeEvent.node);
-        const nodeContainerElement = getElement(event.nodeContainer || nativeEvent.nodeContainer);
-        let direction = typeof event.direction !== "undefined" ? event.direction : nativeEvent.direction;
-        const animatedNodeElements = event.animatedNodes || nativeEvent.animatedNodes;
-        if (typeof direction === "undefined") {
-          direction = nativeEvent.direction;
-        }
-        let siblingElements = [];
-        let currentSiblingElement;
-        if (nodeContainerElement) {
-          if (direction === "left") {
-            currentSiblingElement = nodeContainerElement.previousElementSibling;
-            while (currentSiblingElement) {
-              if (!currentSiblingElement.classList.contains("hidden")) {
-                siblingElements.push(currentSiblingElement);
-              }
-              currentSiblingElement = currentSiblingElement.previousElementSibling;
-            }
-          } else if (direction === "right") {
-            currentSiblingElement = nodeContainerElement.nextElementSibling;
-            while (currentSiblingElement) {
-              if (!currentSiblingElement.classList.contains("hidden")) {
-                siblingElements.push(currentSiblingElement);
-              }
-              currentSiblingElement = currentSiblingElement.nextElementSibling;
-            }
-          } else if (nodeContainerElement.parentElement) {
-            siblingElements = childrenOf(nodeContainerElement.parentElement).filter(function(childEl) {
-              return childEl !== nodeContainerElement;
-            });
-          }
-        }
-        getElements(animatedNodeElements).forEach(function(animatedNodeEl) {
-          if (animatedNodeEl.classList) {
-            animatedNodeEl.classList.remove("sliding");
-          }
-        });
-        siblingElements.forEach(function(siblingElement) {
-          findAll(siblingElement, ".node").filter(function(siblingNodeEl) {
-            return siblingNodeEl.parentElement !== siblingElement && orgChart.isVisibleNode(0, siblingNodeEl);
-          }).forEach(function(siblingNodeEl) {
-            siblingNodeEl.classList.remove("slide-left", "slide-right");
-            if (!orgChart.options.compact) {
-              siblingNodeEl.classList.add("slide-up");
-            }
-          });
-          findAll(siblingElement, ".nodes, .vertical").forEach(function(descendantEl) {
-            descendantEl.classList.add("hidden");
-          });
-          siblingElement.classList.add("hidden");
-        });
-        getElements(event.siblingNodes || nativeEvent.siblingNodes).forEach(function(siblingNodeEl) {
-          siblingNodeEl.classList.add("hidden");
-        });
-        if (nodeElement && this.isInAction(nodeElement)) {
-          this.switchHorizontalArrow(nodeElement);
-        }
-      },
-      // hide the sibling nodes of the specified node
-      hideSiblings: function(nodeEl, direction) {
-        return (this.rendererView?.nodes ?? domNodes).hideSiblings.call(this, nodeEl, direction);
-      },
-      //
-      showSiblingsEnd: function(event) {
-        const nativeEvent = event.originalEvent || event;
-        const nodeElement = getElement(event.node || nativeEvent.node);
-        const visibleNodeElements = event.visibleNodes || nativeEvent.visibleNodes;
-        getElements(visibleNodeElements).forEach(function(visibleNodeEl) {
-          if (visibleNodeEl.classList) {
-            visibleNodeEl.classList.remove("sliding");
-          }
-        });
-        this.refreshNodeControls(nodeElement);
-      },
-      //
-      showRelatedParentEnd: function(event) {
-        const nativeEvent = event.originalEvent || event;
-        const animatedNodeElement = getElement(event.animatedNode || nativeEvent.animatedNode || nativeEvent.target);
-        if (animatedNodeElement && animatedNodeElement.classList) {
-          animatedNodeElement.classList.remove("sliding");
-        }
-      },
-      // show the sibling nodes of the specified node
-      showSiblings: function(nodeEl, direction) {
-        return (this.rendererView?.nodes ?? domNodes).showSiblings.call(this, nodeEl, direction);
-      },
-      // start up loading status for requesting new nodes
-      startLoading: function(edgeEl) {
-        const edgeElement = getElement(edgeEl);
-        const chartElement = this.chart;
-        let nodeElement;
-        let spinnerElement;
-        if (!edgeElement || !chartElement) {
-          return false;
-        }
-        if (typeof getState(chartElement, "inAjax") !== "undefined" && getState(chartElement, "inAjax") === true) {
-          return false;
-        }
-        edgeElement.classList.add("hidden");
-        nodeElement = edgeElement.parentElement;
-        if (nodeElement) {
-          setState(nodeElement, "loadingEdge", edgeElement);
-          nodeElement.insertAdjacentHTML("beforeend", `<i class="${this.options.icons.theme} ${this.options.icons.spinner} spinner"></i>`);
-          spinnerElement = childrenOf(nodeElement).find(function(childEl) {
-            return childEl.classList && childEl.classList.contains("spinner");
-          }) || null;
-          childrenOf(nodeElement).forEach(function(childEl) {
-            if (childEl !== spinnerElement && "style" in childEl) {
-              const style = childEl.style;
-              setState(childEl, "loadingOriginalOpacity", style.opacity);
-              style.opacity = "0.2";
-            }
-          });
-        }
-        setState(chartElement, "inAjax", true);
-        findAll(getDocument(), ".oc-export-btn").filter(function(exportButtonEl) {
-          return !getState(exportButtonEl, "orgChart") || getState(exportButtonEl, "orgChart") === this;
-        }, this).forEach(function(exportButtonEl) {
-          exportButtonEl.disabled = true;
-        });
-        return true;
-      },
-      // terminate loading status for requesting new nodes
-      endLoading: function(edgeEl) {
-        const edgeElement = getElement(edgeEl);
-        let nodeElement;
-        const chartElement = this.chart;
-        if (!edgeElement || !chartElement) {
-          return;
-        }
-        nodeElement = edgeElement.parentElement;
-        edgeElement.classList.remove("hidden");
-        if (nodeElement) {
-          findAll(nodeElement, ".spinner").forEach(function(spinnerEl) {
-            spinnerEl.remove();
-          });
-          childrenOf(nodeElement).forEach(function(childEl) {
-            if (!("style" in childEl)) return;
-            const style = childEl.style;
-            style.opacity = getState(childEl, "loadingOriginalOpacity") || "";
-            if (!style.cssText) {
-              childEl.removeAttribute("style");
-            }
-          });
-          setState(nodeElement, "loadingEdge", null);
-          if (this.isInAction(nodeElement)) {
-            this.nodeEnterLeaveHandler({ type: "mouseenter", node: nodeElement });
-          } else {
-            this.removeNodeControls(nodeElement);
-          }
-        }
-        setState(chartElement, "inAjax", false);
-        findAll(getDocument(), ".oc-export-btn").filter(function(exportButtonEl) {
-          return !getState(exportButtonEl, "orgChart") || getState(exportButtonEl, "orgChart") === this;
-        }, this).forEach(function(exportButtonEl) {
-          exportButtonEl.disabled = false;
-        });
-      },
-      // whether the cursor is hovering over the node
-      isInAction: function(nodeEl) {
-        const nodeElement = getElement(nodeEl);
-        return !!nodeElement && nodeElement.classList.contains("controls-active");
-      },
-      renderNodeControls: function(nodeEl) {
-        const nodeElement = getElement(nodeEl);
-        if (!nodeElement || !this.isInAction(nodeElement) || getState(nodeElement, "loadingEdge") || getState(nodeElement, "updatingControls")) {
-          return;
-        }
-        const data = getState(nodeElement, "sourceData") || {};
-        const opts = this.options;
-        const icons = opts.icons;
-        const hasChildren = this.getNodeState(nodeElement, "children").exist;
-        const isVertical = data.vertical || opts.verticalLevel && data.level >= opts.verticalLevel || !!nodeElement.closest(".nodes.vertical");
-        const controls = [];
-        if (isVertical) {
-          if (hasChildren) {
-            controls.push(`<i class="toggleBtn ${icons.theme}"></i>`);
-          }
-        } else if (data.hybrid) {
-          if (hasChildren) {
-            controls.push(`<i class="edge verticalEdge bottomEdge ${icons.theme}"></i>`);
-          }
-        } else if (usesCompactLayout(data, opts, data.level)) {
-          if (hasChildren) {
-            const isLoose = nodeElement.classList.contains("looseMode");
-            controls.push(`<i class="${icons.theme} ${icons.backToCompact} backToCompactSymbol${isLoose ? "" : " hidden"}"></i>`);
-            controls.push(`<i class="${icons.theme} ${icons.backToLoose} backToLooseSymbol${isLoose ? " hidden" : ""}"></i>`);
-          }
-        } else if (!data.associatedCompact) {
-          if (this.getNodeState(nodeElement, "parent").exist) {
-            controls.push(`<i class="edge verticalEdge topEdge ${icons.theme}"></i>`);
-          }
-          if (this.getNodeState(nodeElement, "siblings").exist) {
-            controls.push(`<i class="edge horizontalEdge rightEdge ${icons.theme}"></i>`);
-            controls.push(`<i class="edge horizontalEdge leftEdge ${icons.theme}"></i>`);
-          }
-          if (this.getNodeState(getChildControlNode(nodeElement), "children").exist) {
-            controls.push(`<i class="edge verticalEdge bottomEdge ${icons.theme}"></i>`);
-          }
-        }
-        const controlClasses = ["topEdge", "bottomEdge", "leftEdge", "rightEdge", "toggleBtn", "backToCompactSymbol", "backToLooseSymbol"];
-        const newControls = createNodesFromHtml(controls.join("")).filter((node) => isHtmlElement(node));
-        const desiredClasses = newControls.map(function(control) {
-          return controlClasses.find(function(className) {
-            return control.classList.contains(className);
-          });
-        });
-        setState(nodeElement, "updatingControls", true);
-        try {
-          childrenOf(nodeElement).filter(function(child) {
-            return controlClasses.some(function(className) {
-              return child.classList.contains(className);
-            }) && !desiredClasses.some(function(className) {
-              return className !== void 0 && child.classList.contains(className);
-            });
-          }).forEach(function(control) {
-            control.remove();
-          });
-          newControls.forEach(function(control, index) {
-            const existingControl = nodeElement.querySelector(":scope > ." + desiredClasses[index]);
-            const label = desiredClasses[index] === "topEdge" ? "Toggle parent nodes" : desiredClasses[index] === "leftEdge" || desiredClasses[index] === "rightEdge" ? "Toggle sibling nodes" : desiredClasses[index] === "backToCompactSymbol" ? "Use compact layout" : desiredClasses[index] === "backToLooseSymbol" ? "Expand compact layout" : "Toggle child nodes";
-            if (existingControl) {
-              existingControl.className = control.className;
-            } else {
-              control.tabIndex = 0;
-              control.setAttribute("role", "button");
-              control.setAttribute("aria-label", label);
-              control.title = label;
-              nodeElement.insertBefore(control, nodeElement.querySelector(":scope > .node"));
-            }
-          });
-        } finally {
-          setState(nodeElement, "updatingControls", false);
-        }
-      },
-      removeNodeControls: function(nodeEl) {
-        const nodeElement = getElement(nodeEl);
-        if (!nodeElement || getState(nodeElement, "updatingControls")) {
-          return;
-        }
-        setState(nodeElement, "updatingControls", true);
-        try {
-          childrenOf(nodeElement).filter(function(child) {
-            return child.matches(".edge, .toggleBtn, .backToCompactSymbol, .backToLooseSymbol") && child !== getState(nodeElement, "loadingEdge");
-          }).forEach(function(control) {
-            control.remove();
-          });
-        } finally {
-          setState(nodeElement, "updatingControls", false);
-        }
-      },
-      refreshNodeControls: function(nodeEl) {
-        const nodeElement = getElement(nodeEl);
-        const familyElement = nodeElement ? nodeElement.parentElement : null;
-        const relatedNodes = familyElement && familyElement.classList.contains("couple") ? childrenOf(familyElement).filter(isHtmlElement).filter(function(element) {
-          return element.classList.contains("node");
-        }) : nodeElement ? [nodeElement] : [];
-        relatedNodes.forEach(function(relatedNode) {
-          const titleElement = relatedNode.querySelector(":scope > .title");
-          const symbol = titleElement ? titleElement.querySelector(".parentNodeSymbol") : null;
-          const hasChildren = this.getNodeState(getChildControlNode(relatedNode), "children").exist;
-          if (titleElement && hasChildren && !symbol) {
-            titleElement.insertAdjacentHTML("afterbegin", `<i class="${this.options.icons.theme} ${this.options.icons.parentNode} parentNodeSymbol"></i>`);
-          } else if (!hasChildren && symbol) {
-            symbol.remove();
-          }
-        }, this);
-        if (this.chart) {
-          findAll(this.chart, ".node.controls-active").forEach(function(activeNode) {
-            this.nodeEnterLeaveHandler({ type: "mouseenter", node: activeNode });
-          }, this);
-        }
-      },
-      //
-      switchVerticalArrow: function(arrowEl) {
-        const arrowElement = getElement(arrowEl);
-        if (!arrowElement || !arrowElement.classList) {
-          return;
-        }
-        arrowElement.classList.toggle(this.options.icons.expandToUp);
-        arrowElement.classList.toggle(this.options.icons.collapseToDown);
-      },
-      //
-      switchHorizontalArrow: function(nodeEl) {
-        const nodeElement = getElement(nodeEl);
-        const opts = this.options;
-        let hierarchyElement;
-        let siblingsContainerElement;
-        let leftEdgeElement;
-        let rightEdgeElement;
-        let previousSiblingElement;
-        let nextSiblingElement;
-        if (!nodeElement) {
-          return;
-        }
-        hierarchyElement = nodeElement.closest(".hierarchy");
-        siblingsContainerElement = nodeElement.closest(".nodes");
-        leftEdgeElement = childrenOf(nodeElement).find(function(childEl) {
-          return childEl.classList && childEl.classList.contains("leftEdge");
-        }) || null;
-        rightEdgeElement = childrenOf(nodeElement).find(function(childEl) {
-          return childEl.classList && childEl.classList.contains("rightEdge");
-        }) || null;
-        const groups = this.domFamily?.groupsView;
-        if (opts.toggleSiblingsResp && groups) {
-          const member = getState(nodeElement, "sourceData");
-          if (leftEdgeElement) setSideArrow(leftEdgeElement, true, groups.sideVisible(member, true), opts.icons);
-          if (rightEdgeElement) setSideArrow(rightEdgeElement, false, groups.sideVisible(member, false), opts.icons);
-        } else if (opts.toggleSiblingsResp && (typeof opts.ajaxURL === "undefined" || siblingsContainerElement && getState(siblingsContainerElement, "siblingsLoaded"))) {
-          previousSiblingElement = hierarchyElement ? hierarchyElement.previousElementSibling : null;
-          if (previousSiblingElement && leftEdgeElement) {
-            leftEdgeElement.setAttribute("aria-expanded", String(!previousSiblingElement.classList.contains("hidden")));
-            leftEdgeElement.classList.toggle(opts.icons.collapseToLeft, previousSiblingElement.classList.contains("hidden"));
-            leftEdgeElement.classList.toggle(opts.icons.expandToRight, !previousSiblingElement.classList.contains("hidden"));
-          }
-          nextSiblingElement = hierarchyElement ? hierarchyElement.nextElementSibling : null;
-          if (nextSiblingElement && rightEdgeElement) {
-            rightEdgeElement.setAttribute("aria-expanded", String(!nextSiblingElement.classList.contains("hidden")));
-            rightEdgeElement.classList.toggle(opts.icons.expandToRight, nextSiblingElement.classList.contains("hidden"));
-            rightEdgeElement.classList.toggle(opts.icons.collapseToLeft, !nextSiblingElement.classList.contains("hidden"));
-          }
-        } else {
-          const sibsVisible = this.getNodeState(nodeElement, "siblings").visible;
-          if (leftEdgeElement) {
-            leftEdgeElement.setAttribute("aria-expanded", String(sibsVisible));
-            leftEdgeElement.classList.toggle(opts.icons.expandToRight, sibsVisible);
-            leftEdgeElement.classList.toggle(opts.icons.collapseToLeft, !sibsVisible);
-          }
-          if (rightEdgeElement) {
-            rightEdgeElement.setAttribute("aria-expanded", String(sibsVisible));
-            rightEdgeElement.classList.toggle(opts.icons.collapseToLeft, sibsVisible);
-            rightEdgeElement.classList.toggle(opts.icons.expandToRight, !sibsVisible);
-          }
-        }
-      },
-      //
-      repaint: function(node) {
-        return node?.offsetWidth;
-      },
-      bindNodeEvents: function(chartElement) {
-        const controlSelector = ".edge, .toggleBtn, .backToCompactSymbol, .backToLooseSymbol";
-        const hoveredNodes = /* @__PURE__ */ new WeakSet();
-        let keyboardNode = null;
-        const route = function(event) {
-          const target = event.target;
-          if (!isElementNode(target)) return;
-          const node = target.closest(".node");
-          if (!node || node.closest(".orgchart") !== chartElement) {
-            return;
-          }
-          const control = target.closest(controlSelector);
-          const routed = { node, compactNode: node, edge: control, toggleButton: control, originalEvent: event };
-          if (event.type === "transitionend" || event.type === "transitioncancel") {
-            if (target === node && event.propertyName && ["transform", "opacity"].includes(event.propertyName)) {
-              this.scheduleMinimapUpdate(true);
-            }
-          } else if (["mouseenter", "mouseleave"].includes(event.type)) {
-            if (isNode(event.relatedTarget) && node.contains(event.relatedTarget)) {
-              return;
-            }
-            if (event.type === "mouseenter") {
-              hoveredNodes.add(node);
-            } else {
-              hoveredNodes.delete(node);
-              if (keyboardNode === node) return;
-            }
-            this.nodeEnterLeaveHandler(routed);
-          } else if (event.type === "focusin") {
-            keyboardNode = node;
-            this.nodeEnterLeaveHandler(routed);
-          } else if (event.type === "focusout") {
-            if (isElementNode(event.relatedTarget) && event.relatedTarget.closest(".node") === node) return;
-            if (keyboardNode === node) keyboardNode = null;
-            if (!hoveredNodes.has(node)) this.nodeEnterLeaveHandler(routed);
-          } else if (event.type === "keydown") {
-            if (keyboardNode !== node && ["Tab", "Enter", " "].includes(event.key || "")) {
-              keyboardNode = node;
-              this.nodeEnterLeaveHandler(routed);
-            }
-            if (control && control.parentElement === node && (event.key === "Enter" || event.key === " ")) {
-              event.preventDefault();
-              control.click();
-              if (control.matches(".backToCompactSymbol.hidden, .backToLooseSymbol.hidden")) {
-                node.querySelector(":scope > .backToCompactSymbol:not(.hidden), :scope > .backToLooseSymbol:not(.hidden)")?.focus();
-              }
-            }
-          } else {
-            if (event.detail && keyboardNode === node) keyboardNode = null;
-            this.nodeClickHandler(routed);
-            if (!control || control.parentElement !== node) {
-              return;
-            }
-            const handler = control.classList.contains("topEdge") ? this.topEdgeClickHandler : control.classList.contains("bottomEdge") ? this.bottomEdgeClickHandler : control.classList.contains("horizontalEdge") ? this.hEdgeClickHandler : control.classList.contains("toggleBtn") ? this.toggleVNodes : control.classList.contains("backToCompactSymbol") ? this.backToCompactHandler : this.backToLooseHandler;
-            handler.call(this, routed);
-          }
-        }.bind(this);
-        ["mouseenter", "mouseleave", "focusin", "focusout", "click", "keydown", "transitionend", "transitioncancel"].forEach(function(type) {
-          chartElement.addEventListener(type, route, true);
-        });
-      },
-      // determines how to show arrow buttons
-      nodeEnterLeaveHandler: function(event) {
-        const nativeEvent = event.originalEvent || event;
-        const eventType = nativeEvent.type;
-        const nodeElement = event.node || getElement(nativeEvent.currentTarget);
-        if (!nodeElement) return;
-        if (!nodeElement || getState(nodeElement, "updatingControls")) {
-          return;
-        }
-        if (eventType === "mouseleave" || eventType === "focusout") {
-          nodeElement.classList.remove("controls-active");
-          this.removeNodeControls(nodeElement);
-          return;
-        }
-        nodeElement.classList.add("controls-active");
-        this.renderNodeControls(nodeElement);
-        const toggle = nodeElement.querySelector(":scope > .toggleBtn");
-        const topEdge = nodeElement.querySelector(":scope > .topEdge");
-        const bottomEdge = nodeElement.querySelector(":scope > .bottomEdge");
-        if (toggle) {
-          const expanded = this.getNodeState(nodeElement, "children").visible;
-          toggle.setAttribute("aria-expanded", String(expanded));
-          toggle.classList.toggle(this.options.icons.collapsed, !expanded);
-          toggle.classList.toggle(this.options.icons.expanded, expanded);
-        }
-        if (topEdge) {
-          const expanded = this.getNodeState(nodeElement, "parent").visible;
-          topEdge.setAttribute("aria-expanded", String(expanded));
-          topEdge.classList.toggle(this.options.icons.expandToUp, !expanded);
-          topEdge.classList.toggle(this.options.icons.collapseToDown, expanded);
-        }
-        if (bottomEdge) {
-          const expanded = this.getNodeState(getChildControlNode(nodeElement), "children").visible;
-          bottomEdge.setAttribute("aria-expanded", String(expanded));
-          bottomEdge.classList.toggle(this.options.icons.collapseToDown, !expanded);
-          bottomEdge.classList.toggle(this.options.icons.expandToUp, expanded);
-        }
-        if (nodeElement.querySelector(":scope > .horizontalEdge")) {
-          this.switchHorizontalArrow(nodeElement);
-        }
-      },
-      //
-      nodeClickHandler: function(event) {
-        const chartElement = this.chart;
-        const nativeEvent = event.originalEvent || event;
-        const nodeElement = event.node || getElement(nativeEvent.currentTarget);
-        if (!nodeElement) return;
-        if (!chartElement || !nodeElement || !nodeElement.classList) {
-          return;
-        }
-        if (isElementNode(nativeEvent.target) && nativeEvent.target.closest(".node") !== nodeElement) {
-          return;
-        }
-        const data = getState(nodeElement, "sourceData");
-        if ((this.tree || this.domFamily) && data && this.nodeIndex.get(data) === nodeElement) {
-          changeSelection(this, data);
-        } else {
-          findAll(chartElement, ".focused").forEach((el) => el.classList.remove("focused"));
-          nodeElement.classList.add("focused");
-        }
-        if (!this.isInAction(nodeElement)) {
-          nodeElement.focus({ preventScroll: true });
-        }
-      },
-      addAncestors: function(data, parentId) {
-        requireTree(this);
-        data = cloneDatasource(data);
-        const rootHierarchyElement = this.chart ? this.chart.querySelector(":scope > .nodes > .hierarchy") : null;
-        let originalRootChildren;
-        let ancestorWrapperElement;
-        let targetParentNodeElement;
-        let targetSiblingsContainerElement;
-        if (!rootHierarchyElement) {
-          return;
-        }
-        this.buildHierarchy(rootHierarchyElement, data);
-        originalRootChildren = childrenOf(rootHierarchyElement).slice(0, 2);
-        ancestorWrapperElement = getDocument().createElement("li");
-        ancestorWrapperElement.className = "hierarchy";
-        rootHierarchyElement.insertBefore(ancestorWrapperElement, originalRootChildren[0] || null);
-        originalRootChildren.forEach(function(childEl) {
-          ancestorWrapperElement.appendChild(childEl);
-        });
-        targetParentNodeElement = getDocument().getElementById(String(parentId));
-        targetSiblingsContainerElement = targetParentNodeElement ? (targetParentNodeElement?.parentElement ? childrenOf(targetParentNodeElement.parentElement) : []).find(function(childEl) {
-          return childEl !== targetParentNodeElement && childEl.classList && childEl.classList.contains("nodes");
-        }) || null : null;
-        if (targetSiblingsContainerElement && targetSiblingsContainerElement !== ancestorWrapperElement.parentElement) {
-          targetSiblingsContainerElement.appendChild(ancestorWrapperElement);
-        }
-        this.refreshNodeControls(targetParentNodeElement);
-      },
-      addDescendants: function(data, parentEl) {
-        if (typeof parentEl !== "object") return this.addChildren(parentEl, data);
-        requireTree(this);
-        const orgChart = this;
-        const parentElement = getElement(parentEl);
-        let descendantsElement;
-        if (!parentElement || !parentElement.parentElement) {
-          return;
-        }
-        if (getState(parentElement, "sourceData")) {
-          this.addChildren(parentElement, data);
-          return;
-        }
-        data = cloneDatasource(data);
-        descendantsElement = getDocument().createElement("ul");
-        descendantsElement.className = "nodes";
-        parentElement.after(descendantsElement);
-        forEachValue(data, function() {
-          const descendantHierarchyElement = getDocument().createElement("li");
-          descendantHierarchyElement.className = "hierarchy";
-          descendantsElement.appendChild(descendantHierarchyElement);
-          orgChart.buildHierarchy(descendantHierarchyElement, this);
-        });
-      },
-      //
-      HideFirstParentEnd: function(event) {
-        const nativeEvent = event.originalEvent || event;
-        const previousEdge = getElement(event.topEdge || nativeEvent.topEdge);
-        const nodeElement = getElement(event.node || nativeEvent.node) || (previousEdge ? previousEdge.parentElement : null);
-        const topEdgeElement = nodeElement ? nodeElement.querySelector(":scope > .topEdge") : null;
-        if (this.isInAction(nodeElement)) {
-          this.refreshNodeControls(nodeElement);
-        }
-      },
-      // actions on clinking top edge of a node
-      topEdgeClickHandler: function(event) {
-        const orgChart = this;
-        const nativeEvent = event.originalEvent || event;
-        const nodeElement = event.node || getElement(nativeEvent.currentTarget);
-        if (!nodeElement) return;
-        const topEdgeElement = getElement(event.edge || nativeEvent.target);
-        const parentEl = this.getParent(nodeElement);
-        const parentState = this.getNodeState(nodeElement, "parent");
-        let parentSliding;
-        let parentHiding;
-        if (parentState.exist) {
-          parentSliding = !!(parentEl && parentEl.classList && parentEl.classList.contains("sliding"));
-          parentHiding = !!(parentEl && parentEl.classList && parentEl.classList.contains("slide-down"));
-          if (parentSliding) {
-            return;
-          }
-          if (parentState.visible && !parentHiding) {
-            this.hideParent(nodeElement);
-            if (parentEl) {
-              waitForTransition(parentEl, function(transitionEvent) {
-                transitionEvent.node = nodeElement;
-                orgChart.HideFirstParentEnd(transitionEvent);
-              });
-            }
-            this.triggerHideEvent(nodeElement, "parent");
-          } else {
-            this.showParent(nodeElement);
-            this.triggerShowEvent(nodeElement, "parent");
-          }
-        }
-      },
-      // actions on clinking bottom edge of a node
-      bottomEdgeClickHandler: function(event) {
-        const nativeEvent = event.originalEvent || event;
-        const nodeElement = event.node || getElement(nativeEvent.currentTarget);
-        if (!nodeElement) return;
-        const childControlNode = getChildControlNode(nodeElement);
-        const childrenState = this.getNodeState(childControlNode, "children");
-        let childNodesContainerElement;
-        let childNodeElements;
-        if (childrenState.exist) {
-          childNodesContainerElement = getChildNodesContainer(childControlNode);
-          childNodeElements = childNodesContainerElement ? this.getChildren(childControlNode) : [];
-          if (childNodeElements.some(function(childNodeEl) {
-            return childNodeEl.classList.contains("sliding");
-          })) {
-            return;
-          }
-          if (childrenState.visible) {
-            this.hideChildren(childControlNode);
-            this.triggerHideEvent(nodeElement, "children");
-          } else {
-            this.showChildren(childControlNode);
-            this.triggerShowEvent(nodeElement, "children");
-          }
-        }
-      },
-      // actions on clicking horizontal edges
-      hEdgeClickHandler: function(event) {
-        const nativeEvent = event.originalEvent || event;
-        const nodeElement = event.node || getElement(nativeEvent.currentTarget);
-        if (!nodeElement) return;
-        const edgeElement = getElement(event.edge || nativeEvent.target);
-        const opts = this.options;
-        const siblingsState = this.getNodeState(nodeElement, "siblings");
-        const groups = this.domFamily?.groupsView;
-        if (opts.toggleSiblingsResp && groups && edgeElement) {
-          const left = edgeElement.classList.contains("leftEdge");
-          const visible = groups.sideVisible(getState(nodeElement, "sourceData"), left);
-          if (visible === void 0) return;
-          const direction = left ? "left" : "right";
-          if (visible) {
-            this.hideSiblings(nodeElement, direction);
-            this.triggerHideEvent(nodeElement, "siblings");
-          } else {
-            this.showSiblings(nodeElement, direction);
-            this.triggerShowEvent(nodeElement, "siblings");
-          }
-          return;
-        }
-        let hierarchyElement;
-        let siblingElements;
-        let previousSiblingElement;
-        let nextSiblingElement;
-        if (siblingsState.exist) {
-          hierarchyElement = nodeElement.closest(".hierarchy");
-          siblingElements = hierarchyElement && hierarchyElement.parentElement ? childrenOf(hierarchyElement.parentElement).filter(function(childEl) {
-            return childEl !== hierarchyElement;
-          }) : [];
-          if (this.getSiblings(nodeElement).some(function(siblingEl) {
-            return siblingEl.classList.contains("sliding");
-          }) || siblingElements.some(function(siblingEl) {
-            return siblingEl.querySelector(".sliding");
-          })) {
-            return;
-          }
-          if (opts.toggleSiblingsResp) {
-            previousSiblingElement = hierarchyElement ? hierarchyElement.previousElementSibling : null;
-            nextSiblingElement = hierarchyElement ? hierarchyElement.nextElementSibling : null;
-            if (edgeElement && edgeElement.classList && edgeElement.classList.contains("leftEdge")) {
-              if (previousSiblingElement && previousSiblingElement.classList.contains("hidden")) {
-                this.showSiblings(nodeElement, "left");
-                this.triggerShowEvent(nodeElement, "siblings");
-              } else {
-                this.hideSiblings(nodeElement, "left");
-                this.triggerHideEvent(nodeElement, "siblings");
-              }
-            } else {
-              if (nextSiblingElement && nextSiblingElement.classList.contains("hidden")) {
-                this.showSiblings(nodeElement, "right");
-                this.triggerShowEvent(nodeElement, "siblings");
-              } else {
-                this.hideSiblings(nodeElement, "right");
-                this.triggerHideEvent(nodeElement, "siblings");
-              }
-            }
-          } else {
-            if (siblingsState.visible) {
-              this.hideSiblings(nodeElement);
-              this.triggerHideEvent(nodeElement, "siblings");
-            } else {
-              this.showSiblings(nodeElement);
-              this.triggerShowEvent(nodeElement, "siblings");
-            }
-          }
-        }
-      },
-      // show the compact node's children in the compact mode
-      backToCompactHandler: function(event) {
-        const nativeEvent = event.originalEvent || event;
-        const compactNodeEl = event.compactNode || getElement(nativeEvent.currentTarget);
-        let nestedLooseModeElements;
-        let backToCompactSymbolElement;
-        let backToLooseSymbolElement;
-        if (!compactNodeEl) {
-          return;
-        }
-        compactNodeEl.classList.remove("looseMode");
-        (this.tree ?? this.domFamily)?.recordCollapse(compactNodeEl, true);
-        const familyContainer = getChildNodesContainer(compactNodeEl);
-        if (familyContainer && familyContainer.classList.contains("compact-family")) {
-          familyContainer.classList.add("hidden");
-        }
-        nestedLooseModeElements = findAll(compactNodeEl, ".looseMode").concat(
-          familyContainer ? findAll(familyContainer, ".looseMode") : []
-        );
-        nestedLooseModeElements.forEach((nestedLooseModeEl) => {
-          (this.tree ?? this.domFamily)?.recordCollapse(nestedLooseModeEl, true);
-          const nestedBackToCompactSymbolElement = childrenOf(nestedLooseModeEl).find(function(childEl) {
-            return childEl.classList && childEl.classList.contains("backToCompactSymbol");
-          }) || null;
-          const nestedBackToLooseSymbolElement = childrenOf(nestedLooseModeEl).find(function(childEl) {
-            return childEl.classList && childEl.classList.contains("backToLooseSymbol");
-          }) || null;
-          nestedLooseModeEl.classList.remove("looseMode");
-          const nestedContainer = getChildNodesContainer(nestedLooseModeEl);
-          if (nestedContainer && nestedContainer.classList.contains("compact-family")) {
-            nestedContainer.classList.add("hidden");
-          }
-          if (nestedBackToCompactSymbolElement) {
-            nestedBackToCompactSymbolElement.classList.add("hidden");
-          }
-          if (nestedBackToLooseSymbolElement) {
-            nestedBackToLooseSymbolElement.classList.remove("hidden");
-          }
-        });
-        backToCompactSymbolElement = childrenOf(compactNodeEl).find(function(childEl) {
-          return childEl.classList && childEl.classList.contains("backToCompactSymbol");
-        }) || null;
-        backToLooseSymbolElement = childrenOf(compactNodeEl).find(function(childEl) {
-          return childEl.classList && childEl.classList.contains("backToLooseSymbol");
-        }) || null;
-        if (backToCompactSymbolElement) {
-          backToCompactSymbolElement.classList.add("hidden");
-        }
-        if (backToLooseSymbolElement) {
-          backToLooseSymbolElement.classList.remove("hidden");
-        }
-      },
-      // show the compact node's children in the loose mode
-      backToLooseHandler: function(event) {
-        const nativeEvent = event.originalEvent || event;
-        const compactNodeEl = event.compactNode || getElement(nativeEvent.currentTarget);
-        let backToLooseSymbolElement;
-        let backToCompactSymbolElement;
-        if (!compactNodeEl) {
-          return;
-        }
-        compactNodeEl.classList.add("looseMode");
-        (this.tree ?? this.domFamily)?.recordCollapse(compactNodeEl, false);
-        const familyContainer = getChildNodesContainer(compactNodeEl);
-        if (familyContainer && familyContainer.classList.contains("compact-family")) {
-          familyContainer.classList.remove("hidden");
-        }
-        this.getChildren(compactNodeEl).forEach(function(childElement) {
-          childElement.classList.remove("slide-up");
-        });
-        backToLooseSymbolElement = childrenOf(compactNodeEl).find(function(childEl) {
-          return childEl.classList && childEl.classList.contains("backToLooseSymbol");
-        }) || null;
-        backToCompactSymbolElement = childrenOf(compactNodeEl).find(function(childEl) {
-          return childEl.classList && childEl.classList.contains("backToCompactSymbol");
-        }) || null;
-        if (backToLooseSymbolElement) {
-          backToLooseSymbolElement.classList.add("hidden");
-        }
-        if (backToCompactSymbolElement) {
-          backToCompactSymbolElement.classList.remove("hidden");
-        }
-      },
-      //
-      expandVNodesEnd: function(event) {
-        const nativeEvent = event.originalEvent || event;
-        const verticalNodeElements = event.vNodes || nativeEvent.vNodes;
-        getElements(verticalNodeElements).forEach(function(verticalNodeEl) {
-          if (verticalNodeEl.classList) {
-            verticalNodeEl.classList.remove("sliding");
-          }
-        });
-        this.refreshNodeControls(event.node || nativeEvent.node);
-      },
-      //
-      collapseVNodesEnd: function(event) {
-        const nativeEvent = event.originalEvent || event;
-        const verticalNodeElements = event.vNodes || nativeEvent.vNodes;
-        getElements(verticalNodeElements).forEach(function(verticalNodeEl) {
-          const verticalNodesWrapperElement = verticalNodeEl && typeof verticalNodeEl.closest === "function" ? verticalNodeEl.closest("ul") : null;
-          if (verticalNodeEl.classList) {
-            verticalNodeEl.classList.remove("sliding");
-          }
-          if (verticalNodesWrapperElement && verticalNodesWrapperElement.classList) {
-            verticalNodesWrapperElement.classList.add("hidden");
-          }
-        });
-        this.refreshNodeControls(event.node || nativeEvent.node);
-      },
-      // event handler for toggle buttons in Hybrid(horizontal + vertical) OrgChart
-      toggleVNodes: function(event) {
-        const orgChart = this;
-        const nativeEvent = event.originalEvent || event;
-        const toggleBtnEl = event.toggleButton || getElement(nativeEvent.target);
-        const descendantWrapperElement = toggleBtnEl && toggleBtnEl.parentElement ? this.domFamily ? getChildNodesContainer(toggleBtnEl.parentElement) : toggleBtnEl.parentElement.nextElementSibling : null;
-        let descendantNodeElements;
-        let childNodeElements;
-        if (!toggleBtnEl || !descendantWrapperElement) {
-          return;
-        }
-        descendantNodeElements = findAll(descendantWrapperElement, ".node");
-        childNodeElements = childrenOf(descendantWrapperElement).map(function(childEl) {
-          return childEl.querySelector(".node");
-        }).filter((node) => node !== null);
-        if (childNodeElements.some(function(childNodeEl) {
-          return childNodeEl.classList.contains("sliding");
-        })) {
-          return;
-        }
-        toggleBtnEl.classList.toggle(this.options.icons.collapsed);
-        toggleBtnEl.classList.toggle(this.options.icons.expanded);
-        const expanding = descendantWrapperElement.classList.contains("hidden") || descendantNodeElements[0]?.classList.contains("slide-up");
-        if (toggleBtnEl.parentElement) (this.tree ?? this.domFamily)?.recordCollapse(toggleBtnEl.parentElement, !expanding);
-        if (expanding) {
-          descendantWrapperElement.classList.remove("hidden");
-          this.repaint(childNodeElements[0]);
-          childNodeElements.forEach(function(childNodeEl) {
-            childNodeEl.classList.add("sliding");
-            childNodeEl.classList.remove("slide-up");
-          });
-          if (childNodeElements[0]) {
-            waitForTransition(childNodeElements[0], function(transitionEvent) {
-              transitionEvent.node = toggleBtnEl.parentElement;
-              transitionEvent.vNodes = childNodeElements;
-              orgChart.expandVNodesEnd(transitionEvent);
-            });
-          }
-        } else {
-          descendantNodeElements.forEach(function(descendantNodeEl) {
-            descendantNodeEl.classList.add("sliding", "slide-up");
-          });
-          if (descendantNodeElements[0]) {
-            waitForTransition(descendantNodeElements[0], function(transitionEvent) {
-              transitionEvent.node = toggleBtnEl.parentElement;
-              transitionEvent.vNodes = descendantNodeElements;
-              orgChart.collapseVNodesEnd(transitionEvent);
-            });
-          }
-          descendantNodeElements.forEach(function(descendantNodeEl) {
-            findAll(descendantNodeEl, ".toggleBtn").forEach(function(nestedToggleBtnEl) {
-              nestedToggleBtnEl.classList.remove(this.options.icons.collapsed, this.options.icons.expanded);
-            }, this);
-          }, this);
-        }
-      }
-      //
-    };
   }
 });
 
-// src/renderers/CardStyle.ts
-function cardStyle(colors) {
-  if (colors) for (const key of ["borderWidth", "borderRadius", "shadowBlur", "fontSize"]) {
-    const n = colors[key];
-    if (n !== void 0 && (!Number.isFinite(n) || n < 0 || key === "fontSize" && !n)) throw new RangeError(`Invalid ${key}`);
+// src/renderers/DOMViewport.ts
+function getChartTransform(chartElement) {
+  let currentTransform;
+  let matrixValues = [1, 0, 0, 1, 0, 0];
+  let currentScale = 1;
+  let currentTranslateX = 0;
+  let currentTranslateY = 0;
+  if (!chartElement) {
+    return {
+      scale: currentScale,
+      translateX: currentTranslateX,
+      translateY: currentTranslateY,
+      matrix: matrixValues
+    };
   }
-  if (colors?.avatarSize !== void 0 && (!Number.isFinite(colors.avatarSize) || colors.avatarSize <= 0)) {
-    throw new RangeError("avatarSize must be a positive finite number");
+  currentTransform = chartElement.ownerDocument.defaultView?.getComputedStyle(chartElement).transform || chartElement.style.transform || "none";
+  if (currentTransform && currentTransform !== "none") {
+    if (currentTransform.indexOf("matrix3d(") === 0) {
+      matrixValues = currentTransform.slice(9, -1).split(",").map(function(value) {
+        return parseFloat(value.trim());
+      });
+      currentScale = Math.hypot(matrixValues[0], matrixValues[1], matrixValues[2]) || 1;
+      currentTranslateX = matrixValues[12] || 0;
+      currentTranslateY = matrixValues[13] || 0;
+    } else if (currentTransform.indexOf("matrix(") === 0) {
+      matrixValues = currentTransform.slice(7, -1).split(",").map(function(value) {
+        return parseFloat(value.trim());
+      });
+      currentScale = Math.hypot(matrixValues[0], matrixValues[1]) || 1;
+      currentTranslateX = matrixValues[4] || 0;
+      currentTranslateY = matrixValues[5] || 0;
+    } else if (currentTransform.indexOf("scale3d(") === 0) {
+      matrixValues = currentTransform.slice(8, -1).split(",").map(function(value) {
+        return parseFloat(value.trim());
+      });
+      currentScale = Math.abs(matrixValues[0]) || 1;
+      matrixValues = [matrixValues[0], 0, 0, 0, 0, matrixValues[1], 0, 0, 0, 0, matrixValues[2], 0, 0, 0, 0, 1];
+    } else if (currentTransform.indexOf("scale(") === 0) {
+      matrixValues = currentTransform.slice(6, -1).split(",").map(function(value) {
+        return parseFloat(value.trim());
+      });
+      currentScale = Math.abs(matrixValues[0]) || 1;
+      matrixValues = [matrixValues[0], 0, 0, matrixValues[1] === void 0 ? matrixValues[0] : matrixValues[1], 0, 0];
+    }
   }
-  if (colors?.avatarRadius !== void 0 && (!Number.isFinite(colors.avatarRadius) || colors.avatarRadius < 0)) {
-    throw new RangeError("avatarRadius must be a nonnegative finite number");
-  }
-  return colors;
+  return {
+    scale: currentScale,
+    translateX: currentTranslateX,
+    translateY: currentTranslateY,
+    matrix: matrixValues
+  };
 }
-function styleCard(node, colors) {
-  for (const [key, value] of Object.entries({
-    hover: colors?.hoverColor,
-    selected: colors?.selectedColor,
-    match: colors?.matchColor
-  })) node.style.setProperty(`--oc-custom-${key}`, value ?? "");
-  for (const face of node.querySelectorAll(":scope > .node-surface, :scope > .title, :scope > .content")) {
-    face.style.fontFamily = colors?.fontFamily ?? "";
-    face.style.fontWeight = String(colors?.fontWeight ?? "");
-    face.style.fontSize = colors?.fontSize ? `${colors.fontSize}px` : "";
-    face.style.borderRadius = colors?.borderRadius !== void 0 ? `${colors.borderRadius}px` : "";
-    face.style.outline = colors?.borderWidth || colors?.borderColor ? `${colors.borderWidth ?? 1}px solid ${colors.borderColor ?? "var(--oc-line-color)"}` : "";
-    face.style.boxShadow = colors?.shadowBlur !== void 0 || colors?.shadowColor ? `0 2px ${colors.shadowBlur ?? 3}px ${colors.shadowColor ?? "rgba(0,0,0,.2)"}` : "";
-    face.classList.toggle("oc-card-background", !!colors?.backgroundColor);
-    face.style.setProperty("--oc-card-background", colors?.backgroundColor ?? "");
-    face.style.setProperty("--oc-node-color", colors?.color ?? "");
-    face.style.setProperty("--oc-node-content-color", colors?.contentColor ?? "");
-    if (colors?.textAlign || face.style.getPropertyValue("--oc-card-align")) {
-      face.classList.toggle("oc-card-aligned", !!colors?.textAlign);
-      face.style.setProperty("--oc-card-align", colors?.textAlign ?? "");
-    }
-    if (!face.classList.contains("title")) continue;
-    face.classList.toggle("oc-card-avatar", colors?.avatarSize !== void 0 || colors?.avatarRadius !== void 0);
-    face.querySelectorAll(":scope > .oc-card-badge, :scope > .oc-card-status").forEach((el) => el.remove());
-    face.style.setProperty("--oc-avatar-size", colors?.avatarSize === void 0 ? "" : `${colors.avatarSize}px`);
-    face.style.setProperty("--oc-avatar-radius", colors?.avatarRadius === void 0 ? "" : `${colors.avatarRadius}px`);
-    if (colors?.statusColor) {
-      const dot = node.ownerDocument.createElement("span");
-      dot.className = "oc-card-status";
-      dot.style.backgroundColor = colors.statusColor;
-      face.prepend(dot);
-    }
-    if (colors?.badge) {
-      const badge = node.ownerDocument.createElement("span");
-      badge.className = "oc-card-badge";
-      badge.textContent = colors.badge;
-      if (colors.badgeColor) badge.style.backgroundColor = colors.badgeColor;
-      if (colors.badgeTextColor) badge.style.color = colors.badgeTextColor;
-      face.prepend(badge);
-    }
-  }
+function applyChartTransform(chartElement, chartTransform, scale, translateX, translateY) {
+  const matrixValues = chartTransform.matrix.slice();
+  const scaleRatio = scale / chartTransform.scale;
+  const is3d = matrixValues.length === 16;
+  const linearIndexes = is3d ? [0, 1, 2, 4, 5, 6, 8, 9, 10] : [0, 1, 2, 3];
+  linearIndexes.forEach(function(index) {
+    matrixValues[index] *= scaleRatio;
+  });
+  matrixValues[is3d ? 12 : 4] = translateX;
+  matrixValues[is3d ? 13 : 5] = translateY;
+  chartElement.style.transformOrigin = "0 0";
+  chartElement.style.transform = (is3d ? "matrix3d(" : "matrix(") + matrixValues.join(", ") + ")";
 }
-var init_CardStyle = __esm({
-  "src/renderers/CardStyle.ts"() {
+function cardRect(node) {
+  const face = node.matches(".compact.looseMode") && node.querySelector(":scope > .title");
+  return (face || node).getBoundingClientRect();
+}
+var init_DOMViewport = __esm({
+  "src/renderers/DOMViewport.ts"() {
     "use strict";
   }
 });
@@ -3989,1369 +3412,6 @@ var init_Commands = __esm({
   }
 });
 
-// src/renderers/DOMGraph.ts
-function setGraphCollapsed(chart, node, collapsed) {
-  const graph = chart.graph;
-  const v = graph?.byId.get(node.id);
-  if (!v || chart.nodeIndex.get(v.data) !== node || !graph) return;
-  v.collapsed = collapsed;
-  graph.refresh?.();
-}
-function graphRoutePath(route, verticals) {
-  let d = `M ${route[0].join(" ")}`;
-  for (const [a, b] of graphSegments(route)) {
-    if (a[0] === b[0]) {
-      d += ` V ${b[1]}`;
-      continue;
-    }
-    const sign = Math.sign(b[0] - a[0]);
-    const cuts = /* @__PURE__ */ new Set();
-    for (const [c, e] of verticals) {
-      if ((c[0] - a[0]) * sign > 4 && (b[0] - c[0]) * sign > 4 && a[1] > Math.min(c[1], e[1]) && a[1] < Math.max(c[1], e[1])) cuts.add(c[0]);
-    }
-    let last = a[0];
-    for (const x of [...cuts].sort((a2, b2) => sign * (a2 - b2))) {
-      if ((x - last) * sign > 3) d += ` H ${x - sign * 3}`;
-      d += ` M ${x + sign * 3} ${a[1]}`;
-      last = x + sign * 3;
-    }
-    d += ` H ${b[0]}`;
-  }
-  return d;
-}
-function renderGraph(chart, el, graph) {
-  const listeners = new (getWindow()).AbortController();
-  const { signal } = listeners;
-  const doc = el.ownerDocument, svgNS = "http://www.w3.org/2000/svg";
-  const svg = doc.createElementNS(svgNS, "svg");
-  svg.setAttribute("class", "graph-lines");
-  svg.setAttribute("aria-hidden", "true");
-  el.classList.add("graph-chart");
-  const stage = el.appendChild(doc.createElement("div"));
-  stage.className = "graph-stage";
-  stage.appendChild(svg);
-  const { ranks, slots, gaps, routes, legend } = graphLayout(graph, chart.options.edgeTypes);
-  const cards = /* @__PURE__ */ new Map();
-  const toggles = /* @__PURE__ */ new Map();
-  for (const v of graph.order) {
-    const card = chart.createNode(v.data);
-    cards.set(v, stage.appendChild(card));
-    card.classList.remove("slide-up");
-    if (!v.children.size) continue;
-    const toggle = card.appendChild(doc.createElement("button"));
-    toggle.type = "button";
-    toggle.className = "graph-toggle";
-    toggle.textContent = v.collapsed ? "+" : "\u2212";
-    toggle.addEventListener("click", () => setGraphCollapsed(chart, card, !v.collapsed));
-    toggles.set(v, toggle);
-  }
-  const paths = [];
-  for (const { from, to, edge, hops } of routes) {
-    const path = svg.appendChild(doc.createElementNS(svgNS, "path"));
-    path.setAttribute("data-from", String(from.data[chart.options.nodeId]));
-    path.setAttribute("data-to", String(to.data[chart.options.nodeId]));
-    if (chart.options.contextMenu) path.style.pointerEvents = "visibleStroke";
-    if (edge.kind !== void 0) {
-      path.setAttribute("data-kind", edge.kind);
-      if (legend.get(edge.kind)?.dashed) path.setAttribute("stroke-dasharray", graphDash.join(" "));
-    }
-    paths.push({ from, to, path, hops });
-  }
-  if (legend.size) {
-    const list = el.appendChild(doc.createElement("ul"));
-    list.className = "graph-legend";
-    for (const { label, dashed } of legend.values()) {
-      const item = list.appendChild(doc.createElement("li"));
-      const swatch = item.appendChild(doc.createElement("span"));
-      swatch.setAttribute("aria-hidden", "true");
-      swatch.style.borderTopStyle = dashed ? "dashed" : "solid";
-      item.appendChild(doc.createTextNode(label));
-    }
-  }
-  for (const row of ranks) for (const s of row) if (s.vertex) stage.appendChild(cards.get(s.vertex));
-  let visible = /* @__PURE__ */ new Set();
-  let active;
-  const highlight = (v) => {
-    active = v;
-    for (const [peer, card] of cards) {
-      card.classList.toggle("graph-muted", !!v && peer !== v && !v.parents.has(peer) && !v.children.has(peer));
-      card.classList.toggle("graph-selected", peer === v);
-    }
-    for (const { from, to, path } of paths) {
-      const related = v === from || v === to;
-      path.setAttribute("opacity", !v || related ? "1" : "0.2");
-      path.setAttribute("stroke-width", v && related ? "3" : "2");
-    }
-  };
-  const vertexAt = (target) => {
-    const card = isElementNode(target) ? target.closest(".node") : null;
-    return card && stage.contains(card) ? graph.byId.get(card.id) : void 0;
-  };
-  graph.highlight = (vertex) => highlight(vertex && visible.has(vertex) ? vertex : void 0);
-  el.addEventListener("focusin", (e) => highlight(vertexAt(e.target)), { signal });
-  el.addEventListener("focusout", (e) => {
-    if (!vertexAt(e.relatedTarget)) highlight();
-  }, { signal });
-  el.addEventListener("click", (e) => {
-    const v = vertexAt(e.target);
-    if (chart.graph === graph) changeSelection(chart, v?.data);
-    highlight(v);
-  }, { signal });
-  el.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && chart.graph === graph) {
-      changeSelection(chart);
-      highlight();
-    }
-  }, { signal });
-  const movable = chart.options.graphDraggable || chart.options.graphClipboard;
-  const baseRects = /* @__PURE__ */ new Map();
-  let baseWidth = 0, baseHeight = 0;
-  const shownPaths = () => paths.filter((entry) => entry.hops[0].shown);
-  const verticals = (routes2) => routes2.flatMap((route) => graphSegments(route).filter(([a, b]) => a[0] === b[0]));
-  let move, frame, suppressClick = false;
-  const win = getWindow();
-  const setSize = (width, height) => {
-    stage.style.width = `${width}px`;
-    stage.style.height = `${height}px`;
-    svg.setAttribute("width", String(width));
-    svg.setAttribute("height", String(height));
-  };
-  const applyPositions = (preview) => {
-    const placement = placeGraph(baseRects, shownPaths(), movable === "horizontal", preview);
-    if (!placement) return false;
-    const { layout, routes: routes2 } = placement;
-    let width = baseWidth, height = baseHeight;
-    for (const [v, [l, t, r, b]] of layout) {
-      const card = cards.get(v);
-      if (card.offsetLeft !== l) card.style.left = `${l}px`;
-      if (card.offsetTop !== t) card.style.top = `${t}px`;
-      width = Math.max(width, r);
-      height = Math.max(height, b);
-    }
-    const upright = verticals([...routes2.values()]);
-    for (const [entry, route] of routes2) {
-      const crossed = graphRoutePath(route, upright);
-      const d = route === entry.route && crossed === entry.crossedPath ? entry.basePath : crossed;
-      if (entry.path.getAttribute("d") !== d) entry.path.setAttribute("d", d);
-      for (const [x, y] of route) {
-        if (x >= width) width = x + 2;
-        if (y >= height) height = y + 2;
-      }
-    }
-    setSize(width, height);
-    return true;
-  };
-  const draw = () => {
-    for (const [v, card] of cards) {
-      if (card.classList.contains("hidden")) continue;
-      const s = slots.get(v);
-      s.width = card.offsetWidth;
-      s.height = card.offsetHeight;
-    }
-    const width = positionGraphRanks(ranks);
-    for (const { hops } of paths) {
-      if (hops.length < 2) continue;
-      let left = 0, right = width;
-      for (const { b } of hops.slice(0, -1)) {
-        const row = ranks[b.rank], j = row.indexOf(b);
-        left = Math.max(left, j ? row[j - 1].x + row[j - 1].width / 2 + 12 : 6);
-        right = Math.min(right, j + 1 < row.length ? row[j + 1].x - row[j + 1].width / 2 - 12 : width - 6);
-      }
-      if (left <= right) {
-        const x = Math.max(left, Math.min(right, hops[0].a.x));
-        for (let i = 0; i + 1 < hops.length; i++) hops[i].b.x = x;
-      }
-    }
-    const heights = ranks.map((row) => row.reduce((max, s) => Math.max(max, s.height), 0));
-    const tops = [0];
-    for (let rank = 0; rank < ranks.length; rank++) {
-      const hops = gaps[rank];
-      const tracks = [];
-      const occupied = /* @__PURE__ */ new Map();
-      const reserve = (x, h, room) => {
-        const near = Math.round(x);
-        for (let delta = 0; delta <= room; delta += 4) {
-          for (const candidate of delta ? [near - delta, near + delta] : [near]) {
-            if ([-2, -1, 0, 1, 2].every((dx) => !occupied.has(candidate + dx) || occupied.get(candidate + dx) === h)) {
-              occupied.set(candidate, h);
-              return candidate;
-            }
-          }
-        }
-        return near;
-      };
-      for (const h of hops) if (!h.a.vertex) occupied.set(Math.round(h.a.x), h);
-      for (const h of hops) if (!h.b.vertex) h.b.x = reserve(h.b.x, h, 4);
-      const port = (h, s, neighbors, other) => {
-        if (!s.vertex) return Math.round(s.x);
-        const pitch = Math.min(10, s.width / (neighbors.length + 1));
-        const x = s.x + (neighbors.indexOf(other) - (neighbors.length - 1) / 2) * pitch;
-        return reserve(x, h, Math.min(12, s.width / 2 - Math.abs(x - s.x) - 2));
-      };
-      for (const s of ranks[rank]) s.down.sort((a, b) => a.x - b.x);
-      for (const s of ranks[rank + 1] || []) s.up.sort((a, b) => a.x - b.x);
-      for (const h of hops) {
-        h.start = port(h, h.a, h.a.down, h.b);
-        h.end = port(h, h.b, h.b.up, h.a);
-      }
-      const spans = hops.filter((h) => h.start !== h.end).sort((a, b) => Math.min(a.start, a.end) - Math.min(b.start, b.end));
-      for (const h of spans) {
-        const left = Math.min(h.start, h.end);
-        let i = tracks.findIndex((right) => right + 5 < left);
-        if (i < 0) i = tracks.length;
-        h.track = i;
-        tracks[i] = Math.max(h.start, h.end);
-      }
-      tops.push(tops[rank] + heights[rank] + 30 + tracks.length * 8);
-    }
-    baseRects.clear();
-    let height = 0;
-    for (const [v, card] of cards) {
-      const s = slots.get(v);
-      const x = Math.round(s.x - s.width / 2), y = tops[s.rank];
-      card.style.left = `${x}px`;
-      card.style.top = `${y}px`;
-      if (visible.has(v)) {
-        height = Math.max(height, y + s.height);
-        if (movable) baseRects.set(v, [x, y, x + s.width, y + s.height]);
-      }
-    }
-    baseWidth = width;
-    baseHeight = height;
-    setSize(width, height);
-    const color = getWindow().getComputedStyle(el).getPropertyValue("--oc-line-color").trim() || "#ac4444";
-    for (const { from, to, hops } of paths) {
-      const shown = visible.has(from) && visible.has(to) && !from.collapsed;
-      for (const h of hops) h.shown = shown;
-    }
-    const trackY = (h) => tops[h.a.rank] + heights[h.a.rank] + 16 + h.track * 8;
-    for (const entry of paths) {
-      const { path, hops } = entry;
-      if (!hops[0].shown) {
-        path.removeAttribute("d");
-        continue;
-      }
-      const first = hops[0];
-      const start = [first.start, tops[first.a.rank] + first.a.height];
-      const points = [start];
-      let d = `M ${start.join(" ")}`;
-      for (const h of hops) {
-        const y = trackY(h), sign = Math.sign(h.end - h.start);
-        if (movable) points.push([h.start, y], [h.end, y], [h.end, tops[h.b.rank]]);
-        d += ` V ${y}`;
-        if (sign) {
-          const cuts = /* @__PURE__ */ new Set();
-          for (const other of gaps[h.a.rank]) {
-            if (other === h || !other.shown) continue;
-            const otherY = trackY(other);
-            const x = y < otherY ? other.start : other.end;
-            if ((x - h.start) * sign > 4 && (h.end - x) * sign > 4) cuts.add(x);
-          }
-          let last = h.start;
-          for (const x of [...cuts].sort((a, b) => sign * (a - b))) {
-            if ((x - last) * sign > 3) d += ` H ${x - sign * 3}`;
-            d += ` M ${x + sign * 3} ${y}`;
-            last = x + sign * 3;
-          }
-          d += ` H ${h.end}`;
-        }
-        d += ` V ${tops[h.b.rank]}`;
-      }
-      path.setAttribute("d", d);
-      path.setAttribute("stroke", color);
-      path.setAttribute("fill", "none");
-      if (movable) {
-        entry.route = simplifyGraphRoute(points);
-        entry.basePath = d;
-      }
-    }
-    if (movable) {
-      const shown = shownPaths(), upright = verticals(shown.map((entry) => entry.route));
-      for (const entry of shown) entry.crossedPath = graphRoutePath(entry.route, upright);
-      const restored = !(move?.started || [...baseRects.keys()].some((v) => v.data.graphPosition)) || applyPositions(move?.started ? move : void 0);
-      el.classList.toggle("graph-placement-blocked", !restored);
-    }
-  };
-  graph.refresh = () => {
-    visible = visibleGraph(graph, chart.options.visibleLevel);
-    for (const v of graph.order) {
-      const shown = visible.has(v);
-      cards.get(v).classList.toggle("hidden", !shown);
-      const button = toggles.get(v);
-      if (button) {
-        button.textContent = v.collapsed ? "+" : "\u2212";
-        button.setAttribute("aria-expanded", String(!v.collapsed));
-        button.setAttribute("aria-label", `${v.collapsed ? "Expand" : "Collapse"} reports: ${v.data[chart.options.nodeTitle] ?? v.data[chart.options.nodeId]}`);
-      }
-    }
-    const selection = chart.rendererView?.selection();
-    graph.highlight?.(active ?? (selection && graph.byId.get(String(selection[chart.options.nodeId]))));
-    draw();
-    chart.scheduleMinimapUpdate(true);
-  };
-  draw();
-  graph.refresh();
-  if (chart.options.graphDraggable) {
-    stage.classList.add("graph-draggable");
-    const local = (event) => {
-      const point = new win.DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
-      return [point.x, point.y];
-    };
-    const notify = (name, current) => {
-      for (const [vertex, [left, top]] of current.origins) {
-        graphMoveEvent(chart, cards.get(vertex), name, vertex, left + current.dx, top + current.dy, current.blocked);
-      }
-    };
-    const positionBoxes = (current) => {
-      for (const [box, [x, y]] of current.boxes) {
-        box.style.left = `${x + current.dx}px`;
-        box.style.top = `${y + current.dy}px`;
-      }
-    };
-    const update = (current, point) => {
-      const dx = clampValue(Math.round(point[0] - current.point[0]), current.minX, current.maxX);
-      const dy = movable === "horizontal" ? 0 : clampValue(Math.round(point[1] - current.point[1]), current.minY, current.maxY);
-      current.blocked = current.origins.size > 0 && !applyPositions({ ...current, dx, dy });
-      if (!current.blocked) {
-        current.dx = dx;
-        current.dy = dy;
-        positionBoxes(current);
-      }
-      stage.classList.toggle("graph-drop-blocked", current.blocked);
-      if (!current.blocked) notify("orgchart:graphdrag", current);
-    };
-    el.addEventListener("pointerdown", (event) => {
-      if (move || event.defaultPrevented || !event.isPrimary || event.button !== 0 || !isElementNode(event.target) || event.target.closest(`${editingControl}, [data-no-graph-drag], .oc-text-resize`)) return;
-      const item = event.target.closest(clipboardItem);
-      if (!item || item.closest(".orgchart") !== el || chart.disposeClipboard && (event.ctrlKey || event.metaKey)) return;
-      const items = item.classList.contains("selected") ? graphSelection(el) : [item];
-      if (items.length < 2 && !vertexAt(item)) return;
-      const origins = /* @__PURE__ */ new Map(), boxes = /* @__PURE__ */ new Map();
-      let minX = -Infinity, minY = -Infinity, maxX = Infinity, maxY = Infinity;
-      for (const member of items) {
-        const x = member.offsetLeft, y = member.offsetTop;
-        minX = Math.max(minX, -x);
-        minY = Math.max(minY, -y);
-        const vertex = vertexAt(member);
-        if (vertex) origins.set(vertex, [x, y]);
-        else {
-          boxes.set(member, [x, y]);
-          maxX = Math.min(maxX, Math.max(0, chart.textLayer.clientWidth - member.offsetWidth - x));
-          maxY = Math.min(maxY, Math.max(0, chart.textLayer.clientHeight - member.offsetHeight - y));
-        }
-      }
-      if (items.length > 1) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-      }
-      move = {
-        origins,
-        boxes,
-        dx: 0,
-        dy: 0,
-        minX,
-        minY,
-        maxX,
-        maxY,
-        point: local(event),
-        pointer: event.pointerId,
-        started: false,
-        blocked: false
-      };
-      event.target.setPointerCapture(event.pointerId);
-    }, { capture: true, signal });
-    el.addEventListener("pointermove", (event) => {
-      const current = move;
-      if (!current || current.pointer !== event.pointerId) return;
-      if (current.boxes.size) event.stopPropagation();
-      const point = local(event);
-      if (!current.started) {
-        if (Math.hypot(point[0] - current.point[0], point[1] - current.point[1]) < 4) return;
-        stage.classList.add("graph-dragging");
-        current.started = true;
-      }
-      if (frame !== void 0) win.cancelAnimationFrame(frame);
-      frame = win.requestAnimationFrame(() => {
-        frame = void 0;
-        update(current, point);
-      });
-    }, { capture: true, signal });
-    const finish = (event, commit) => {
-      const current = move;
-      if (!current || event.pointerId !== current.pointer) return;
-      move = void 0;
-      if (!current.started) {
-        if (commit && current.origins.size + current.boxes.size > 1 && isElementNode(event.target)) {
-          for (const member of graphSelection(el)) member.classList.remove("selected");
-          event.target.closest(clipboardItem)?.focus({ preventScroll: true });
-        }
-        return;
-      }
-      if (frame !== void 0) {
-        win.cancelAnimationFrame(frame);
-        frame = void 0;
-      }
-      if (commit) update(current, local(event));
-      const changed = commit && (current.dx !== 0 || current.dy !== 0);
-      stage.classList.remove("graph-dragging", "graph-drop-blocked");
-      if (commit) {
-        suppressClick = true;
-        win.setTimeout(() => {
-          suppressClick = false;
-        }, 0);
-      } else {
-        applyPositions();
-        current.dx = current.dy = 0;
-        positionBoxes(current);
-        notify("orgchart:graphdrag", current);
-      }
-      if (!changed) chart.scheduleMinimapUpdate(true);
-      if (changed) {
-        moveGraph(chart, current.origins, current.dx, current.dy);
-        notify("orgchart:graphmove", current);
-      }
-    };
-    el.addEventListener("pointerup", (event) => finish(event, true), { signal });
-    el.addEventListener("pointercancel", (event) => finish(event, false), { signal });
-    el.addEventListener("lostpointercapture", (event) => finish(event, false), { signal });
-    el.addEventListener("click", (event) => {
-      if (suppressClick) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    }, { capture: true, signal });
-  }
-  const Resize = getWindow().ResizeObserver;
-  let observer;
-  if (Resize) {
-    observer = new Resize(draw);
-    observer.observe(el);
-    for (const card of cards.values()) observer.observe(card);
-  }
-  graph.dispose = () => {
-    listeners.abort();
-    observer?.disconnect();
-    if (frame !== void 0) win.cancelAnimationFrame(frame);
-  };
-}
-var init_DOMGraph = __esm({
-  "src/renderers/DOMGraph.ts"() {
-    "use strict";
-    init_Commands();
-    init_Elements();
-    init_NodeRef();
-    init_Clipboard();
-    init_CanvasView();
-    init_GraphGeometry();
-  }
-});
-
-// src/renderers/DOMNodes.ts
-function prepareDomCard(chart, id, draft, patch) {
-  const node = renderedNode(chart, id);
-  if (!node) throw new RangeError(`Node ID not found: ${id}`);
-  const opts = chart.options;
-  const colors = cardStyle(opts.nodeStyle?.(snapshotOf(draft)));
-  const fragment = opts.nodeTemplate ? node.ownerDocument.createElement("template") : void 0;
-  if (fragment && opts.nodeTemplate) fragment.innerHTML = opts.nodeTemplate(draft);
-  return () => {
-    const keys = Object.keys(patch);
-    const updates = patch;
-    if (fragment) {
-      const parts = templateParts.get(node) || [];
-      const nextParts = Array.from(fragment.content.childNodes);
-      node.insertBefore(fragment.content, parts.find((part) => part.parentNode === node) || node.firstChild);
-      parts.forEach((part) => {
-        if (part.parentNode === node) part.remove();
-      });
-      templateParts.set(node, nextParts);
-    } else {
-      if (keys.includes(opts.nodeTitle)) {
-        const title = node.querySelector(":scope > .title");
-        if (title) renderFieldText(title, updates[opts.nodeTitle]);
-      }
-      if (opts.nodeContent !== void 0 && keys.includes(opts.nodeContent)) {
-        const content = node.querySelector(":scope > .content");
-        if (content) renderFieldText(content, updates[opts.nodeContent]);
-      }
-    }
-    applyPatch(getState(node, "nodeData"), updates);
-    if (opts.nodeStyle) styleCard(node, colors);
-    return node;
-  };
-}
-function renderedNode(owner, target) {
-  if (typeof target !== "string" && typeof target !== "number") return getElement(target);
-  const chart = owner.chart;
-  if (!chart) return null;
-  const domId = String(target);
-  const ownsNode = (el) => !!el && el.id === domId && chart.contains(el) && owner.nodeIndex.get(getState(el, "sourceData")) === el;
-  const candidate = chart.ownerDocument.getElementById(domId);
-  return ownsNode(candidate) ? candidate : findAll(chart, ".node[id]").find(ownsNode) ?? null;
-}
-var domNodes;
-var init_DOMNodes = __esm({
-  "src/renderers/DOMNodes.ts"() {
-    "use strict";
-    init_Changes();
-    init_Controller();
-    init_Elements();
-    init_Visibility();
-    init_Hierarchy();
-    init_TreeData();
-    init_TreeAdapter();
-    init_CardStyle();
-    init_DOMGraph();
-    domNodes = {
-      getHierarchy: function(includeNodeData = false) {
-        const chartElement = this.chart;
-        let nodeElements;
-        includeNodeData = includeNodeData !== null && includeNodeData !== void 0 ? includeNodeData : false;
-        if (!chartElement) {
-          return "Error: orgchart does not exist";
-        } else {
-          nodeElements = chartElement ? findAll(chartElement, ".node") : [];
-          if (!nodeElements.length) {
-            return "Error: nodes do not exist";
-          } else {
-            if (nodeElements.some(function(nodeEl) {
-              return !nodeEl.id;
-            })) {
-              return missingId;
-            }
-          }
-        }
-        const datasource = getState(chartElement, "datasource");
-        if (Array.isArray(datasource)) {
-          const exportFamily = (groups) => groups.map((group) => group.map((data) => {
-            const node = this.nodeIndex.get(data);
-            if (!node) throw new Error("Missing rendered family member");
-            const result = {
-              ...includeNodeData ? getState(node, "nodeData") : {},
-              id: node.id
-            };
-            if (data.children && data.children.length) {
-              result.children = isFamilySource(data.children) ? exportFamily(data.children) : data.children.map((childData) => this.loopChart(this.nodeIndex.get(childData), includeNodeData));
-            }
-            return result;
-          }));
-          return exportFamily(datasource);
-        }
-        return collectHierarchy(this, nodeElements[0], includeNodeData);
-      },
-      getNodeState: function(nodeEl, relation) {
-        const nodeElement = renderedNode(this, nodeEl);
-        if (!nodeElement || !nodeElement.classList || !nodeElement.classList.contains("node")) {
-          return { "exist": false, "visible": false };
-        }
-        relation = relation || "self";
-        if (relation === "parent") {
-          if (this.graph) {
-            const parents = this.getParents(nodeElement);
-            return { exist: parents.length > 0, visible: parents.some((parent) => !parent.closest(".hidden")) };
-          }
-          const parentElement = this.getParent(nodeElement);
-          return { exist: !!parentElement, visible: !!parentElement && this.getNodeState(parentElement).visible };
-        } else if (relation === "children") {
-          const childElements = this.getChildren(nodeElement);
-          const childContainer = getChildNodesContainer(nodeElement);
-          return {
-            exist: childElements.length > 0 || !!childContainer,
-            visible: childElements.length > 0 ? childElements.some(function(childElement) {
-              return this.getNodeState(childElement).visible;
-            }, this) : !!childContainer && !childContainer.closest(".hidden") && this.getNodeState(nodeElement).visible
-          };
-        } else if (relation === "siblings") {
-          const view = this.domFamily?.groupsView;
-          if (view && (typeof nodeEl !== "object" || this.options.toggleSiblingsResp)) {
-            const groups = view.peers(getState(nodeElement, "sourceData"));
-            return { exist: !!groups.length, visible: !!groups.length && groups.every((group) => {
-              const peer = this.nodeIndex.get(group[0]);
-              return !!peer && !peer.closest(".hidden");
-            }) };
-          }
-          const siblingElements = this.getSiblings(nodeElement);
-          return {
-            exist: siblingElements.length > 0,
-            visible: siblingElements.length > 0 && siblingElements.every(function(siblingElement) {
-              return this.getNodeState(siblingElement).visible;
-            }, this)
-          };
-        }
-        const collapsedCompactAncestor = nodeElement.parentElement ? nodeElement.parentElement.closest(".node.compact:not(.looseMode)") : null;
-        return { exist: true, visible: !nodeElement.closest(".hidden") && !collapsedCompactAncestor };
-      },
-      hideParent: function(nodeEl) {
-        if (this.domFamily) return toggleDomFamily(this, nodeEl, "parent", true);
-        requireTree(this);
-        const nodeElement = renderedNode(this, nodeEl);
-        let parentEl;
-        let chartElement;
-        let hierarchyElement;
-        if (!nodeElement) {
-          return;
-        }
-        parentEl = this.getParent(nodeElement);
-        chartElement = nodeElement.closest(".orgchart");
-        hierarchyElement = nodeElement.closest(".hierarchy");
-        if (parentEl && parentEl.querySelector && parentEl.querySelector(".spinner")) {
-          if (chartElement) {
-            setState(chartElement, "inAjax", false);
-          }
-        }
-        if (this.getNodeState(nodeElement, "siblings").visible) {
-          this.hideSiblings(nodeElement);
-        }
-        if (hierarchyElement) {
-          hierarchyElement.classList.add("isAncestorsCollapsed");
-        }
-        if (!parentEl) return;
-        if (this.getNodeState(parentEl).visible) {
-          parentEl.classList.add("sliding", "slide-down");
-          waitForTransition(parentEl, function(event) {
-            event.animatedNode = parentEl;
-            event.parent = parentEl;
-            ChartConstructor.prototype.hideParentEnd(event);
-          });
-        }
-        if (this.getNodeState(parentEl, "parent").visible) {
-          this.hideParent(parentEl);
-        }
-      },
-      showParent: function(nodeEl) {
-        if (this.domFamily) return toggleDomFamily(this, nodeEl, "parent", false);
-        requireTree(this);
-        const orgChart = this;
-        const nodeElement = renderedNode(this, nodeEl);
-        let parentEl;
-        let hierarchyElement;
-        if (!nodeElement) {
-          return;
-        }
-        parentEl = this.getParent(nodeElement);
-        hierarchyElement = nodeElement.closest(".hierarchy");
-        if (parentEl && parentEl.classList) {
-          parentEl.classList.remove("hidden");
-        }
-        if (hierarchyElement) {
-          hierarchyElement.classList.remove("isAncestorsCollapsed");
-        }
-        this.repaint(parentEl);
-        if (parentEl && parentEl.classList) {
-          parentEl.classList.add("sliding");
-          parentEl.classList.remove("slide-down");
-          waitForTransition(parentEl, function(event) {
-            event.animatedNode = parentEl;
-            event.node = nodeElement;
-            orgChart.showParentEnd(event);
-          });
-        }
-      },
-      hideChildren: function(nodeEl) {
-        const nodeElement = renderedNode(this, nodeEl);
-        if (this.graph && nodeElement) {
-          setGraphCollapsed(this, nodeElement, true);
-          return;
-        }
-        if (nodeElement?.classList.contains("compact")) {
-          this.backToCompactHandler({ compactNode: nodeElement });
-          this.refreshNodeControls(nodeElement);
-          this.scheduleMinimapUpdate(true);
-          return;
-        }
-        const orgChart = this;
-        let hierarchyElement;
-        let lowerLevelElement;
-        let animatedNodeElements;
-        let isVerticalDesc;
-        if (!nodeElement) {
-          return;
-        }
-        hierarchyElement = nodeElement.closest(".hierarchy");
-        lowerLevelElement = getChildNodesContainer(nodeElement);
-        if (!lowerLevelElement) {
-          return;
-        }
-        (this.tree ?? this.domFamily)?.recordCollapse(nodeElement, true);
-        if (hierarchyElement) {
-          hierarchyElement.classList.add("isChildrenCollapsed");
-        }
-        this.stopAjax(lowerLevelElement);
-        animatedNodeElements = findAll(lowerLevelElement, ".node").filter(function(visibleNodeEl, index) {
-          return this.isVisibleNode(index, visibleNodeEl) && !this.isCompactDescendant(index, visibleNodeEl);
-        }, this);
-        isVerticalDesc = lowerLevelElement.classList.contains("vertical");
-        if (!isVerticalDesc) {
-          animatedNodeElements.forEach(function(animatedNodeEl) {
-            const animatedHierarchyElement = animatedNodeEl.closest(".hierarchy");
-            if (animatedHierarchyElement) {
-              animatedHierarchyElement.classList.add("isCollapsedDescendant");
-            }
-          });
-        }
-        if (lowerLevelElement.classList.contains("vertical") || lowerLevelElement.querySelector(".vertical")) {
-          animatedNodeElements.forEach(function(animatedNodeEl) {
-            findAll(animatedNodeEl, "." + this.options.icons.expanded).forEach(function(expandedIconEl) {
-              expandedIconEl.classList.remove(this.options.icons.expanded);
-              expandedIconEl.classList.add(this.options.icons.collapsed);
-            }, this);
-          }, this);
-        }
-        this.repaint(animatedNodeElements[0]);
-        animatedNodeElements.forEach(function(animatedNodeEl) {
-          animatedNodeEl.classList.add("sliding", "slide-up");
-        });
-        if (animatedNodeElements[0]) {
-          waitForTransition(animatedNodeElements[0], function(event) {
-            event.node = nodeElement;
-            event.animatedNodes = animatedNodeElements;
-            orgChart.hideChildrenEnd(event);
-          });
-        }
-      },
-      showChildren: function(nodeEl) {
-        const nodeElement = renderedNode(this, nodeEl);
-        if (this.graph && nodeElement) {
-          setGraphCollapsed(this, nodeElement, false);
-          return;
-        }
-        if (nodeElement?.classList.contains("compact")) {
-          this.backToLooseHandler({ compactNode: nodeElement });
-          this.refreshNodeControls(nodeElement);
-          this.scheduleMinimapUpdate(true);
-          return;
-        }
-        const orgChart = this;
-        let hierarchyElement;
-        let levelsElement;
-        let isVerticalDesc;
-        let animatedNodeElements;
-        if (!nodeElement) {
-          return;
-        }
-        hierarchyElement = nodeElement.closest(".hierarchy");
-        levelsElement = getChildNodesContainer(nodeElement);
-        if (!levelsElement) {
-          return;
-        }
-        (this.tree ?? this.domFamily)?.recordCollapse(nodeElement, false);
-        if (hierarchyElement) {
-          hierarchyElement.classList.remove("isChildrenCollapsed");
-        }
-        levelsElement.classList.remove("hidden");
-        isVerticalDesc = levelsElement.classList.contains("vertical");
-        animatedNodeElements = isVerticalDesc ? findAll(levelsElement, ".node").filter(function(visibleNodeEl, index) {
-          return this.isVisibleNode(index, visibleNodeEl);
-        }, this) : this.getChildren(nodeElement).filter(function(visibleNodeEl, index) {
-          return this.isVisibleNode(index, visibleNodeEl);
-        }, this);
-        if (!isVerticalDesc) {
-          animatedNodeElements.forEach(function(animatedNodeEl) {
-            const animatedHierarchyElement = animatedNodeEl.closest(".hierarchy");
-            if (animatedHierarchyElement && !animatedNodeEl.matches(":only-child")) {
-              animatedHierarchyElement.classList.add("isChildrenCollapsed");
-            }
-            if (animatedHierarchyElement) {
-              animatedHierarchyElement.classList.remove("isCollapsedDescendant");
-            }
-          });
-        }
-        this.repaint(animatedNodeElements[0]);
-        animatedNodeElements.forEach(function(animatedNodeEl) {
-          animatedNodeEl.classList.add("sliding");
-          animatedNodeEl.classList.remove("slide-up");
-        });
-        if (animatedNodeElements[0]) {
-          waitForTransition(animatedNodeElements[0], function(event) {
-            event.node = nodeElement;
-            event.animatedNodes = animatedNodeElements;
-            orgChart.showChildrenEnd(event);
-          });
-        }
-      },
-      hideSiblings: function(nodeEl, direction) {
-        if (this.domFamily && (typeof nodeEl !== "object" || this.options.toggleSiblingsResp)) {
-          return toggleDomFamily(this, nodeEl, "siblings", true, direction);
-        }
-        requireTree(this);
-        const orgChart = this;
-        const nodeElement = renderedNode(this, nodeEl);
-        let chartElement;
-        let nodeContainerElement;
-        let siblingContainerElements = [];
-        let animatedNodeElements = [];
-        if (!nodeElement) {
-          return;
-        }
-        chartElement = nodeElement.closest(".orgchart");
-        nodeContainerElement = nodeElement.closest(".hierarchy");
-        if (!nodeContainerElement) {
-          return;
-        }
-        nodeContainerElement.classList.add("isSiblingsCollapsed");
-        siblingContainerElements = nodeContainerElement.parentElement ? childrenOf(nodeContainerElement.parentElement).filter(function(childEl) {
-          return childEl !== nodeContainerElement;
-        }) : [];
-        if (siblingContainerElements.some(function(siblingContainerEl) {
-          return siblingContainerEl.querySelector(".spinner");
-        })) {
-          if (chartElement) {
-            setState(chartElement, "inAjax", false);
-          }
-        }
-        if (direction) {
-          if (direction === "left") {
-            let currentPreviousSiblingElement = nodeContainerElement.previousElementSibling;
-            nodeContainerElement.classList.add("left-sibs");
-            siblingContainerElements.forEach(function(siblingContainerEl) {
-              if (siblingContainerEl.classList.contains("isSiblingsCollapsed")) {
-                siblingContainerEl.classList.remove("isSiblingsCollapsed", "left-sibs");
-              }
-            });
-            while (currentPreviousSiblingElement) {
-              currentPreviousSiblingElement.classList.add("isCollapsedSibling", "isChildrenCollapsed");
-              animatedNodeElements = animatedNodeElements.concat(
-                findAll(currentPreviousSiblingElement, ".node").filter(function(visibleNodeEl, index) {
-                  return this.isVisibleNode(index, visibleNodeEl);
-                }, this)
-              );
-              currentPreviousSiblingElement = currentPreviousSiblingElement.previousElementSibling;
-            }
-            animatedNodeElements.forEach(function(animatedNodeEl) {
-              animatedNodeEl.classList.add("sliding", "slide-right");
-            });
-          } else {
-            let currentNextSiblingElement = nodeContainerElement.nextElementSibling;
-            nodeContainerElement.classList.add("right-sibs");
-            siblingContainerElements.forEach(function(siblingContainerEl) {
-              if (siblingContainerEl.classList.contains("isSiblingsCollapsed")) {
-                siblingContainerEl.classList.remove("isSiblingsCollapsed", "right-sibs");
-              }
-            });
-            while (currentNextSiblingElement) {
-              currentNextSiblingElement.classList.add("isCollapsedSibling", "isChildrenCollapsed");
-              animatedNodeElements = animatedNodeElements.concat(
-                findAll(currentNextSiblingElement, ".node").filter(function(visibleNodeEl, index) {
-                  return this.isVisibleNode(index, visibleNodeEl);
-                }, this)
-              );
-              currentNextSiblingElement = currentNextSiblingElement.nextElementSibling;
-            }
-            animatedNodeElements.forEach(function(animatedNodeEl) {
-              animatedNodeEl.classList.add("sliding", "slide-left");
-            });
-          }
-        } else {
-          siblingContainerElements.forEach(function(siblingContainerEl) {
-            const siblingAnimatedNodeElements = findAll(siblingContainerEl, ".node").filter(function(visibleNodeEl, index) {
-              return this.isVisibleNode(index, visibleNodeEl);
-            }, this);
-            siblingContainerEl.classList.add("isCollapsedSibling", "isChildrenCollapsed");
-            animatedNodeElements = animatedNodeElements.concat(siblingAnimatedNodeElements);
-            siblingAnimatedNodeElements.forEach(function(animatedNodeEl) {
-              animatedNodeEl.classList.add("sliding");
-              if (siblingContainerEl.compareDocumentPosition(nodeContainerElement) & Node.DOCUMENT_POSITION_FOLLOWING) {
-                animatedNodeEl.classList.add("slide-right");
-              } else {
-                animatedNodeEl.classList.add("slide-left");
-              }
-            });
-          }, this);
-        }
-        const siblingNodeElements = this.getSiblings(nodeElement).filter(function(siblingNodeEl) {
-          const isPrevious = !!(siblingNodeEl.compareDocumentPosition(nodeElement) & Node.DOCUMENT_POSITION_FOLLOWING);
-          return siblingNodeEl.parentElement === nodeContainerElement && orgChart.getNodeState(siblingNodeEl).visible && (!direction || (direction === "left" ? isPrevious : !isPrevious));
-        });
-        siblingNodeElements.forEach(function(siblingNodeEl) {
-          const isPrevious = !!(siblingNodeEl.compareDocumentPosition(nodeElement) & Node.DOCUMENT_POSITION_FOLLOWING);
-          siblingNodeEl.classList.add("sliding", isPrevious ? "slide-right" : "slide-left");
-        });
-        animatedNodeElements = animatedNodeElements.concat(siblingNodeElements);
-        if (animatedNodeElements[0]) {
-          waitForTransition(animatedNodeElements[0], function(event) {
-            event.node = nodeElement;
-            event.nodeContainer = nodeContainerElement;
-            event.direction = direction;
-            event.animatedNodes = animatedNodeElements;
-            event.siblingNodes = siblingNodeElements;
-            orgChart.hideSiblingsEnd(event);
-          });
-        }
-      },
-      showSiblings: function(nodeEl, direction) {
-        if (this.domFamily && (typeof nodeEl !== "object" || this.options.toggleSiblingsResp)) {
-          return toggleDomFamily(this, nodeEl, "siblings", false, direction);
-        }
-        requireTree(this);
-        const orgChart = this;
-        const nodeElement = renderedNode(this, nodeEl);
-        let nodeContainerElement;
-        let siblingElements = [];
-        let parentNodesContainerElement;
-        let upperLevelElement;
-        let visibleNodeElements;
-        if (!nodeElement) {
-          return;
-        }
-        nodeContainerElement = nodeElement.closest(".hierarchy");
-        if (!nodeContainerElement) {
-          return;
-        }
-        if (direction) {
-          if (direction === "left") {
-            let currentPreviousSiblingElement = nodeContainerElement.previousElementSibling;
-            while (currentPreviousSiblingElement) {
-              currentPreviousSiblingElement.classList.remove("hidden");
-              siblingElements.push(currentPreviousSiblingElement);
-              currentPreviousSiblingElement = currentPreviousSiblingElement.previousElementSibling;
-            }
-          } else {
-            let currentNextSiblingElement = nodeContainerElement.nextElementSibling;
-            while (currentNextSiblingElement) {
-              currentNextSiblingElement.classList.remove("hidden");
-              siblingElements.push(currentNextSiblingElement);
-              currentNextSiblingElement = currentNextSiblingElement.nextElementSibling;
-            }
-          }
-        } else {
-          siblingElements = nodeContainerElement.parentElement ? childrenOf(nodeContainerElement.parentElement).filter(function(childEl) {
-            return childEl !== nodeContainerElement;
-          }) : [];
-          siblingElements.forEach(function(siblingEl) {
-            siblingEl.classList.remove("hidden");
-          });
-        }
-        parentNodesContainerElement = nodeElement.closest(".nodes");
-        upperLevelElement = parentNodesContainerElement ? parentNodesContainerElement.previousElementSibling : null;
-        if (direction) {
-          nodeContainerElement.classList.remove(direction + "-sibs");
-          if (!Array.from(nodeContainerElement.classList).some(function(className) {
-            return className.indexOf("-sibs") > -1;
-          })) {
-            nodeContainerElement.classList.remove("isSiblingsCollapsed");
-          }
-          siblingElements.forEach(function(siblingEl) {
-            siblingEl.classList.remove("isCollapsedSibling", direction + "-sibs");
-          });
-        } else {
-          nodeContainerElement.classList.remove("isSiblingsCollapsed");
-          siblingElements.forEach(function(siblingEl) {
-            siblingEl.classList.remove("isCollapsedSibling");
-          });
-        }
-        if (!this.getNodeState(nodeElement, "parent").visible) {
-          nodeContainerElement.classList.remove("isAncestorsCollapsed");
-          if (isHtmlElement(upperLevelElement)) {
-            upperLevelElement.classList.remove("hidden");
-            this.repaint(upperLevelElement);
-            upperLevelElement.classList.add("sliding");
-            upperLevelElement.classList.remove("slide-down");
-            waitForTransition(upperLevelElement, function(event) {
-              event.animatedNode = upperLevelElement;
-              orgChart.showRelatedParentEnd(event);
-            });
-          }
-        }
-        const siblingNodeElements = this.getSiblings(nodeElement).filter(function(siblingNodeEl) {
-          const isPrevious = !!(siblingNodeEl.compareDocumentPosition(nodeElement) & Node.DOCUMENT_POSITION_FOLLOWING);
-          return siblingNodeEl.parentElement === nodeContainerElement && (!direction || (direction === "left" ? isPrevious : !isPrevious));
-        });
-        siblingNodeElements.forEach(function(siblingNodeEl) {
-          siblingNodeEl.classList.remove("hidden");
-        });
-        visibleNodeElements = siblingElements.flatMap(function(siblingEl) {
-          return findAll(siblingEl, ".node");
-        }, this).filter(function(visibleNodeEl, index) {
-          return this.isVisibleNode(index, visibleNodeEl);
-        }, this).concat(siblingNodeElements);
-        this.repaint(visibleNodeElements[0]);
-        visibleNodeElements.forEach(function(visibleNodeEl) {
-          visibleNodeEl.classList.add("sliding");
-          visibleNodeEl.classList.remove("slide-left", "slide-right");
-        });
-        if (visibleNodeElements[0]) {
-          waitForTransition(visibleNodeElements[0], function(event) {
-            event.node = nodeElement;
-            event.visibleNodes = visibleNodeElements;
-            orgChart.showSiblingsEnd(event);
-          });
-        }
-      }
-    };
-  }
-});
-
-// src/core/NodeRef.ts
-function resolveRecord(chart, id) {
-  if (!chart.rendererView) throw new Error("Node access requires an initialized chart");
-  if (chart.graph) return graphVertex(chart.graph, id).data;
-  const model = chart.tree ?? chart.domFamily;
-  if (!model) throw new Error("Node access requires a tree or graph");
-  const path = model.locate(id);
-  return path[path.length - 1];
-}
-function liveNode(chart, id) {
-  const read = () => resolveRecord(chart, id);
-  return Object.freeze({
-    id,
-    get data() {
-      return snapshotOf(read());
-    },
-    get element() {
-      return chart.nodeIndex.get(read()) ?? null;
-    },
-    state(relation) {
-      read();
-      return chart.getNodeState(id, relation);
-    },
-    select() {
-      chart.selectNode(id);
-    },
-    center(duration) {
-      return chart.centerNode(id, duration);
-    },
-    update(patch) {
-      read();
-      chart.updateNode(id, patch);
-    },
-    parents() {
-      read();
-      return chart.getParents(id);
-    },
-    children() {
-      read();
-      return chart.getChildren(id);
-    },
-    siblings() {
-      read();
-      return chart.getSiblings(id);
-    }
-  });
-}
-function eventRef(chart, data) {
-  const id = data?.[chart.options.nodeId];
-  return typeof id === "string" && id.length || typeof id === "number" && Number.isFinite(id) ? liveNode(chart, id) : null;
-}
-function nodeEvent(chart, name, data, detail) {
-  return Object.assign(createTriggeredEvent(name, detail), { ref: eventRef(chart, data) });
-}
-function nodeDropEvent(chart, source, parent, target, detail) {
-  return Object.assign(nodeEvent(chart, "nodedrop.orgchart", source, detail), {
-    parentRef: eventRef(chart, parent),
-    targetRef: eventRef(chart, target)
-  });
-}
-function graphMoveEvent(chart, target, name, vertex, x, y, blocked) {
-  const detail = { id: vertex.data[chart.options.nodeId], x, y, blocked };
-  const event = new (getWindow()).CustomEvent(name, { bubbles: true, detail });
-  target.dispatchEvent(Object.assign(event, { ref: eventRef(chart, vertex.data) }));
-}
-function changeSelection(chart, data) {
-  const view = chart.rendererView;
-  if (!chart.tree && !chart.domFamily && !chart.graph || !view || !chart.chart) throw new Error("Selection requires an initialized chart");
-  if (chart.picked?.size) {
-    chart.picked.clear();
-    refreshMarks(chart, false);
-    chart.chart.dispatchEvent(createTriggeredEvent("multiselectionchange.orgchart", { ids: [] }));
-  }
-  const previous = view.selection();
-  if (previous === data) return;
-  view.select(data);
-  chart.chart.dispatchEvent(nodeEvent(chart, "selectionchange.orgchart", data, {
-    data: data ? snapshotOf(data) : null,
-    previous: previous ? snapshotOf(previous) : null
-  }));
-}
-function relatedData(chart, id, relation) {
-  if (chart.graph) return graphRelations(graphVertex(chart.graph, id), relation).map((peer) => snapshotOf(peer.data));
-  if (chart.tree) return chart.tree.related(id, relation).map(snapshotOf);
-  const node = renderedNode(chart, id);
-  if (!node) throw new RangeError(`Node ID not found: ${id}`);
-  const elements = relation === "parent" ? chart.getParents(node) : chart.getRelatedNodes(node, relation);
-  return elements.map((el) => snapshotOf(getState(el, "sourceData")));
-}
-function getParents(node) {
-  if (typeof node === "string" || typeof node === "number") return relatedData(this, node, "parent");
-  if (this.graph) {
-    const v = this.graph.byId.get(node.id);
-    if (!v || this.nodeIndex.get(v.data) !== node) return [];
-    return Array.from(v.parents, (parent2) => this.nodeIndex.get(parent2.data));
-  }
-  const parent = this.getParent(node);
-  return parent ? [parent] : [];
-}
-function getParent(node) {
-  if (typeof node !== "string" && typeof node !== "number") return this.getRelatedNodes(node, "parent");
-  const parents = relatedData(this, node, "parent");
-  return parents.length === 1 ? parents[0] : null;
-}
-function getChildren(node) {
-  return typeof node === "string" || typeof node === "number" ? relatedData(this, node, "children") : this.getRelatedNodes(node, "children");
-}
-function getSiblings(node) {
-  return typeof node === "string" || typeof node === "number" ? relatedData(this, node, "siblings") : this.getRelatedNodes(node, "siblings");
-}
-function validateNodeId(id) {
-  if (!(typeof id === "string" && id.length || typeof id === "number" && Number.isFinite(id))) {
-    throw new TypeError("Expected a nonempty string or finite numeric node ID");
-  }
-}
-var init_NodeRef = __esm({
-  "src/core/NodeRef.ts"() {
-    "use strict";
-    init_Elements();
-    init_Navigation();
-    init_GraphData();
-    init_Hierarchy();
-    init_DOMNodes();
-  }
-});
-
-// src/core/Options.ts
-function nativeOf(event) {
-  return "originalEvent" in event ? event.originalEvent : event;
-}
-function mergeObjects(...objects) {
-  return Object.assign({}, ...objects);
-}
-function mergeChartOptions(defaults, ...overridesList) {
-  const options = mergeObjects({}, defaults);
-  options.icons = mergeObjects({}, defaults.icons);
-  overridesList.forEach(function(overrides) {
-    if (!overrides) {
-      return;
-    }
-    Object.assign(options, overrides, { icons: mergeObjects({}, options.icons, overrides.icons ?? {}) });
-    if (Object.prototype.hasOwnProperty.call(overrides, "drag") && !Object.prototype.hasOwnProperty.call(overrides, "draggable")) {
-      options.draggable = overrides.drag;
-    }
-    if (Object.prototype.hasOwnProperty.call(overrides, "visibleLevel") && overrides.visibleLevel === true) {
-      options.visibleLevel = defaults.visibleLevel;
-    }
-  });
-  options.visibleLevel = options.visibleLevel === true ? defaults.visibleLevel : options.visibleLevel === false ? 1 : Number(options.visibleLevel);
-  if (!Number.isInteger(options.visibleLevel) || options.visibleLevel < 0) {
-    throw new RangeError("visibleLevel must be a nonnegative integer or boolean");
-  }
-  options.zoomoutLimit = Number(options.zoomoutLimit);
-  options.zoominLimit = Number(options.zoominLimit);
-  if (!Number.isFinite(options.zoomoutLimit) || !Number.isFinite(options.zoominLimit) || options.zoomoutLimit <= 0 || options.zoominLimit < options.zoomoutLimit) {
-    throw new RangeError("zoom limits must be positive and zoomoutLimit must not exceed zoominLimit");
-  }
-  if (!["t2b", "b2t", "l2r", "r2l"].includes(options.direction)) {
-    throw new RangeError("direction must be t2b, b2t, l2r, or r2l");
-  }
-  return options;
-}
-var init_Options = __esm({
-  "src/core/Options.ts"() {
-    "use strict";
-  }
-});
-
-// src/interactions/ContextMenu.ts
-function contextTarget(chart, target) {
-  const textBox = target.closest(".oc-text-box");
-  if (textBox && chart.textLayer?.contains(textBox)) {
-    return { type: "textBox", textBox, editor: textBox.querySelector("textarea") };
-  }
-  const node = target.closest(".node");
-  if (node && chart.chart?.contains(node)) {
-    return { type: "node", node, data: { ...getState(node, "nodeData") } };
-  }
-  const line = target.closest(".graph-lines > path[data-from][data-to], [data-oc-from][data-oc-to]");
-  if (line && chart.graph) {
-    const from = chart.graph.byId.get(line.getAttribute("data-oc-from") ?? line.getAttribute("data-from"));
-    const to = chart.graph.byId.get(line.getAttribute("data-oc-to") ?? line.getAttribute("data-to"));
-    const edge = from && to && from.children.get(to);
-    return edge && { type: "edge", edge: { ...edge } };
-  }
-  const control = target.closest(".graph-legend, input, textarea, select, button, a, [contenteditable]");
-  return control ? { type: "control", control } : { type: "canvas" };
-}
-function actionMenu(root, items, context, ref) {
-  const doc = root.ownerDocument;
-  const menu = doc.createElement("div");
-  menu.className = "oc-context-menu";
-  menu.popover = "auto";
-  menu.setAttribute("role", "menu");
-  for (const item of items) {
-    const button = menu.appendChild(doc.createElement("button"));
-    button.type = "button";
-    button.setAttribute("role", "menuitem");
-    button.textContent = item.label;
-    button.disabled = !!item.disabled;
-    button.addEventListener("click", (event) => {
-      const detail = { ...context, menu, item, event };
-      if (!root.dispatchEvent(Object.assign(createTriggeredEvent("orgchart:contextmenuaction", detail), { ref })) || !menu.matches(":popover-open")) return;
-      if (!item.keepOpen) menu.hidePopover();
-      item.action(context, event);
-    });
-  }
-  menu.addEventListener("keydown", (event) => {
-    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
-    event.preventDefault();
-    const buttons = Array.from(menu.querySelectorAll("button:enabled"));
-    const index = buttons.findIndex((button) => button === doc.activeElement);
-    const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (index + (event.key === "ArrowUp" ? -1 : 1) + buttons.length) % buttons.length;
-    buttons[next]?.focus();
-  });
-  return menu;
-}
-function trackMenuViewport(root, menu, event) {
-  const win = root.ownerDocument.defaultView;
-  const controller2 = new win.AbortController();
-  const { signal } = controller2;
-  const dismiss = () => {
-    if (menu.matches(":popover-open")) menu.hidePopover();
-  };
-  function watchScroll(target, position) {
-    const initial = position();
-    target.addEventListener("scroll", () => {
-      if (position() !== initial) dismiss();
-    }, { signal });
-  }
-  const sizes = /* @__PURE__ */ new Map();
-  const size = (el) => `${el.clientWidth}:${el.clientHeight}`;
-  const resize = new win.ResizeObserver((entries) => {
-    if (entries.some(({ target }) => sizes.get(target) !== size(target))) dismiss();
-  });
-  const transform = win.getComputedStyle(root).transform;
-  const changes = new win.MutationObserver(() => {
-    if (win.getComputedStyle(root).transform !== transform) dismiss();
-  });
-  changes.observe(root, { attributes: true, attributeFilter: ["style", "class"] });
-  const clips = [];
-  let left = -Infinity, top = -Infinity, right = Infinity, bottom = Infinity;
-  let x = 0, y = 0;
-  for (let anchor = root; anchor; ) {
-    const view = anchor.ownerDocument.defaultView;
-    const viewport = view.visualViewport;
-    const doc = anchor.ownerDocument.documentElement;
-    const l = (viewport?.offsetLeft ?? 0) - x, t = (viewport?.offsetTop ?? 0) - y;
-    left = Math.max(left, l);
-    top = Math.max(top, t);
-    right = Math.min(right, l + Math.min(doc.clientWidth, viewport?.width ?? Infinity));
-    bottom = Math.min(bottom, t + Math.min(doc.clientHeight, viewport?.height ?? Infinity));
-    view.addEventListener("resize", dismiss, { signal });
-    view.addEventListener("pagehide", dismiss, { signal });
-    viewport?.addEventListener("resize", dismiss, { signal });
-    if (viewport) watchScroll(viewport, () => `${viewport.offsetLeft}:${viewport.offsetTop}`);
-    watchScroll(view, () => `${view.scrollX}:${view.scrollY}`);
-    for (let el = anchor; el && el !== doc; el = el.parentElement) {
-      sizes.set(el, size(el));
-      resize.observe(el);
-      const scroller = el;
-      watchScroll(scroller, () => `${scroller.scrollLeft}:${scroller.scrollTop}`);
-      if (el === root || view.getComputedStyle(el).overflow === "visible") continue;
-      const rect = el.getBoundingClientRect();
-      clips.push(new win.DOMRect(rect.left + el.clientLeft - x, rect.top + el.clientTop - y, el.clientWidth, el.clientHeight));
-    }
-    anchor = view.frameElement;
-    if (anchor) {
-      const rect = anchor.getBoundingClientRect();
-      x += rect.left + anchor.clientLeft;
-      y += rect.top + anchor.clientTop;
-    }
-  }
-  function switchChart(e) {
-    if (!isElementNode(e.target) || menu.contains(e.target)) return;
-    const other = e.target.closest(".orgchart");
-    if (other && other !== root) dismiss();
-  }
-  for (const type of ["focusin", "pointerdown", "contextmenu"]) {
-    root.ownerDocument.addEventListener(type, switchChart, { capture: true, signal });
-  }
-  menu.addEventListener("beforetoggle", () => {
-    controller2.abort();
-    resize.disconnect();
-    changes.disconnect();
-  }, { once: true });
-  return () => {
-    const { width, height } = menu.getBoundingClientRect();
-    let l = left, t = top, r = right, b = bottom;
-    for (const clip of clips) {
-      if (Math.min(r, clip.right) - Math.max(l, clip.left) >= width) {
-        l = Math.max(l, clip.left);
-        r = Math.min(r, clip.right);
-      }
-      if (Math.min(b, clip.bottom) - Math.max(t, clip.top) >= height) {
-        t = Math.max(t, clip.top);
-        b = Math.min(b, clip.bottom);
-      }
-    }
-    menu.style.left = `${clampValue(event.clientX, l, Math.max(l, r - width))}px`;
-    menu.style.top = `${clampValue(event.clientY, t, Math.max(t, b - height))}px`;
-  };
-}
-function bindContextMenu(chart, root, container, resolve) {
-  const doc = root.ownerDocument;
-  let active;
-  function open(event) {
-    const target = event.target;
-    if (event.defaultPrevented || !isElementNode(target) || target !== container && target.closest(".orgchart") !== root) return;
-    const hit = target === container || target.closest(".oc-text-box") ? contextTarget(chart, target) : chart.rendererView?.menuTarget(event, target);
-    if (!hit) return;
-    active?.hidePopover();
-    const context = { ...hit, target, originalEvent: event };
-    let override;
-    const request = nodeEvent(chart, "orgchart:contextmenu", hit.type === "node" ? hit.data : void 0, {
-      ...context,
-      respondWith(result2) {
-        override = result2;
-      }
-    });
-    if (!root.dispatchEvent(request) || chart.chart !== root) return;
-    const result = override === void 0 ? resolve(context) : override;
-    if (result === false) event.preventDefault();
-    if (!result || chart.chart !== root || Array.isArray(result) && !result.length || typeof root.showPopover !== "function") return;
-    const menu = Array.isArray(result) ? actionMenu(root, result, context, request.ref) : result;
-    const generated = !menu.parentNode;
-    if (generated) {
-      menu.popover = "auto";
-      doc.body.append(menu);
-    }
-    if (!menu.isConnected || menu.popover !== "auto") {
-      throw new TypeError('contextMenu requires a connected element with popover="auto"');
-    }
-    menu.style.position = "fixed";
-    menu.style.margin = "0";
-    menu.style.inset = "auto";
-    menu.showPopover();
-    if (!menu.matches(":popover-open")) {
-      if (generated) menu.remove();
-      return;
-    }
-    event.preventDefault();
-    active = menu;
-    const detail = { ...context, menu };
-    menu.addEventListener("beforetoggle", () => {
-      active = void 0;
-      if (generated) menu.remove();
-      root.dispatchEvent(Object.assign(createTriggeredEvent("orgchart:contextmenuclose", detail), { ref: request.ref }));
-    }, { once: true });
-    const position = trackMenuViewport(root, menu, event);
-    position();
-    if (generated) menu.querySelector("button:enabled")?.focus({ preventScroll: true });
-    root.dispatchEvent(Object.assign(createTriggeredEvent("orgchart:contextmenuopen", detail), { ref: request.ref }));
-    if (active === menu) position();
-  }
-  const capture = chart.rendererView?.captureMenu ?? false;
-  container.addEventListener("contextmenu", open, capture);
-  chart.disposeContextMenu = () => {
-    container.removeEventListener("contextmenu", open, capture);
-    active?.hidePopover();
-  };
-}
-var init_ContextMenu = __esm({
-  "src/interactions/ContextMenu.ts"() {
-    "use strict";
-    init_Elements();
-    init_NodeRef();
-    init_CanvasView();
-  }
-});
-
 // src/interactions/DragDrop.ts
 function siblingUnit(node) {
   const parent = node.parentElement;
@@ -5377,7 +3437,7 @@ function dropIntent(chart, target, point) {
   const coord = screenY ? point.clientY : point.clientX;
   const size = screenY ? r.height : r.width;
   if (coord === void 0 || !size) return inside;
-  const siblings = chart.domFamily ? chart.getParent(source) === chart.getParent(target) : sortablePair(source, target);
+  const siblings = chart.tree?.family ? chart.getParent(source) === chart.getParent(target) : sortablePair(source, target);
   return resolveDrop(
     (coord - (screenY ? r.top : r.left)) / size,
     chart.options.draggable,
@@ -5631,7 +3691,7 @@ var init_DragDrop = __esm({
         setState(chartElement, "dragged", draggedNodeEl);
         const source = draggedRoot && getState(draggedRoot, "sourceData");
         const parent = draggedParentNodeEl && getState(draggedParentNodeEl, "sourceData");
-        const family = this.domFamily;
+        const family = this.tree?.family ? this.tree : void 0;
         findAll(chartElement, ".node").forEach(function(node) {
           node.classList.remove("allowedDrop");
           if (family && source) {
@@ -5726,8 +3786,8 @@ var init_DragDrop = __esm({
           const source = getState(draggedEl, "sourceData");
           const target = getState(dropZoneEl, "sourceData");
           const parent = draggedParentNodeEl && getState(draggedParentNodeEl, "sourceData");
-          if (this.domFamily) {
-            commitFamily = this.domFamily.familyDrop(source, target, position);
+          if (this.tree?.family) {
+            commitFamily = this.tree.familyDrop(source, target, position);
             if (!commitFamily) return;
           } else if (source && target && !allowsDrop(this.options, source, parent, target)) return;
           const triggeredDropEvent = nodeDropEvent(this, source, parent, target, {
@@ -6399,7 +4459,7 @@ var init_Viewport = __esm({
       },
       //
       setChartScale: function(chartEl, newScale, zoomAnchor) {
-        this.stopAnimation?.();
+        this.interaction.stopAnimation?.();
         const chartElement = getElement(chartEl);
         if (!chartElement || !Number.isFinite(newScale) || newScale <= 0) return;
         if (chartElement === this.chart && this.rendererView) this.rendererView.setScale(newScale, zoomAnchor);
@@ -6407,6 +4467,271 @@ var init_Viewport = __esm({
       }
       //
     };
+  }
+});
+
+// src/layout/GraphWorker.ts
+function startGraphWorker(scheduler, ranks, width, current, done) {
+  const slots = /* @__PURE__ */ new Map();
+  const input = ranks.map((row) => row.map((slot) => {
+    const copy = {
+      rank: slot.rank,
+      width: slot.vertex ? width : slot.width,
+      height: 0,
+      x: 0,
+      up: [],
+      down: []
+    };
+    slots.set(slot, copy);
+    return copy;
+  }));
+  for (const [slot, copy] of slots) {
+    copy.up = slot.up.map((peer) => slots.get(peer));
+    copy.down = slot.down.map((peer) => slots.get(peer));
+  }
+  const code = `self.onmessage=({data})=>self.postMessage({
+    span:(${positionGraphRanks})(data.ranks), x:data.ranks.map(row=>row.map(slot=>slot.x))
+  })`;
+  scheduler.run(code, { ranks: input }, (result, error) => {
+    if (!result || !current()) return done(void 0, error);
+    ranks.forEach((row, i) => row.forEach((slot, j) => {
+      slot.x = result.x[i][j];
+    }));
+    done(result.span);
+  });
+}
+var init_GraphWorker = __esm({
+  "src/layout/GraphWorker.ts"() {
+    "use strict";
+    init_GraphGeometry();
+  }
+});
+
+// src/renderers/CardStyle.ts
+function cardStyle(colors) {
+  if (colors) for (const key of ["borderWidth", "borderRadius", "shadowBlur", "fontSize"]) {
+    const n = colors[key];
+    if (n !== void 0 && (!Number.isFinite(n) || n < 0 || key === "fontSize" && !n)) throw new RangeError(`Invalid ${key}`);
+  }
+  if (colors?.avatarSize !== void 0 && (!Number.isFinite(colors.avatarSize) || colors.avatarSize <= 0)) {
+    throw new RangeError("avatarSize must be a positive finite number");
+  }
+  if (colors?.avatarRadius !== void 0 && (!Number.isFinite(colors.avatarRadius) || colors.avatarRadius < 0)) {
+    throw new RangeError("avatarRadius must be a nonnegative finite number");
+  }
+  return colors;
+}
+function describeSurface(colors, active = false, selected = false) {
+  return {
+    kind: "surface",
+    fill: selected ? colors?.selectedColor : active ? colors?.hoverColor : colors?.backgroundColor,
+    radius: colors?.borderRadius,
+    stroke: colors?.borderColor,
+    width: colors?.borderWidth ?? (colors?.borderColor ? 1 : void 0),
+    shadow: colors?.shadowColor,
+    blur: colors?.shadowBlur ?? (active ? 8 : 3),
+    offset: active ? 4 : 2
+  };
+}
+function decorations(colors, office) {
+  const value = colors?.badge || office;
+  return {
+    status: colors?.statusColor ? { kind: "status", color: colors.statusColor } : void 0,
+    badge: value ? { kind: "badge", value, fill: colors?.badgeColor, color: colors?.badgeTextColor } : void 0
+  };
+}
+function styleCard(node, colors) {
+  const surface = describeSurface(colors);
+  for (const [key, value] of Object.entries({
+    hover: colors?.hoverColor,
+    selected: colors?.selectedColor,
+    match: colors?.matchColor
+  })) node.style.setProperty(`--oc-custom-${key}`, value ?? "");
+  for (const face of node.querySelectorAll(":scope > .node-surface, :scope > .title, :scope > .content")) {
+    face.style.fontFamily = colors?.fontFamily ?? "";
+    face.style.fontWeight = String(colors?.fontWeight ?? "");
+    face.style.fontSize = colors?.fontSize ? `${colors.fontSize}px` : "";
+    face.style.borderRadius = surface.radius !== void 0 ? `${surface.radius}px` : "";
+    face.style.outline = surface.width || surface.stroke ? `${surface.width}px solid ${surface.stroke ?? "var(--oc-line-color)"}` : "";
+    face.style.boxShadow = colors?.shadowBlur !== void 0 || colors?.shadowColor ? `0 ${surface.offset}px ${surface.blur}px ${surface.shadow ?? "rgba(0,0,0,.2)"}` : "";
+    face.classList.toggle("oc-card-background", !!surface.fill);
+    face.style.setProperty("--oc-card-background", surface.fill ?? "");
+    face.style.setProperty("--oc-node-color", colors?.color ?? "");
+    face.style.setProperty("--oc-node-content-color", colors?.contentColor ?? "");
+    if (colors?.textAlign || face.style.getPropertyValue("--oc-card-align")) {
+      face.classList.toggle("oc-card-aligned", !!colors?.textAlign);
+      face.style.setProperty("--oc-card-align", colors?.textAlign ?? "");
+    }
+    if (!face.classList.contains("title")) continue;
+    face.classList.toggle("oc-card-avatar", colors?.avatarSize !== void 0 || colors?.avatarRadius !== void 0);
+    face.querySelectorAll(":scope > .oc-card-badge, :scope > .oc-card-status").forEach((el) => el.remove());
+    face.style.setProperty("--oc-avatar-size", colors?.avatarSize === void 0 ? "" : `${colors.avatarSize}px`);
+    face.style.setProperty("--oc-avatar-radius", colors?.avatarRadius === void 0 ? "" : `${colors.avatarRadius}px`);
+    const parts = decorations(colors);
+    if (parts.status) {
+      const dot = node.ownerDocument.createElement("span");
+      dot.className = "oc-card-status";
+      dot.style.backgroundColor = parts.status.color;
+      face.prepend(dot);
+    }
+    if (parts.badge) {
+      const badge = node.ownerDocument.createElement("span");
+      badge.className = "oc-card-badge";
+      badge.textContent = parts.badge.value;
+      if (parts.badge.fill) badge.style.backgroundColor = parts.badge.fill;
+      if (parts.badge.color) badge.style.color = parts.badge.color;
+      face.prepend(badge);
+    }
+  }
+}
+var init_CardStyle = __esm({
+  "src/renderers/CardStyle.ts"() {
+    "use strict";
+  }
+});
+
+// src/renderers/Drawing.ts
+function describeTemplate(node, template, markup) {
+  const html2 = markup ?? template(node);
+  if (typeof html2 !== "string") throw new TypeError("nodeTemplate must return a string");
+  return { kind: "html", html: html2 };
+}
+function overviewCard(x, y, width, height, color) {
+  return { kind: "overview", x, y, width, height, color };
+}
+function legendStroke(dashed) {
+  return dashed ? graphDash : [];
+}
+function describeCard(node, options, face, styled = true) {
+  const colors = styled && options.nodeStyle ? cardStyle(options.nodeStyle(snapshotOf(node))) : void 0;
+  return {
+    kind: "node",
+    title: face?.title ?? String(node[options.nodeTitle] ?? ""),
+    content: face?.content ?? (options.nodeContent === void 0 ? void 0 : String(node[options.nodeContent] ?? "")),
+    avatar: face?.avatar,
+    office: face?.office,
+    html: face?.html,
+    colors
+  };
+}
+function drawParts(face, colors, width, height, lineHeight, parent, measure, emit) {
+  const { badge, status } = decorations(colors, face.office);
+  const badgeWidth = badge ? Math.min(width * 0.4, measure(badge.value) + 8) : 0;
+  const titleY = (face.content === void 0 ? height : lineHeight) / 2;
+  const size = Math.min(lineHeight, colors?.avatarSize ?? lineHeight * 0.9);
+  const inset = face.avatar ? size + 4 : 0;
+  const rightInset = badgeWidth + (status ? 12 : 0);
+  const titleWidth = width - (parent ? 16 : 0) - rightInset - inset;
+  const align = colors?.textAlign ?? "center";
+  const offset = align === "left" ? -1 : align === "right" ? 1 : 0;
+  if (face.avatar) emit({
+    kind: "image",
+    src: face.avatar,
+    x: (parent ? 16 : 0) + inset / 2,
+    y: titleY,
+    size,
+    radius: colors?.avatarRadius
+  });
+  if (titleWidth > 0) emit({
+    kind: "text",
+    role: "title",
+    value: face.title ?? "",
+    align,
+    color: colors?.color,
+    x: width / 2 + (parent ? 7 : 0) + (inset - rightInset + offset * titleWidth) / 2,
+    y: titleY,
+    width: titleWidth
+  });
+  if (status) emit({ ...status, x: width - badgeWidth - 6, y: titleY, radius: 4 });
+  if (parent) emit({ kind: "parent", x: 4, y: titleY });
+  if (badge) emit({
+    ...badge,
+    x: width - badgeWidth,
+    y: colors?.badge ? titleY - lineHeight / 2 : 0,
+    width: badgeWidth,
+    height: lineHeight
+  });
+  if (face.content !== void 0) emit({
+    kind: "text",
+    role: "content",
+    value: face.content,
+    align,
+    color: colors?.contentColor,
+    x: (1 + offset) * width / 2,
+    y: lineHeight * 1.5,
+    width
+  });
+}
+function verticalSegments(routes) {
+  return routes.flatMap((route) => graphSegments(route).filter(([a, b]) => a[0] === b[0])).sort(([a], [b]) => a[0] - b[0]);
+}
+function drawRoute(pen, { points, verticals }) {
+  pen.moveTo(...points[0]);
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    if (verticals && a[0] !== b[0] && a[1] === b[1]) {
+      const sign = Math.sign(b[0] - a[0]);
+      const cuts = /* @__PURE__ */ new Set();
+      const left = Math.min(a[0], b[0]) + 4, right = Math.max(a[0], b[0]) - 4;
+      let lo = 0, hi = verticals.length;
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (verticals[mid][0][0] <= left) lo = mid + 1;
+        else hi = mid;
+      }
+      for (; lo < verticals.length; lo++) {
+        const [c, e] = verticals[lo];
+        if (c[0] >= right) break;
+        if (a[1] > Math.min(c[1], e[1]) && a[1] < Math.max(c[1], e[1])) cuts.add(c[0]);
+      }
+      let last = a[0];
+      for (const x of [...cuts].sort((l, r) => sign * (l - r))) {
+        if ((x - last) * sign > 3) pen.lineTo(x - sign * 3, a[1]);
+        pen.moveTo(x + sign * 3, a[1]);
+        last = x + sign * 3;
+      }
+    }
+    pen.lineTo(...b);
+  }
+}
+function graphRoutePath(points, verticals) {
+  let d = "", lastX = 0, lastY = 0;
+  drawRoute({
+    moveTo(x, y) {
+      d += `${d ? " " : ""}M ${x} ${y}`;
+      lastX = x;
+      lastY = y;
+    },
+    lineTo(x, y) {
+      d += x === lastX ? ` V ${y}` : y === lastY ? ` H ${x}` : ` L ${x} ${y}`;
+      lastX = x;
+      lastY = y;
+    }
+  }, { kind: "route", points, verticals });
+  return d;
+}
+function drawEdge(pen, { style, x1, y1, x2, y2, split }) {
+  pen.moveTo(x1, y1);
+  if (style?.route === "straight") pen.lineTo(x2, y2);
+  else if (style?.route === "bezier") pen.bezierCurveTo(x1, split, x2, split, x2, y2);
+  else {
+    const r = Math.min(style?.radius ?? 0, Math.abs(x2 - x1) / 2, Math.abs(split - y1), Math.abs(y2 - split));
+    const dx = Math.sign(x2 - x1) * r, dy = Math.sign(y2 - y1) * r;
+    pen.lineTo(x1, split - dy);
+    if (r) pen.quadraticCurveTo(x1, split, x1 + dx, split);
+    pen.lineTo(x2 - dx, split);
+    if (r) pen.quadraticCurveTo(x2, split, x2, split + dy);
+    pen.lineTo(x2, y2);
+  }
+}
+var defaultConnectorWidth;
+var init_Drawing = __esm({
+  "src/renderers/Drawing.ts"() {
+    "use strict";
+    init_Hierarchy();
+    init_CardStyle();
+    init_GraphGeometry();
+    defaultConnectorWidth = 1;
   }
 });
 
@@ -6461,18 +4786,7 @@ function drawCanvasScene(ctx, scene, layout, frame, card) {
       if (y + height + gutter <= bottom && y + levelGap - gutter >= top) for (let i = start; i < stop; i++) {
         const x1 = cx, y1 = y + height + gutter;
         const x2 = childX(i), y2 = childY(i) - gutter;
-        ctx.moveTo(x1, y1);
-        if (route === "straight") ctx.lineTo(x2, y2);
-        else if (route === "bezier") ctx.bezierCurveTo(x1, split, x2, split, x2, y2);
-        else {
-          const r = Math.min(frame.connector?.radius ?? 0, Math.abs(x2 - x1) / 2, split - y1, y2 - split);
-          const dx = Math.sign(x2 - x1) * r;
-          ctx.lineTo(x1, split - r);
-          ctx.quadraticCurveTo(x1, split, x1 + dx, split);
-          ctx.lineTo(x2 - dx, split);
-          ctx.quadraticCurveTo(x2, split, x2, split + r);
-          ctx.lineTo(x2, y2);
-        }
+        drawEdge(ctx, { kind: "edge", style: frame.connector, x1, y1, x2, y2, split });
       }
     } else {
       ctx.moveTo(cx, y + height + gutter);
@@ -6501,13 +4815,18 @@ function drawCanvasScene(ctx, scene, layout, frame, card) {
     }
   }
   if (scene.kind === "graph") {
+    let routes = crossings.get(scene);
+    if (!routes || routes.revision !== scene.routeRevision) {
+      routes = { revision: scene.routeRevision, verticals: verticalSegments([...graphLines, ...dashedLines]) };
+      crossings.set(scene, routes);
+    }
+    const { verticals } = routes;
     for (const lines of [graphLines, dashedLines]) {
       if (!lines.length) continue;
-      ctx.setLineDash(lines === dashedLines || frame.connector?.dashed ? graphDash : []);
+      ctx.setLineDash(legendStroke(lines === dashedLines || !!frame.connector?.dashed));
       ctx.beginPath();
       for (const points of lines) {
-        ctx.moveTo(...points[0]);
-        for (let i = 1; i < points.length; i++) ctx.lineTo(...points[i]);
+        drawRoute(ctx, { kind: "route", points, verticals });
       }
       ctx.stroke();
     }
@@ -6518,7 +4837,7 @@ function drawCanvasScene(ctx, scene, layout, frame, card) {
       ctx.textAlign = "left";
       ctx.fillStyle = text;
       for (const item of legendItems) {
-        ctx.setLineDash(item.dashed ? graphDash : []);
+        ctx.setLineDash(legendStroke(item.dashed));
         ctx.beginPath();
         ctx.moveTo(item.x, item.y);
         ctx.lineTo(item.x + 24, item.y);
@@ -6536,10 +4855,12 @@ function drawCanvasScene(ctx, scene, layout, frame, card) {
     for (const member of scene.query(left, top, right, bottom)) card(member.node, member.x, member.y, member.level, member.parent);
   } else draw(layout, 0, 0);
 }
+var crossings;
 var init_CanvasConnections = __esm({
   "src/renderers/CanvasConnections.ts"() {
     "use strict";
-    init_GraphGeometry();
+    init_Drawing();
+    crossings = /* @__PURE__ */ new WeakMap();
   }
 });
 
@@ -6559,13 +4880,13 @@ async function exportCanvas(input) {
   }
   const { x, y: offsetY, width: w, height: h } = input.region ?? { x: 0, y: 0, width: size.width + padding * 2, height: size.height + padding * 2 };
   const scale = boundedExportScale(w, h, exportScale);
-  const canvas = view.ownerDocument.createElement("canvas");
-  canvas.width = Math.max(1, Math.floor(w * scale));
-  canvas.height = Math.max(1, Math.floor(h * scale));
-  const ctx = canvas.getContext("2d");
+  const canvas2 = view.ownerDocument.createElement("canvas");
+  canvas2.width = Math.max(1, Math.floor(w * scale));
+  canvas2.height = Math.max(1, Math.floor(h * scale));
+  const ctx = canvas2.getContext("2d");
   if (!ctx) throw new Error("Cannot create Canvas export context");
   ctx.fillStyle = background;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillRect(0, 0, canvas2.width, canvas2.height);
   ctx.scale(scale, scale);
   ctx.translate(padding - x, padding - offsetY);
   const jobs = [];
@@ -6625,7 +4946,7 @@ async function exportCanvas(input) {
     }
     ctx.restore();
   }
-  return { canvas, scale };
+  return { canvas: canvas2, scale };
 }
 function vectorChart(doc, size, style) {
   const ns = "http://www.w3.org/2000/svg";
@@ -6643,33 +4964,56 @@ function vectorChart(doc, size, style) {
   }
   const line = style?.color ?? "#3a695e";
   function path(d, dash = style?.dashed ? "6 4" : "none") {
-    if (d) element("path", { d, fill: "none", stroke: line, "stroke-width": style?.width ?? 2, "stroke-dasharray": dash }, paths);
+    if (d) element("path", { d, fill: "none", stroke: line, "stroke-width": style?.width ?? defaultConnectorWidth, "stroke-dasharray": dash }, paths);
   }
-  function card(rect, title, content, colors) {
+  function card(rect, description) {
+    const { content, colors } = description;
     const { x, y, width, height } = rect;
     const group = element("svg", { x, y, width, height, overflow: "hidden" });
+    const surface = describeSurface(colors);
     element("rect", {
       width,
       height,
-      rx: colors?.borderRadius ?? 0,
-      fill: colors?.backgroundColor ?? "#eef6f4",
-      stroke: colors?.borderColor ?? line,
-      "stroke-width": colors?.borderWidth ?? 1
+      rx: surface.radius ?? 0,
+      fill: surface.fill ?? "#eef6f4",
+      stroke: surface.stroke ?? line,
+      "stroke-width": surface.width ?? 1
     }, group);
-    const align = colors?.textAlign;
-    const lines = content === void 0 ? [title] : [title, content];
-    lines.forEach((text, index) => {
-      element("text", {
-        x: align === "left" ? 4 : align === "right" ? width - 4 : width / 2,
-        y: height * (index + 0.5) / lines.length,
-        "dominant-baseline": "central",
-        "text-anchor": align === "left" ? "start" : align === "right" ? "end" : "middle",
-        "font-family": colors?.fontFamily ?? "sans-serif",
-        "font-size": colors?.fontSize ?? 12,
-        "font-weight": colors?.fontWeight ?? (index ? "normal" : "bold"),
-        fill: (index ? colors?.contentColor : colors?.color) ?? "#18364f"
-      }, group).textContent = text;
-    });
+    drawParts(
+      { ...description, avatar: void 0 },
+      colors,
+      width,
+      height,
+      content === void 0 ? height : height / 2,
+      false,
+      (value) => value.length * 6,
+      (part) => {
+        if (part.kind === "badge") {
+          element("rect", { x: part.x, y: part.y, width: part.width, height: part.height, fill: part.fill ?? line }, group);
+          element("text", {
+            x: part.x + part.width / 2,
+            y: part.y + part.height / 2,
+            "dominant-baseline": "central",
+            "text-anchor": "middle",
+            "font-size": 10,
+            fill: part.color ?? "#fff"
+          }, group).textContent = part.value;
+        }
+        if (part.kind === "status") element("circle", { cx: part.x, cy: part.y, r: part.radius, fill: part.color }, group);
+        if (part.kind !== "text") return;
+        const { align } = part;
+        element("text", {
+          x: part.x + (align === "left" ? 4 : align === "right" ? -4 : 0),
+          y: part.y,
+          "dominant-baseline": "central",
+          "text-anchor": align === "left" ? "start" : align === "right" ? "end" : "middle",
+          "font-family": colors?.fontFamily ?? "sans-serif",
+          "font-size": colors?.fontSize ?? 12,
+          "font-weight": colors?.fontWeight ?? (part.role === "content" ? "normal" : "bold"),
+          fill: part.color ?? "#18364f"
+        }, group).textContent = part.value;
+      }
+    );
   }
   function pen(project) {
     let d = "", dash = style?.dashed ? "6 4" : "none";
@@ -6715,6 +5059,7 @@ function vectorChart(doc, size, style) {
 var init_CanvasExport = __esm({
   "src/renderers/CanvasExport.ts"() {
     "use strict";
+    init_Drawing();
   }
 });
 
@@ -6867,7 +5212,6 @@ function bindCanvasInteraction(input) {
     scene,
     options,
     multi,
-    layer,
     editingControl: editingControl2,
     select,
     selectIds,
@@ -6898,7 +5242,7 @@ function bindCanvasInteraction(input) {
         if (!boxes.has(box)) {
           selectIds([]);
           select();
-          for (const item of boxes) item.classList.remove("selected");
+          for (const item of boxes) input.markSelection(item, false);
         }
         return;
       }
@@ -6906,24 +5250,25 @@ function bindCanvasInteraction(input) {
       if ((box || hit) && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();
         event.stopImmediatePropagation();
+        const next = new Set(multi);
         const selected = input.selected();
         if (selected) {
-          multi.add(selected);
+          next.add(selected);
           select();
         }
         if (box && !boxes.delete(box)) boxes.add(box);
-        if (box && !boxes.has(box)) box.classList.remove("selected");
-        for (const item of boxes) item.classList.add("selected");
-        if (hit && !multi.delete(hit.node)) multi.add(hit.node);
-        layer.forceUpdate();
+        if (box && !boxes.has(box)) input.markSelection(box, false);
+        for (const item of boxes) input.markSelection(item, true);
+        if (hit && !next.delete(hit.node)) next.add(hit.node);
+        selectIds(Array.from(next, (node) => String(node[options.nodeId])));
       } else if (!hit || !multi.has(hit.node) || !options.graphDraggable) {
         selectIds([]);
-        for (const item of boxes) item.classList.remove("selected");
+        for (const item of boxes) input.markSelection(item, false);
       }
     }, true);
     on("keydown", (event) => {
       if (event.key === "Escape" && !event.defaultPrevented) {
-        for (const item of graphSelection2(view)) item.classList.remove("selected");
+        for (const item of graphSelection2(view)) input.markSelection(item, false);
         selectIds([]);
         select();
       }
@@ -6968,7 +5313,7 @@ function bindCanvasInteraction(input) {
       if (!current.moved) {
         if (commit) {
           selectIds([]);
-          for (const box of current.boxes.keys()) box.classList.remove("selected");
+          for (const box of current.boxes.keys()) input.markSelection(box, false);
           select(current.vertex?.data);
         }
         return;
@@ -7144,97 +5489,8 @@ var init_CanvasInteraction = __esm({
   }
 });
 
-// src/renderers/CanvasLayout.ts
-function measurePackedTree(data, measure) {
-  const runs = /* @__PURE__ */ new WeakSet();
-  function expand(branch) {
-    const node = { compact: branch.compact, vertical: branch.vertical, collapsed: branch.closed };
-    if (branch.count) {
-      node.children = new Array(branch.count);
-      runs.add(node);
-    } else if (branch.children) node.children = branch.children.map(expand);
-    return node;
-  }
-  const root = expand(data.root);
-  const scene = { metrics: data.metrics, leafGroups: runs, invalidateIndex() {
-  } };
-  const box = measure(scene, {
-    root,
-    options: { visibleLevel: Infinity },
-    visibility: { filtered: /* @__PURE__ */ new Set(), hiddenPeers: /* @__PURE__ */ new WeakSet(), path: [] },
-    compactAt: (node) => !!node.compact,
-    isClosed: (node) => !!node.collapsed,
-    compactColumns: (n) => Math.floor(Math.sqrt(n + 1)),
-    isFamilySource: (rows) => Array.isArray(rows[0]),
-    childrenOfNode: () => [],
-    familyColumns: () => 1,
-    setBlocked() {
-    }
-  });
-  function strip(item) {
-    item.node = {};
-    delete item.leaves;
-    delete item.parent;
-    item.children.forEach(strip);
-  }
-  strip(box);
-  return box;
-}
-function startTreeWorker(win, metrics, root, compactAt, closed, verticalLevel, done) {
-  function pack(node, level, parent, owner) {
-    const vertical = !!(parent?.vertical || node.hybrid || node.vertical || verticalLevel && level + 1 >= verticalLevel);
-    const compact = !vertical && compactAt(node, level, !!parent?.compact, owner);
-    const result = { vertical, compact, closed: closed(node, level, compact) };
-    const children2 = node.children;
-    if (!result.closed && children2?.length) {
-      if (children2.every((child) => !Array.isArray(child) && !child.children?.length)) result.count = children2.length;
-      else result.children = children2.map((child) => {
-        if (Array.isArray(child)) throw new TypeError("Expected ordinary tree children");
-        return pack(child, level + 1, result, node);
-      });
-    }
-    return result;
-  }
-  function attach(box, node, parent) {
-    box.node = node;
-    box.parent = parent;
-    if (box.closed || !node.children?.length) return;
-    const children2 = node.children;
-    if (!box.children.length) box.leaves = children2;
-    else box.children.forEach((child, i) => attach(child, children2[i], box));
-  }
-  const packed = pack(root, 1);
-  let worker, url;
-  function cancel() {
-    worker?.terminate();
-    worker = void 0;
-    if (url) win.URL.revokeObjectURL(url);
-    url = void 0;
-  }
-  try {
-    const code = `self.onmessage=e=>self.postMessage((${measurePackedTree})(e.data,${layoutCanvas}))`;
-    url = win.URL.createObjectURL(new win.Blob([code], { type: "text/javascript" }));
-    worker = new win.Worker(url);
-    worker.onmessage = (event) => {
-      if (!worker) return;
-      cancel();
-      attach(event.data, root);
-      done(event.data);
-    };
-    worker.onerror = (event) => {
-      event.preventDefault();
-      if (!worker) return;
-      cancel();
-      done(void 0, event.message || "Worker layout failed");
-    };
-    worker.postMessage({ metrics, root: packed });
-  } catch (error) {
-    cancel();
-    done(void 0, error);
-  }
-  return cancel;
-}
-function layoutCanvas(scene, input, previous) {
+// src/layout/LayoutEngine.ts
+function computeLayout(scene, input, previous) {
   scene.invalidateIndex();
   const { members, links, graphLines, dashedLines, graphTargets, legendItems, leafGroups } = scene;
   const { width, height, row, column, indent, gutter, grid, levelGap } = scene.metrics;
@@ -7251,8 +5507,7 @@ function layoutCanvas(scene, input, previous) {
     childrenOfNode: childrenOfNode2,
     isFamilySource: isFamilySource2,
     compactColumns: compactColumns2,
-    familyColumns: familyColumns2,
-    setBlocked
+    familyColumns: familyColumns2
   } = input;
   const { hiddenPeers, filtered, path: isolated } = visibility;
   function measure(node, level, parent2, shallow = false, old) {
@@ -7340,7 +5595,7 @@ function layoutCanvas(scene, input, previous) {
       slot.width = width;
       slot.height = height;
     }
-    const span = positionGraphRanks(ranks);
+    const span = input.positionedSpan ?? positionGraphRanks(ranks);
     const tops = [0];
     for (const [rank, hops] of gaps.entries()) {
       const tracks = [];
@@ -7382,7 +5637,7 @@ function layoutCanvas(scene, input, previous) {
       const movable = options.graphDraggable || options.graphClipboard;
       const placement = movable && (preview || [...visible].some((v) => v.data.graphPosition)) ? placeGraph(baseRects, paths, options.graphDraggable === "horizontal", preview) : void 0;
       if (preview && !placement) return false;
-      setBlocked(!!movable && !placement && [...visible].some((v) => v.data.graphPosition));
+      scene.blocked = !!movable && !placement && [...visible].some((v) => v.data.graphPosition);
       scene.invalidateIndex();
       let depth = height, graphWidth = Math.max(width, span);
       for (const [vertex, [l, t, r, b]] of placement?.layout ?? baseRects) {
@@ -7392,6 +5647,7 @@ function layoutCanvas(scene, input, previous) {
         graphWidth = Math.max(graphWidth, r);
         depth = Math.max(depth, b);
       }
+      scene.routeRevision++;
       graphLines.length = dashedLines.length = 0;
       graphTargets.clear();
       for (const path of paths) {
@@ -7428,7 +5684,7 @@ function layoutCanvas(scene, input, previous) {
     }
     return depth;
   }
-  function measureFamily(groups) {
+  function measureFamily2(groups) {
     members.clear();
     links.length = 0;
     function groupRow(group, level, parent3) {
@@ -7528,29 +5784,31 @@ function layoutCanvas(scene, input, previous) {
     return { ...first, vertical: false, compact: false, width: tree.width || column, height: tree.height || height };
   }
   if (graph && layoutGraph) return measureGraph(graph, layoutGraph);
-  if (family) return measureFamily(family);
+  if (family) return measureFamily2(family);
   if (!isolated.length) return measure(root, 1, void 0, false, previous);
   let parent;
   for (let i = 0; i < isolated.length - 1; i++) parent = measure(isolated[i], i + 1, parent, true);
   return measure(isolated[isolated.length - 1], isolated.length, parent);
 }
-var CanvasScene;
-var init_CanvasLayout = __esm({
-  "src/renderers/CanvasLayout.ts"() {
+var LayoutScene;
+var init_LayoutEngine = __esm({
+  "src/layout/LayoutEngine.ts"() {
     "use strict";
     init_GraphGeometry();
-    CanvasScene = class {
+    LayoutScene = class {
       constructor(kind, metrics) {
         this.kind = kind;
         this.metrics = metrics;
         this.members = /* @__PURE__ */ new Map();
         this.links = [];
         this.graphLines = [];
+        this.routeRevision = 0;
         this.dashedLines = [];
         this.graphTargets = /* @__PURE__ */ new Map();
         this.legendItems = [];
         this.leafGroups = /* @__PURE__ */ new WeakSet();
         this.order = /* @__PURE__ */ new WeakMap();
+        this.blocked = false;
         this.center = (box) => box.vertical || box.compact ? this.metrics.column / 2 : box.width / 2;
       }
       invalidateIndex() {
@@ -7588,6 +5846,190 @@ var init_CanvasLayout = __esm({
           }
         }
         return hits.sort((a, b) => this.order.get(a) - this.order.get(b));
+      }
+    };
+  }
+});
+
+// src/layout/TreeWorker.ts
+function measureFamily(data, measure, columns) {
+  const root = data.groups[0][0];
+  const members = /* @__PURE__ */ new Map();
+  const links = [];
+  const scene = { metrics: data.metrics, members, links, invalidateIndex() {
+  } };
+  const box = measure(scene, {
+    root,
+    family: data.groups,
+    groupsView: { top: () => root, generation: () => ({ groups: data.groups, index: 0 }) },
+    options: { visibleLevel: Infinity },
+    visibility: { filtered: /* @__PURE__ */ new Set(), hiddenPeers: /* @__PURE__ */ new WeakSet(), path: [] },
+    compactAt: (node) => !!node.compact,
+    isClosed: (node) => !!node.collapsed,
+    compactColumns: () => 1,
+    isFamilySource: (rows) => Array.isArray(rows[0]),
+    childrenOfNode: () => [],
+    familyColumns: columns
+  });
+  for (const item of members.values()) delete item.node.children;
+  return { box, members: [...members.values()], links };
+}
+function startFamilyWorker(scheduler, scene, groups, compactAt, closed, verticalLevel, current, done, include) {
+  const records = [];
+  function pack(rows, level, parent, owner) {
+    return rows.map((group) => (include ? group.filter(include) : group).map((node) => {
+      const vertical = !!(parent?.vertical || node.hybrid || node.vertical || verticalLevel && level + 1 >= verticalLevel);
+      const compact = !vertical && compactAt(node, level, !!parent?.compact, owner);
+      const result = {
+        id: records.push(node) - 1,
+        vertical,
+        compact,
+        outsider: !!node.outsider,
+        collapsed: closed(node, level, compact)
+      };
+      if (!result.collapsed && node.children?.length && Array.isArray(node.children[0])) {
+        result.children = pack(node.children, level + 1, result, node);
+      }
+      return result;
+    })).filter((group) => group.length);
+  }
+  const input = { groups: pack(groups, 1), metrics: scene.metrics };
+  if (!input.groups.length) return done();
+  const code = `self.onmessage=e=>self.postMessage((${measureFamily})(e.data,${computeLayout},${familyColumns}))`;
+  scheduler.run(code, input, (result, error) => {
+    if (!result || !current()) return done(void 0, error);
+    result.box.node = records[Number(result.box.node.id)];
+    scene.invalidateIndex();
+    scene.members.clear();
+    for (const item of result.members) {
+      item.node = records[Number(item.node.id)];
+      scene.members.set(item.node, item);
+    }
+    scene.links.length = 0;
+    for (const link of result.links) scene.links.push(link);
+    done(result.box);
+  });
+}
+function measurePackedTree(data, measure) {
+  const runs = /* @__PURE__ */ new WeakSet();
+  function expand(branch) {
+    const node = { compact: branch.compact, vertical: branch.vertical, collapsed: branch.closed };
+    if (branch.count) {
+      node.children = new Array(branch.count);
+      runs.add(node);
+    } else if (branch.children) node.children = branch.children.map(expand);
+    return node;
+  }
+  const root = expand(data.root);
+  const scene = { metrics: data.metrics, leafGroups: runs, invalidateIndex() {
+  } };
+  const box = measure(scene, {
+    root,
+    options: { visibleLevel: Infinity },
+    visibility: { filtered: /* @__PURE__ */ new Set(), hiddenPeers: /* @__PURE__ */ new WeakSet(), path: [] },
+    compactAt: (node) => !!node.compact,
+    isClosed: (node) => !!node.collapsed,
+    compactColumns: (n) => Math.floor(Math.sqrt(n + 1)),
+    isFamilySource: (rows) => Array.isArray(rows[0]),
+    childrenOfNode: () => [],
+    familyColumns: () => 1
+  });
+  function strip(item) {
+    item.node = {};
+    delete item.leaves;
+    delete item.parent;
+    item.children.forEach(strip);
+  }
+  strip(box);
+  return box;
+}
+function startTreeWorker(scheduler, metrics, root, compactAt, closed, verticalLevel, done, include) {
+  const subsets = include && /* @__PURE__ */ new WeakMap();
+  function pack(node, level, parent, owner) {
+    const vertical = !!(parent?.vertical || node.hybrid || node.vertical || verticalLevel && level + 1 >= verticalLevel);
+    const compact = !vertical && compactAt(node, level, !!parent?.compact, owner);
+    const result = { vertical, compact, closed: closed(node, level, compact) };
+    const children2 = include && !result.closed ? node.children?.filter(include) : node.children;
+    if (children2 && subsets) subsets.set(node, children2);
+    if (!result.closed && children2?.length) {
+      if (children2.every((child) => !Array.isArray(child) && !child.children?.length)) result.count = children2.length;
+      else result.children = children2.map((child) => {
+        if (Array.isArray(child)) throw new TypeError("Expected ordinary tree children");
+        return pack(child, level + 1, result, node);
+      });
+    }
+    return result;
+  }
+  function attach(box, node, parent) {
+    box.node = node;
+    box.parent = parent;
+    if (box.closed || !node.children?.length) return;
+    const children2 = subsets?.get(node) ?? node.children;
+    if (!box.children.length) box.leaves = children2;
+    else box.children.forEach((child, i) => attach(child, children2[i], box));
+  }
+  const input = { metrics, root: pack(root, 1) };
+  const code = `self.onmessage=e=>self.postMessage((${measurePackedTree})(e.data,${computeLayout}))`;
+  scheduler.run(code, input, (box, error) => {
+    if (box) attach(box, root);
+    done(box, error);
+  });
+}
+var init_TreeWorker = __esm({
+  "src/layout/TreeWorker.ts"() {
+    "use strict";
+    init_LayoutEngine();
+    init_LayoutRules();
+  }
+});
+
+// src/layout/WorkerScheduler.ts
+var WorkerScheduler;
+var init_WorkerScheduler = __esm({
+  "src/layout/WorkerScheduler.ts"() {
+    "use strict";
+    WorkerScheduler = class {
+      constructor(win, signal) {
+        this.win = win;
+        this.signal = signal;
+        signal.addEventListener("abort", () => this.cancel?.(), { once: true });
+      }
+      invalidate() {
+        this.cancel?.();
+      }
+      run(script, input, done) {
+        this.cancel?.();
+        if (this.signal.aborted) return;
+        const win = this.win;
+        let worker, url, timer;
+        const cancel = () => {
+          if (this.cancel !== cancel) return;
+          this.cancel = void 0;
+          if (timer !== void 0) win.clearTimeout(timer);
+          worker?.terminate();
+          if (url) win.URL.revokeObjectURL(url);
+        };
+        const finish = (result, error) => {
+          if (this.cancel !== cancel) return;
+          cancel();
+          done(result, error);
+        };
+        this.cancel = cancel;
+        try {
+          url = win.URL.createObjectURL(new win.Blob([script], { type: "text/javascript" }));
+          worker = new win.Worker(url);
+          worker.onmessage = (event) => finish(event.data);
+          worker.onerror = (event) => {
+            event.preventDefault();
+            finish(void 0, event.message || "Worker layout failed");
+          };
+          worker.onmessageerror = () => finish(void 0, "Cannot deserialize layout result");
+          timer = win.setTimeout(() => finish(void 0, "Worker layout timed out"), 3e4);
+          worker.postMessage(input);
+        } catch (error) {
+          if (this.cancel !== cancel) throw error;
+          finish(void 0, error);
+        }
       }
     };
   }
@@ -7646,23 +6088,28 @@ function canvasCardPainter(ctx, frame, avatars, css) {
     else draw();
   }
   function paintCard(x, y, root, parent, selected, active, colors, face) {
-    ctx.fillStyle = frame.overview ? line : selected ? colors?.selectedColor ?? focus : active ? colors?.hoverColor ?? highlight : colors?.backgroundColor ?? (root ? head : parent ? branch : paper);
+    const surface = describeSurface(colors, active, selected);
+    ctx.fillStyle = frame.overview ? line : surface.fill ?? (selected ? focus : active ? highlight : root ? head : parent ? branch : paper);
     if (!face) {
-      ctx.fillRect(x - width / 2, y, width, height);
+      if (frame.overview) {
+        const card = overviewCard(x - width / 2, y, width, height, line);
+        ctx.fillStyle = card.color;
+        ctx.fillRect(card.x, card.y, card.width, card.height);
+      } else ctx.fillRect(x - width / 2, y, width, height);
       return;
     }
     ctx.save();
-    ctx.shadowColor = colors?.shadowColor ?? shadow;
-    ctx.shadowBlur = (colors?.shadowBlur ?? (active ? 8 : 3)) * base.a;
-    ctx.shadowOffsetY = (active ? 4 : 2) * base.d;
-    if (colors?.borderRadius || colors?.borderColor || colors?.borderWidth) {
+    ctx.shadowColor = surface.shadow ?? shadow;
+    ctx.shadowBlur = surface.blur * base.a;
+    ctx.shadowOffsetY = surface.offset * base.d;
+    if (surface.radius || surface.stroke || surface.width) {
       ctx.beginPath();
-      ctx.roundRect(x - width / 2, y, width, height, colors.borderRadius ?? 0);
+      ctx.roundRect(x - width / 2, y, width, height, surface.radius ?? 0);
       ctx.fill();
-      if ((colors.borderWidth ?? (colors.borderColor ? 1 : 0)) > 0) {
+      if (surface.width && surface.width > 0) {
         ctx.shadowColor = "transparent";
-        ctx.strokeStyle = colors.borderColor ?? line;
-        ctx.lineWidth = colors.borderWidth ?? 1;
+        ctx.strokeStyle = surface.stroke ?? line;
+        ctx.lineWidth = surface.width;
         ctx.setLineDash([]);
         ctx.stroke();
       }
@@ -7676,47 +6123,40 @@ function canvasCardPainter(ctx, frame, avatars, css) {
     }
     ctx.fillStyle = colors?.color ?? (root ? headText : text);
     ctx.font = `${colors?.fontWeight ?? "bold"} ${colors?.fontSize ?? 12}px ${colors?.fontFamily ?? fontFamily}`;
-    const badge = colors?.badge || face.office;
-    const badgeWidth = badge ? Math.min(faceWidth * 0.4, ctx.measureText(badge).width + 8) : 0;
-    const titleY = y + (face.content === void 0 ? faceHeight : lineHeight) / 2;
-    const size = Math.min(lineHeight, colors?.avatarSize ?? lineHeight * 0.9);
-    const inset = face.avatar ? size + 4 : 0;
-    if (face.avatar) avatarAt(face.avatar, x - faceWidth / 2 + (parent ? 16 : 0) + inset / 2, titleY, size, colors?.avatarRadius);
-    const rightInset = badgeWidth + (colors?.statusColor ? 12 : 0);
-    const titleWidth = faceWidth - (parent ? 16 : 0) - rightInset - inset;
-    if (colors?.textAlign) ctx.textAlign = colors.textAlign;
-    const offset = ctx.textAlign === "left" ? -1 : ctx.textAlign === "right" ? 1 : 0;
-    ctx.fillText(face.title ?? "", x + (parent ? 7 : 0) + (inset - rightInset + offset * titleWidth) / 2, titleY, titleWidth);
-    ctx.textAlign = "center";
-    if (colors?.statusColor) {
-      ctx.save();
-      ctx.fillStyle = colors.statusColor;
-      ctx.beginPath();
-      ctx.arc(x + faceWidth / 2 - badgeWidth - 6, titleY, 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-    if (parent) {
-      for (let i = -1; i <= 1; i++) ctx.fillRect(x - faceWidth / 2 + 4, titleY - 1 + i * 4, 8, 2);
-    }
-    if (badge) {
-      ctx.save();
-      ctx.font = `10px ${fontFamily}`;
-      ctx.fillStyle = colors?.badgeColor ?? line;
-      const badgeY = colors?.badge ? titleY - lineHeight / 2 : y;
-      ctx.fillRect(x + faceWidth / 2 - badgeWidth, badgeY, badgeWidth, lineHeight);
-      ctx.fillStyle = colors?.badgeTextColor ?? paper;
-      ctx.fillText(badge, x + (faceWidth - badgeWidth) / 2, badgeY + lineHeight / 2, badgeWidth - 4);
-      ctx.restore();
-    }
-    if (face.content !== void 0) {
-      ctx.save();
-      ctx.font = `${colors?.fontWeight ?? "normal"} ${colors?.fontSize ?? 11}px ${colors?.fontFamily ?? fontFamily}`;
-      ctx.fillStyle = colors?.contentColor ?? (root ? headContent : contentText);
-      ctx.textAlign = colors?.textAlign ?? "center";
-      ctx.fillText(face.content, x + offset * faceWidth / 2, y + lineHeight * 1.5, faceWidth);
-      ctx.restore();
-    }
+    drawParts(face, colors, faceWidth, faceHeight, lineHeight, parent, (value) => ctx.measureText(value).width, (part) => {
+      const left = x - faceWidth / 2 + part.x, top = y + part.y;
+      switch (part.kind) {
+        case "image":
+          return avatarAt(part.src, left, top, part.size, part.radius);
+        case "text":
+          if (part.role === "content") {
+            ctx.font = `${colors?.fontWeight ?? "normal"} ${colors?.fontSize ?? 11}px ${colors?.fontFamily ?? fontFamily}`;
+            ctx.fillStyle = part.color ?? (root ? headContent : contentText);
+          }
+          ctx.textAlign = part.align;
+          ctx.fillText(part.value, left, top, part.width);
+          ctx.textAlign = "center";
+          break;
+        case "status":
+          ctx.save();
+          ctx.fillStyle = part.color;
+          ctx.beginPath();
+          ctx.arc(left, top, part.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          break;
+        case "parent":
+          for (let i = -1; i <= 1; i++) ctx.fillRect(left, top - 1 + i * 4, 8, 2);
+          break;
+        case "badge":
+          ctx.font = `10px ${fontFamily}`;
+          ctx.fillStyle = part.fill ?? line;
+          ctx.fillRect(left, top, part.width, part.height);
+          ctx.fillStyle = part.color ?? paper;
+          ctx.fillText(part.value, left + part.width / 2, top + part.height / 2, part.width - 4);
+          break;
+      }
+    });
     ctx.restore();
   }
   return { paintCard, line, text };
@@ -7725,6 +6165,7 @@ var CanvasAvatarCache;
 var init_CanvasPaint = __esm({
   "src/renderers/CanvasPaint.ts"() {
     "use strict";
+    init_Drawing();
     CanvasAvatarCache = class {
       constructor(view, repaint) {
         this.view = view;
@@ -7790,6 +6231,7 @@ var init_CanvasRenderer = __esm({
     init_CanvasPaint();
     init_GraphGeometry();
     init_CanvasConnections();
+    init_Drawing();
     CanvasRenderer = class {
       constructor(view, ui, projection, options, wheelScale2, onTheme) {
         this.view = view;
@@ -7820,8 +6262,8 @@ var init_CanvasRenderer = __esm({
       }
       attachLayer(size, draw) {
         class SceneLayer extends this.ui.Rect {
-          __draw(canvas, options) {
-            draw(canvas.context, options?.bounds);
+          __draw(canvas2, options) {
+            draw(canvas2.context, options?.bounds);
           }
         }
         const layer = new SceneLayer({ ...size, hittable: false });
@@ -7862,7 +6304,7 @@ var init_CanvasRenderer = __esm({
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.strokeStyle = frame.connector?.color ?? line;
-          ctx.lineWidth = frame.connector?.width ?? 2;
+          ctx.lineWidth = frame.connector?.width ?? defaultConnectorWidth;
           if (frame.connector?.dashed) ctx.setLineDash(graphDash);
           drawCanvasScene(
             ctx,
@@ -7901,6 +6343,93 @@ var init_CanvasRenderer = __esm({
         }
       }
     };
+  }
+});
+
+// src/renderers/DOMFamily.ts
+function applyFamilyVisibility(chart) {
+  const rows = chart.tree?.family, view = chart.tree?.groupsView;
+  if (!chart.chart || !rows || !view) return;
+  const { path, hiddenPeers } = view.visibility;
+  for (const el of findAll(chart.chart, ".family-filtered")) el.classList.remove("hidden", "family-filtered");
+  for (const el of findAll(chart.chart, ".family-isolated")) el.classList.remove("isAncestorsCollapsed", "family-isolated");
+  function hide(el) {
+    if (el && !el.classList.contains("hidden")) el.classList.add("hidden", "family-filtered");
+  }
+  function visit(groups, depth) {
+    const owner = path[depth];
+    for (const group of groups) {
+      for (const member of group) {
+        const card = chart.nodeIndex.get(member);
+        const wrapper = card?.closest(".hierarchy");
+        if (hiddenPeers.has(member) || owner && !group.includes(owner)) {
+          hide(wrapper);
+          continue;
+        }
+        if (owner && depth < path.length - 1) {
+          if (member !== owner && group.length !== 2) hide(wrapper);
+          else hide(card);
+          if (member !== owner) {
+            if (wrapper) for (const layer of findAll(wrapper, ":scope > .nodes")) {
+              if (getState(layer, "parentData") === member) hide(layer);
+            }
+            continue;
+          }
+        } else if (owner) wrapper?.classList.add("isAncestorsCollapsed", "family-isolated");
+        if (member.children?.length && isFamilySource(member.children)) visit(member.children, depth + 1);
+      }
+    }
+  }
+  visit(rows, 0);
+  for (const layer of findAll(chart.chart, ".nodes.family-stack, .nodes.compact-family")) {
+    const children2 = getState(layer, "parentData")?.children;
+    if (children2 && isFamilySource(children2)) placeFamilyGroups(chart, layer, children2);
+  }
+  chart.refreshNodeControls();
+  chart.scheduleMinimapUpdate(true);
+}
+function placeFamilyGroups(chart, layer, groups) {
+  const units = groups.map((group) => {
+    const wrappers = /* @__PURE__ */ new Set();
+    for (const member of group) {
+      const wrapper = chart.nodeIndex.get(member)?.closest(".hierarchy");
+      if (wrapper && !wrapper.classList.contains("hidden")) wrappers.add(wrapper);
+    }
+    return [...wrappers];
+  }).filter((unit) => unit.length);
+  if (!units.length) return;
+  const columns = familyColumns(units.length, layer.classList.contains("family-stack"), true);
+  const tracks = Array(columns).fill(1);
+  units.forEach((unit, i) => {
+    tracks[i % columns] = Math.max(tracks[i % columns], unit.length);
+  });
+  let count = 0;
+  const starts = tracks.map((span) => {
+    const start = count + 1;
+    count += span;
+    return start;
+  });
+  layer.style.setProperty("--compact-columns", String(count));
+  units.forEach((unit, i) => {
+    const col = i % columns;
+    unit.forEach((wrapper, j) => {
+      wrapper.style.gridRow = String(Math.floor(i / columns) + 1);
+      wrapper.style.gridColumn = `${starts[col] + j} / span ${j === unit.length - 1 ? tracks[col] - j : 1}`;
+    });
+  });
+}
+function setSideArrow(control, left, visible, icons) {
+  control.classList.toggle("hidden", visible === void 0);
+  control.setAttribute("aria-expanded", String(!!visible));
+  control.classList.toggle(icons.expandToRight, left === visible);
+  control.classList.toggle(icons.collapseToLeft, left !== visible);
+}
+var init_DOMFamily = __esm({
+  "src/renderers/DOMFamily.ts"() {
+    "use strict";
+    init_LayoutRules();
+    init_Elements();
+    init_TreeData();
   }
 });
 
@@ -7981,8 +6510,7 @@ function canvasTemplate(options, root) {
     const parentId = parent?.[options.nodeId];
     const cached = cache.get(node);
     if (cached && cached.level === level && cached.parentId === parentId) return cached.face;
-    const html2 = template({ ...node, level, parentId });
-    if (typeof html2 !== "string") throw new TypeError("nodeTemplate must return a string");
+    const { html: html2 } = describeTemplate({ ...node, level, parentId }, template);
     const native = options.createNode || options.canvasTemplateMode === "html" ? void 0 : parse(html2);
     if (!native && options.canvasTemplateMode === "native") {
       throw new TypeError(`Unsupported native Canvas nodeTemplate at ${node[options.nodeId] ?? node[options.nodeTitle]}`);
@@ -8014,11 +6542,7 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
   const grid = parseFloat(css("grid-step", "20"));
   const indent = gutter;
   let row = height + 2 * gutter, column = width + (horizontal ? 2 : 4) * gutter, levelGap = row + grid;
-  function compactAt(node, level, inherited, parent) {
-    if (!node.children?.length) return false;
-    const enabled = inherited || !!node.compact || options.compact === true || typeof options.compact === "function" && options.compact({ ...node, level, parentId: parent?.[options.nodeId] });
-    return usesCompactLayout(node, options, level, enabled);
-  }
+  let compactAt = compactRule(options);
   function layoutOnPath(path) {
     let compact = false, vertical = false;
     return path.map((node, i) => {
@@ -8030,7 +6554,7 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
   const groupsView = model.groupsView;
   const visibility = groupsView?.visibility ?? initial?.visibility ?? treeVisibility();
   const { hiddenPeers, filtered, filterPeers, path: isolated } = visibility;
-  const scene = new CanvasScene(
+  const scene = new LayoutScene(
     graph ? "graph" : family ? "family" : "tree",
     { width, height, row, column, indent, gutter, grid, levelGap }
   );
@@ -8047,9 +6571,9 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
     }
   }
   measureLegend();
-  function visibleLayout(previous) {
-    return layoutCanvas(scene, {
-      include: chart.included && ((node) => !!chart.included?.has(String(node[options.nodeId]))),
+  function visibleLayout(previous, positionedSpan) {
+    const result = computeLayout(scene, {
+      include: chart.interaction.included && ((node) => !!chart.interaction.included?.has(String(node[options.nodeId]))),
       root,
       graph,
       layoutGraph,
@@ -8063,10 +6587,15 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
       isFamilySource,
       compactColumns,
       familyColumns,
-      setBlocked: (blocked) => view.classList.toggle("graph-placement-blocked", blocked)
+      positionedSpan
     }, previous);
+    if (graph) {
+      chart.interaction.placementBlocked = scene.blocked;
+      view.classList.toggle("graph-placement-blocked", scene.blocked);
+    }
+    return result;
   }
-  const background = options.workerLayout && !graph && !family && !initial && !chart.included && !filtered.size && !isolated.length && !options.canvasAutoSize;
+  const background = options.workerLayout && !initial && !chart.interaction.included && !filtered.size && !isolated.length && !options.canvasAutoSize;
   let layout = background ? {
     node: root,
     width: column,
@@ -8084,19 +6613,16 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
     if (options.minimap) chart.scheduleMinimapUpdate(true);
   });
   const { engine, camera } = renderer;
+  const scheduler = new WorkerScheduler(getWindow(), renderer.signal);
+  let flushLayout;
   const viewport = engine.zoomLayer;
   let hovered;
-  let selected = initial?.selected;
-  const multi = /* @__PURE__ */ new Set();
+  const state = chart.interaction;
+  const multi = state.graphNodes;
   function selectedIds() {
-    const items = multi.size ? [...multi] : selected ? [selected] : [];
+    flushLayout?.();
+    const items = multi.size ? [...multi] : state.selected ? [state.selected] : [];
     return items.filter((node) => members.has(node)).map((node) => String(node[options.nodeId]));
-  }
-  function selectIds(ids) {
-    if (!graph) return;
-    multi.clear();
-    for (const id of ids) multi.add(graphVertex(graph, id).data);
-    layer.forceUpdate();
   }
   function hitPath(hit) {
     const path = [hit.node];
@@ -8181,10 +6707,12 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
     layer.forceUpdate();
   }
   const findCenter = (node, path) => canvasCenter(scene, node, layout, 0, 0, path);
-  function capture(container) {
-    const point = selected && findCenter(selected);
+  function capture() {
+    flushLayout?.();
+    const container = chart.chartContainer.getBoundingClientRect();
+    const point = state.selected && findCenter(state.selected);
     const anchor = project(point?.x ?? members.get(layout.node)?.x ?? center(layout), point?.y ?? height / 2);
-    return { visibility, selected, anchorSelection: !!point, ...camera.capture(container, anchor) };
+    return { visibility, selected: state.selected, anchorSelection: !!point, ...camera.capture(container, anchor) };
   }
   function syncTextLayer() {
     if (!chart.textLayer) return;
@@ -8202,7 +6730,7 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
     const nextWidth = Math.max(faceWidth, w - 2 * gutter), nextHeight = Math.max(faceHeight, h - 2 * gutter);
     if (nextWidth === faceWidth && nextHeight === faceHeight) return;
     const middle = hitAt(camera.logical(view.clientWidth / 2, view.clientHeight / 2));
-    const anchorNode = selected && cards.isVisible(selected) ? selected : middle?.node ?? selected;
+    const anchorNode = state.selected && cards.isVisible(state.selected) ? state.selected : middle?.node ?? state.selected;
     const point = anchorNode && findCenter(anchorNode);
     const previous = point ? project(point.x, point.y) : project(center(layout), height / 2);
     faceWidth = nextWidth;
@@ -8251,7 +6779,7 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
         if (!event.defaultPrevented && isElementNode(event.target) && !event.target.closest(editingControl) && !event.ctrlKey && !event.metaKey) changeSelection(chart, node);
       }, { signal });
       return card;
-    }, point.x, point.y, viewport.scaleX, selected === node, multi.has(node));
+    }, point.x, point.y, viewport.scaleX, state.selected === node, multi.has(node));
   }
   const layer = renderer.attachLayer(extent(), (ctx, bounds) => {
     syncTextLayer();
@@ -8263,7 +6791,7 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
     if (options.minimap) chart.scheduleMinimapUpdate();
   });
   function paint(ctx, scale, interactive, overview = false, jobs, stage, clip) {
-    if (!options.visibleLevel || chart.included?.size === 0) return;
+    if (!options.visibleLevel || chart.interaction.included?.size === 0) return;
     renderer.paint(ctx, scene, layout, {
       scale,
       interactive,
@@ -8282,7 +6810,7 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
     }, (paintCard, labels, node, x, y, level, parentBox) => {
       const id = node[options.nodeId];
       const key = String(id);
-      if (chart.included && !chart.included.has(key)) return;
+      if (chart.interaction.included && !chart.interaction.included.has(key)) return;
       const parent = graph ? !!graph.byId.get(key)?.children.size : !!node.children?.length;
       const active = interactive && hovered?.node === node;
       const face = labels ? template?.(node, level, parentBox?.node) : void 0;
@@ -8301,18 +6829,16 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
         }
         return;
       }
-      const colors = !overview && !brief && options.nodeStyle ? cardStyle(options.nodeStyle(snapshotOf(node))) : void 0;
-      const nativeFace = labels ? brief ? { title: face?.title ?? String(node[options.nodeTitle] ?? "") } : face ?? {
-        title: String(node[options.nodeTitle] ?? ""),
-        content: options.nodeContent === void 0 ? void 0 : String(node[options.nodeContent] ?? "")
-      } : void 0;
-      const accent = chart.picked?.has(key) ? colors?.selectedColor ?? "#2563eb" : chart.matches?.has(key) ? colors?.matchColor ?? "#d97706" : void 0;
+      const description = labels || !overview && options.nodeStyle ? describeCard(node, options, face, !overview && !brief) : void 0;
+      const colors = description?.colors;
+      const nativeFace = labels ? brief ? { title: description?.title } : face ?? description : void 0;
+      const accent = chart.interaction.picked?.has(key) ? colors?.selectedColor ?? "#2563eb" : chart.interaction.matches?.has(key) ? colors?.matchColor ?? "#d97706" : void 0;
       paintCard(
         x,
         y,
         node === root,
         parent,
-        selected === node || multi.has(node),
+        state.selected === node || multi.has(node),
         active,
         accent ? { ...colors, backgroundColor: accent, color: "#fff", contentColor: "#fff" } : colors,
         nativeFace
@@ -8322,14 +6848,14 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
   }
   function renderOverview(content, scale) {
     const size = extent();
-    const canvas = view.ownerDocument.createElement("canvas");
-    canvas.width = Math.ceil(size.width * scale);
-    canvas.height = Math.ceil(size.height * scale);
-    const ctx = canvas.getContext("2d");
+    const canvas2 = view.ownerDocument.createElement("canvas");
+    canvas2.width = Math.ceil(size.width * scale);
+    canvas2.height = Math.ceil(size.height * scale);
+    const ctx = canvas2.getContext("2d");
     if (!ctx) throw new Error("Cannot create Canvas minimap context");
     ctx.scale(scale, scale);
     paint(ctx, scale, false, true);
-    content.replaceChildren(canvas);
+    content.replaceChildren(canvas2);
   }
   function moveFromMinimap(left, top, minimapScale) {
     hover();
@@ -8344,10 +6870,12 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
   }
   function configure(next) {
     options = next;
+    compactAt = compactRule(options);
     renderer.configure(next);
     setScale(1);
   }
   function exportSize() {
+    flushLayout?.();
     const size = extent();
     for (const note of chart.getTextBoxes()) {
       size.width = Math.max(size.width, note.x + note.width);
@@ -8361,7 +6889,7 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
       const point = project(x, y);
       return { x: point.x + grid * 3, y: point.y + grid * 3 };
     };
-    if (options.visibleLevel && chart.included?.size !== 0) drawCanvasScene(output.pen(offset), scene, layout, {
+    if (options.visibleLevel && chart.interaction.included?.size !== 0) drawCanvasScene(output.pen(offset), scene, layout, {
       left: 0,
       top: 0,
       right: layout.width,
@@ -8375,17 +6903,13 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
     }, (node, x, y, level, parent) => {
       const p = offset(x, y + height / 2);
       const face = template?.(node, level, parent?.node);
-      output.card(
-        { x: p.x - width / 2, y: p.y - height / 2, width, height },
-        face?.title ?? String(node[options.nodeTitle] ?? ""),
-        face?.content ?? (options.nodeContent ? String(node[options.nodeContent] ?? "") : void 0),
-        options.nodeStyle?.(snapshotOf(node))
-      );
+      output.card({ x: p.x - width / 2, y: p.y - height / 2, width, height }, describeCard(node, options, face));
     });
-    for (const note of chart.getTextBoxes()) output.card({ ...note, x: note.x + grid * 3, y: note.y + grid * 3 }, note.text, void 0);
+    for (const note of chart.getTextBoxes()) output.card({ ...note, x: note.x + grid * 3, y: note.y + grid * 3 }, { title: note.text });
     return output.serialize();
   }
   function snapshot(_token, region) {
+    flushLayout?.();
     return exportCanvas({
       region,
       view,
@@ -8401,17 +6925,19 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
     });
   }
   function reset(fit = false) {
+    flushLayout?.();
     hover();
     camera.reset(fit, center(layout), grid * 3 + gutter, options);
   }
   if (initial && chart.chartContainer) {
     const container = chart.chartContainer.getBoundingClientRect();
-    const point = initial.anchorSelection && selected ? findCenter(selected) : void 0;
+    const point = initial.anchorSelection && state.selected ? findCenter(state.selected) : void 0;
     const anchor = project(point?.x ?? members.get(layout.node)?.x ?? center(layout), point?.y ?? height / 2);
     camera.restore(container, anchor, initial);
   } else reset();
   function hitAt(point) {
-    if (!options.visibleLevel || chart.included?.size === 0) return;
+    flushLayout?.();
+    if (!options.visibleLevel || chart.interaction.included?.size === 0) return;
     return canvasHit(scene, layout, point, viewport.scaleX >= 0.5);
   }
   function pointerPoint(event) {
@@ -8476,7 +7002,6 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
       return options;
     },
     multi,
-    layer,
     editingControl,
     markerColor: css("line-color", "#287654"),
     get familyCount() {
@@ -8484,10 +7009,11 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
     },
     layout: () => layout,
     textLayer: () => chart.textLayer,
-    selected: () => selected,
+    selected: () => state.selected,
     select: (node) => changeSelection(chart, node),
-    selectIds,
-    graphSelection,
+    selectIds: (ids) => changeGraphSelection(chart, ids),
+    graphSelection: (root2) => graphSelection(chart, root2),
+    markSelection: (item, selected) => markSelection(chart, item, selected),
     graphVertex,
     isElementNode,
     pointerPoint,
@@ -8525,6 +7051,7 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
     if (updateOverview && options.minimap) chart.scheduleMinimapUpdate(true);
   }
   function stateById(id, relation) {
+    flushLayout?.();
     if (graph) {
       const v = graph.byId.get(String(id));
       if (!v) return { exist: false, visible: false };
@@ -8569,6 +7096,7 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
     if (isolated.length === 1) isolated.length = 0;
   }
   function setRelatedHidden(id, relation, hidden, direction2) {
+    flushLayout?.();
     if (graph) throw new Error("Graph mode supports toggling reports only");
     const path = locate(id);
     const node = path[path.length - 1], parent = path[path.length - 2];
@@ -8609,6 +7137,7 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
       const v = graphVertex(graph, id);
       if (v.children.size && v.collapsed !== hidden) {
         v.collapsed = hidden;
+        if (deferLayout("visibility")) return;
         const previous2 = project(center(layout), 0);
         layout = visibleLayout();
         redraw(previous2);
@@ -8621,6 +7150,7 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
     const { closed, compact } = layoutOnPath(path)[path.length - 1];
     if (closed === hidden) return;
     setClosed(node, hidden, compact);
+    if (deferLayout("visibility")) return;
     const previous = project(center(layout), 0);
     layout = visibleLayout();
     redraw(previous);
@@ -8629,47 +7159,42 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
   let pendingTree = false;
   function applyChanges({ source, changes }) {
     if (renderer.signal.aborted) return;
+    const deferred = !!flushLayout;
+    if (deferred) {
+      scheduler.invalidate();
+      flushLayout = void 0;
+    }
     if (changes.some((change) => change.kind === "replace" || source !== "edit" && !change.fields)) {
       const previous2 = project(center(layout), 0);
-      const id = source === "edit" ? void 0 : selected?.[options.nodeId];
-      selected = void 0;
       if (graph) {
         layoutGraph = graphLayout(graph, options.edgeTypes);
         measureLegend();
-        multi.clear();
       }
       root = graph ? graph.order[0]?.data ?? {} : model.root();
-      if (id != null) {
-        if (graph) selected = graph.byId.get(String(id))?.data;
-        else {
-          try {
-            const path = locate(String(id));
-            selected = path[path.length - 1];
-          } catch (error) {
-            if (!(error instanceof RangeError)) throw error;
-            selected = void 0;
-          }
-        }
-      }
       isolated.length = 0;
       filtered.clear();
       pendingTree = false;
-      layout = visibleLayout(!graph && !family && !chart.included && !isolated.length && !filtered.size ? layout : void 0);
+      if (!graph && deferLayout("edit")) return;
+      layout = visibleLayout(!graph && !family && !chart.interaction.included && !isolated.length && !filtered.size ? layout : void 0);
       redraw(previous2, center(layout), 0, false);
       return;
     }
     if (graph) {
-      if (changes.some((change) => change.fields?.includes("graphPosition"))) {
+      if (deferred || changes.some((change) => change.fields?.includes("graphPosition"))) {
         const previous2 = project(center(layout), 0);
         layout = visibleLayout();
         redraw(previous2, center(layout), 0, false);
       } else if (changes.some((change) => change.kind === "fields")) layer.forceUpdate();
       return;
     }
-    if (!pendingTree) return;
+    if (!pendingTree && !deferred) return;
     pendingTree = false;
+    if ((deferred || changes.some((change) => change.kind !== "fields")) && deferLayout("edit")) {
+      reuseLayout = true;
+      return;
+    }
     const previous = project(center(layout), 0);
-    const incremental = reuseLayout && !isolated.length;
+    const incremental = !deferred && reuseLayout && !isolated.length;
     layout = visibleLayout(incremental ? layout : void 0);
     reuseLayout = true;
     if (incremental && !hovered && !template && !options.createNode && viewport.scaleX >= 0.5 && changes.every((change) => change.kind === "fields")) {
@@ -8690,8 +7215,7 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
       visibility.transfer(node, copy);
     }
     root = model.root();
-    if (selected) selected = copies.get(selected) ?? selected;
-    if (newRoot || removed || chart.included || filtered.size || isolated.length || family || typeof options.compact === "function") reuseLayout = false;
+    if (newRoot || removed || chart.interaction.included || filtered.size || isolated.length || family || typeof options.compact === "function") reuseLayout = false;
     if (removed && !groupsView && isolated.includes(removed)) {
       const index = isolated.indexOf(removed);
       if (index > 0) {
@@ -8707,10 +7231,10 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
         if (findDataLocation(removed, parent) || !childrenOfNode(parent).some((peer) => hiddenPeers.has(peer))) filtered.delete(parent);
       }
     }
-    if (removed && selected && findDataLocation(removed, selected)) selected = void 0;
     pendingTree = true;
   }
   function toggle(control) {
+    flushLayout?.();
     if (!hovered) return;
     const { node, closed, parent, x: hitX } = hovered;
     const previous = project(hitX, 0);
@@ -8726,9 +7250,11 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
       if (relation === "parent" && parent && hiding) isolate(hitPath(hovered));
       else if (relation !== "children" && layout.node === node && !hiding) revealParent();
     }
-    layout = visibleLayout();
-    const point = findCenter(node);
-    redraw(previous, point?.x);
+    if (relation !== "children" || !deferLayout("visibility", node, hitX)) {
+      layout = visibleLayout();
+      const point = findCenter(node);
+      redraw(previous, point?.x);
+    }
     view.dispatchEvent(nodeEvent(chart, (hiding ? "hide-" : "show-") + relation + ".orgchart", node, { node, data: snapshotOf(node) }));
   }
   controls.addEventListener("click", (event) => {
@@ -8746,29 +7272,55 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
     options.initCompleted?.(view);
     view.dispatchEvent(createTriggeredEvent("init.orgchart"));
   }
+  function deferLayout(reason, anchor, anchorX) {
+    if (!options.workerLayout || pending2 || options.canvasAutoSize || isolated.length || filtered.size || chart.interaction.included?.size === 0) {
+      if (flushLayout) {
+        scheduler.invalidate();
+        flushLayout = void 0;
+      }
+      return false;
+    }
+    const included = chart.interaction.included;
+    const include = included && ((node) => included.has(String(node[options.nodeId])));
+    const current = () => flushLayout === flush && !renderer.signal.aborted;
+    const finish = (box, error, synchronous = false) => {
+      if (!current()) return;
+      flushLayout = void 0;
+      const previous = project(anchorX ?? center(layout), 0);
+      layout = box ?? visibleLayout();
+      redraw(previous, anchor ? findCenter(anchor)?.x : center(layout));
+      view.dispatchEvent(createTriggeredEvent("layout.orgchart", { worker: !!box, stale: false, reason, synchronous, error }));
+    };
+    const flush = () => {
+      scheduler.invalidate();
+      finish(void 0, void 0, true);
+    };
+    flushLayout = flush;
+    if (layoutGraph) startGraphWorker(scheduler, layoutGraph.ranks, width, current, (span, error) => finish(span !== void 0 && current() ? visibleLayout(void 0, span) : void 0, error));
+    else if (family) startFamilyWorker(scheduler, scene, family, compactAt, isClosed, options.verticalLevel, current, finish, include);
+    else startTreeWorker(scheduler, scene.metrics, root, compactAt, isClosed, options.verticalLevel, finish, include);
+    return true;
+  }
   if (background) {
     const placeholder = layout;
-    const stop = startTreeWorker(
-      getWindow(),
-      scene.metrics,
-      root,
-      compactAt,
-      isClosed,
-      options.verticalLevel,
-      (result, error) => {
-        if (renderer.signal.aborted) return;
-        const stale = layout !== placeholder;
-        if (!stale) {
-          const previous = project(center(layout), 0);
-          layout = result ?? visibleLayout();
-          redraw(previous);
-        }
-        pending2 = false;
-        view.dispatchEvent(createTriggeredEvent("layout.orgchart", { worker: !!result && !stale, stale, error }));
-        initialized();
+    const current = () => layout === placeholder;
+    const finish = (result, error) => {
+      if (renderer.signal.aborted) return;
+      const stale = !current();
+      if (!stale) {
+        const previous = project(center(layout), 0);
+        layout = result ?? visibleLayout();
+        redraw(previous);
       }
-    );
-    renderer.signal.addEventListener("abort", stop, { once: true });
+      pending2 = false;
+      view.dispatchEvent(createTriggeredEvent("layout.orgchart", { worker: !!result && !stale, stale, error }));
+      initialized();
+    };
+    if (layoutGraph) startGraphWorker(scheduler, layoutGraph.ranks, width, current, (span, error) => {
+      finish(span !== void 0 && current() ? visibleLayout(void 0, span) : void 0, error);
+    });
+    else if (family) startFamilyWorker(scheduler, scene, family, compactAt, isClosed, options.verticalLevel, current, finish);
+    else startTreeWorker(scheduler, scene.metrics, root, compactAt, isClosed, options.verticalLevel, finish);
   }
   renderer.ready(() => {
     ready = true;
@@ -8840,13 +7392,11 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
     }
   };
   return {
-    nodes,
     applyChanges,
     reset,
     capture,
     setScale,
     configure,
-    snapshot,
     refresh,
     exportSize,
     vector,
@@ -8865,30 +7415,48 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
     },
     refreshMarks(reflow) {
       if (reflow) {
+        if (deferLayout("filter")) return;
         const previous = project(center(layout), 0);
         layout = visibleLayout();
         redraw(previous);
       } else layer.forceUpdate();
     },
-    hitId(event) {
-      const value = hitAt(pointerPoint(event))?.node[options.nodeId];
-      return typeof value === "number" || typeof value === "string" ? value : void 0;
-    },
-    inside(rect) {
-      const bounds = view.getBoundingClientRect();
-      if (viewport.scaleX < 0.5 || !options.visibleLevel || chart.included?.size === 0) return [];
-      return canvasMarquee(
-        scene,
-        layout,
-        camera.logical(Math.max(rect.left - bounds.left, 0), Math.max(rect.top - bounds.top, 0)),
-        camera.logical(Math.min(rect.right - bounds.left, bounds.width), Math.min(rect.bottom - bounds.top, bounds.height)),
-        options.nodeId
-      );
+    nodes,
+    browser: {
+      snapshot,
+      menuTarget,
+      captureMenu: true,
+      renderOverview,
+      requireElements(operation) {
+        throw new Error(operation === "tree" ? "This operation requires DOM nodes. Edit the tree and call init({ data }) instead." : "Canvas has no per-node elements. Use getHierarchy() or getFlatDatasource() instead.");
+      },
+      observeOverview: () => void 0,
+      bindClipboardPointer() {
+      },
+      syncAccessibility() {
+      },
+      hitId(event) {
+        const value = hitAt(pointerPoint(event))?.node[options.nodeId];
+        return typeof value === "number" || typeof value === "string" ? value : void 0;
+      },
+      inside(rect) {
+        flushLayout?.();
+        const bounds = view.getBoundingClientRect();
+        if (viewport.scaleX < 0.5 || !options.visibleLevel || chart.interaction.included?.size === 0) return [];
+        return canvasMarquee(
+          scene,
+          layout,
+          camera.logical(Math.max(rect.left - bounds.left, 0), Math.max(rect.top - bounds.top, 0)),
+          camera.logical(Math.min(rect.right - bounds.left, bounds.width), Math.min(rect.bottom - bounds.top, bounds.height)),
+          options.nodeId
+        );
+      }
     },
     panBy(dx, dy) {
       viewport.set({ x: viewport.x + dx, y: viewport.y + dy, scale: viewport.scaleX });
     },
     centerNode(node, path, duration = 0) {
+      flushLayout?.();
       if (!options.visibleLevel || !view.clientWidth || !view.clientHeight) return false;
       const point = findCenter(node, path);
       if (!point) return false;
@@ -8896,31 +7464,26 @@ function mountCanvasTree(chart, view, model, options, ui, initial, template) {
       const local = camera.local(project(point.x, point.y));
       const { x, y, scaleX } = viewport;
       const dx = view.clientWidth / 2 - local.x, dy = view.clientHeight / 2 - local.y;
-      chart.stopAnimation = animateChart(view, duration, (t) => viewport.set({ x: x + t * dx, y: y + t * dy, scale: scaleX }));
+      chart.interaction.stopAnimation = animateChart(view, duration, (t) => viewport.set({ x: x + t * dx, y: y + t * dy, scale: scaleX }));
       return true;
     },
     syncTextLayer,
     invalidateCard,
     graphRect(vertex) {
+      flushLayout?.();
       const box = members.get(vertex.data);
       return box && [box.x - width / 2, box.y, box.x + width / 2, box.y + height];
     },
-    clipboardIds(_selection, explicit) {
+    clipboardIds(explicit) {
       if (explicit) throw new TypeError("Canvas clipboard operations use the current card selection");
       return selectedIds();
     },
-    selectIds,
-    captureMenu: true,
+    projectGraphSelection: () => layer.forceUpdate(),
     overviewScale: (scale) => scale,
     minimapViewport: camera.minimapViewport,
-    multiIds: () => Array.from(multi, (node) => String(node[options.nodeId])),
-    menuTarget,
     minimapBounds: camera.minimapBounds,
-    renderOverview,
     moveFromMinimap,
-    selection: () => selected,
-    select(data) {
-      selected = data;
+    projectSelection() {
       layer.forceUpdate();
     },
     destroy: () => renderer.destroy(cards, avatars)
@@ -8936,6 +7499,7 @@ var init_CanvasMount = __esm({
     init_Elements();
     init_NodeRef();
     init_Clipboard();
+    init_SelectionProjection();
     init_DragDrop();
     init_Navigation();
     init_Viewport();
@@ -8943,16 +7507,19 @@ var init_CanvasMount = __esm({
     init_GraphData();
     init_Hierarchy();
     init_LayoutRules();
+    init_GraphWorker();
     init_TreeData();
     init_CanvasConnections();
     init_CanvasExport();
     init_CanvasHitTest();
     init_CanvasInteraction();
-    init_CanvasLayout();
+    init_LayoutEngine();
+    init_TreeWorker();
+    init_WorkerScheduler();
     init_CanvasPaint();
     init_CanvasRenderer();
     init_CanvasView();
-    init_CardStyle();
+    init_Drawing();
     init_ChartNavigation();
     init_DOMFamily();
     init_GraphGeometry();
@@ -8965,7 +7532,7 @@ var init_CanvasMount = __esm({
 function projectMove(chart, node, target, position) {
   const family = chart.tree?.family;
   if (family) {
-    const selected = chart.rendererView?.selection();
+    const selected = chart.interaction.selection();
     const layer = chart.chart.querySelector(":scope > .nodes");
     if (!layer) throw new Error("Missing family chart layer");
     prepareNodeData(family, true);
@@ -8973,7 +7540,7 @@ function projectMove(chart, node, target, position) {
     chart.nodeIndex = /* @__PURE__ */ new WeakMap();
     chart.buildHierarchy(layer, family);
     if (selected) chart.nodeIndex.get(selected)?.classList.add("focused");
-    chart.tree?.groupsView?.apply(chart);
+    applyFamilyVisibility(chart);
     return;
   }
   const card = chart.nodeIndex.get(node), zone = chart.nodeIndex.get(target);
@@ -9009,7 +7576,7 @@ function projectStructure(chart, card, action, inserted, position) {
   const parent = chart.getParent(card);
   const parentData = parent && getState(parent, "sourceData");
   if (position && Array.isArray(inserted)) return insertSiblings(chart, card, inserted, position);
-  if (chart.domFamily || chart.options.compact || chart.chart.querySelector(".node.compact")) {
+  if (chart.tree?.family || chart.options.compact || chart.chart.querySelector(".node.compact")) {
     if (action === "children") return rebuildFromData(chart, node);
     if (action === "remove") return rebuildFromData(chart, null, null, parentData);
     if (inserted && !Array.isArray(inserted)) return rebuildFromData(chart, inserted, parent ? null : chart.datasource);
@@ -9128,8 +7695,6 @@ function rebuildFromData(orgChart, expandedData, updatedDatasource, affectedData
     const hierarchy = nodeElement.closest(".hierarchy");
     expansionStates.set(getState(nodeElement, "sourceData"), {
       visible: orgChart.getNodeState(nodeElement).visible,
-      focused: nodeElement.classList.contains("focused"),
-      selected: nodeElement.classList.contains("selected"),
       controls: nodeElement.classList.contains("controls-active"),
       hidden: nodeElement.classList.contains("hidden"),
       hierarchyHidden: hierarchy && hierarchy.classList.contains("hidden"),
@@ -9217,8 +7782,8 @@ function rebuildFromData(orgChart, expandedData, updatedDatasource, affectedData
     const state = expansionStates.get(nodeData);
     const expanded = nodeData === expandedData || state && state.expanded;
     if (state) {
-      nodeElement.classList.toggle("focused", state.focused);
-      nodeElement.classList.toggle("selected", state.selected);
+      if (orgChart.interaction.selected === nodeData) nodeElement.classList.add("focused");
+      if (orgChart.interaction.graphNodes.has(nodeData)) nodeElement.classList.add("selected");
       nodeElement.classList.toggle("hidden", state.hidden);
       const hierarchy = nodeElement.closest(".hierarchy");
       if (hierarchy) {
@@ -9265,11 +7830,1915 @@ function rebuildFromData(orgChart, expandedData, updatedDatasource, affectedData
 var init_DOMRebuild = __esm({
   "src/renderers/DOMRebuild.ts"() {
     "use strict";
+    init_DOMFamily();
     init_Elements();
     init_DragDrop();
     init_LayoutRules();
     init_TreeData();
     init_TreeAdapter();
+  }
+});
+
+// src/renderers/DOMGraph.ts
+function setGraphCollapsed(chart, node, collapsed) {
+  const graph = chart.graph;
+  const v = graph?.byId.get(node.id);
+  if (!v || chart.nodeIndex.get(v.data) !== node || !graph) return;
+  v.collapsed = collapsed;
+  graph.refresh?.();
+}
+function streamGraphStrokes(graph, included, emit) {
+  const drawing = strokes.get(graph);
+  if (!drawing) throw new Error("Graph drawing is not mounted");
+  for (const stroke of drawing) {
+    if (stroke.path && (!included || included.has(stroke.from) && included.has(stroke.to))) emit(stroke);
+  }
+}
+function projectStroke(entry, path) {
+  entry.stroke.path = path;
+  if (!path) entry.path.removeAttribute("d");
+  else if (entry.path.getAttribute("d") !== path) entry.path.setAttribute("d", path);
+}
+function renderGraph(chart, el, graph) {
+  const listeners = new (getWindow()).AbortController();
+  const { signal } = listeners;
+  const doc = el.ownerDocument, svgNS = "http://www.w3.org/2000/svg";
+  const svg = doc.createElementNS(svgNS, "svg");
+  svg.setAttribute("class", "graph-lines");
+  svg.setAttribute("aria-hidden", "true");
+  el.classList.add("graph-chart");
+  const stage = el.appendChild(doc.createElement("div"));
+  stage.className = "graph-stage";
+  stage.appendChild(svg);
+  const { ranks, slots, gaps, routes, legend } = graphLayout(graph, chart.options.edgeTypes);
+  const cards = /* @__PURE__ */ new Map();
+  const toggles = /* @__PURE__ */ new Map();
+  for (const v of graph.order) {
+    const card = chart.createNode(v.data);
+    cards.set(v, stage.appendChild(card));
+    card.classList.remove("slide-up");
+    if (!v.children.size) continue;
+    const toggle = card.appendChild(doc.createElement("button"));
+    toggle.type = "button";
+    toggle.className = "graph-toggle";
+    toggle.textContent = v.collapsed ? "+" : "\u2212";
+    toggle.addEventListener("click", () => setGraphCollapsed(chart, card, !v.collapsed));
+    toggles.set(v, toggle);
+  }
+  const paths = [];
+  for (const { from, to, edge, hops } of routes) {
+    const path = svg.appendChild(doc.createElementNS(svgNS, "path"));
+    const stroke = {
+      kind: "graph-stroke",
+      path: "",
+      from: String(from.data[chart.options.nodeId]),
+      to: String(to.data[chart.options.nodeId])
+    };
+    path.setAttribute("data-from", stroke.from);
+    path.setAttribute("data-to", stroke.to);
+    path.setAttribute("stroke-width", String(chart.options.connectorStyle?.width ?? defaultConnectorWidth));
+    if (chart.options.contextMenu) path.style.pointerEvents = "visibleStroke";
+    if (edge.kind !== void 0) {
+      path.setAttribute("data-kind", edge.kind);
+      const dash = legendStroke(!!legend.get(edge.kind)?.dashed);
+      if (dash.length) stroke.dash = dash.join(" ");
+    }
+    if (stroke.dash) path.setAttribute("stroke-dasharray", stroke.dash);
+    paths.push({ from, to, path, hops, stroke });
+  }
+  strokes.set(graph, paths.map((entry) => entry.stroke));
+  if (legend.size) {
+    const list = el.appendChild(doc.createElement("ul"));
+    list.className = "graph-legend";
+    for (const { label, dashed } of legend.values()) {
+      const item = list.appendChild(doc.createElement("li"));
+      const swatch = item.appendChild(doc.createElement("span"));
+      swatch.setAttribute("aria-hidden", "true");
+      swatch.style.borderTopStyle = legendStroke(dashed).length ? "dashed" : "solid";
+      item.appendChild(doc.createTextNode(label));
+    }
+  }
+  for (const row of ranks) for (const s of row) if (s.vertex) stage.appendChild(cards.get(s.vertex));
+  let visible = /* @__PURE__ */ new Set();
+  const highlight = (v) => {
+    chart.interaction.focus = v?.data;
+    for (const [peer, card] of cards) {
+      card.classList.toggle("graph-muted", !!v && peer !== v && !v.parents.has(peer) && !v.children.has(peer));
+      card.classList.toggle("graph-selected", peer === v);
+    }
+    for (const { from, to, path } of paths) {
+      const related = v === from || v === to;
+      path.setAttribute("opacity", !v || related ? "1" : "0.2");
+    }
+  };
+  const vertexAt = (target) => {
+    const card = isElementNode(target) ? target.closest(".node") : null;
+    return card && stage.contains(card) ? graph.byId.get(card.id) : void 0;
+  };
+  graph.highlight = (vertex) => highlight(vertex && visible.has(vertex) ? vertex : void 0);
+  el.addEventListener("focusin", (e) => highlight(vertexAt(e.target)), { signal });
+  el.addEventListener("focusout", (e) => {
+    if (!vertexAt(e.relatedTarget)) highlight();
+  }, { signal });
+  el.addEventListener("click", (e) => {
+    const v = vertexAt(e.target);
+    if (chart.graph === graph) changeSelection(chart, v?.data);
+    highlight(v);
+  }, { signal });
+  el.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && chart.graph === graph) {
+      changeSelection(chart);
+      highlight();
+    }
+  }, { signal });
+  const movable = chart.options.graphDraggable || chart.options.graphClipboard;
+  const baseRects = /* @__PURE__ */ new Map();
+  let baseWidth = 0, baseHeight = 0;
+  const shownPaths = () => paths.filter((entry) => entry.hops[0].shown);
+  let move, frame, suppressClick = false;
+  const win = getWindow();
+  const setSize = (width, height) => {
+    stage.style.width = `${width}px`;
+    stage.style.height = `${height}px`;
+    svg.setAttribute("width", String(width));
+    svg.setAttribute("height", String(height));
+  };
+  const applyPositions = (preview) => {
+    const placement = placeGraph(baseRects, shownPaths(), movable === "horizontal", preview);
+    if (!placement) return false;
+    const { layout, routes: routes2 } = placement;
+    let width = baseWidth, height = baseHeight;
+    for (const [v, [l, t, r, b]] of layout) {
+      const card = cards.get(v);
+      if (card.offsetLeft !== l) card.style.left = `${l}px`;
+      if (card.offsetTop !== t) card.style.top = `${t}px`;
+      width = Math.max(width, r);
+      height = Math.max(height, b);
+    }
+    const upright = verticalSegments([...routes2.values()]);
+    for (const [entry, route] of routes2) {
+      const crossed = graphRoutePath(route, upright);
+      const d = route === entry.route && crossed === entry.crossedPath ? entry.basePath : crossed;
+      projectStroke(entry, d);
+      for (const [x, y] of route) {
+        if (x >= width) width = x + 2;
+        if (y >= height) height = y + 2;
+      }
+    }
+    setSize(width, height);
+    return true;
+  };
+  const draw = () => {
+    for (const [v, card] of cards) {
+      if (card.classList.contains("hidden")) continue;
+      const s = slots.get(v);
+      s.width = card.offsetWidth;
+      s.height = card.offsetHeight;
+    }
+    const width = positionGraphRanks(ranks);
+    for (const { hops } of paths) {
+      if (hops.length < 2) continue;
+      let left = 0, right = width;
+      for (const { b } of hops.slice(0, -1)) {
+        const row = ranks[b.rank], j = row.indexOf(b);
+        left = Math.max(left, j ? row[j - 1].x + row[j - 1].width / 2 + 12 : 6);
+        right = Math.min(right, j + 1 < row.length ? row[j + 1].x - row[j + 1].width / 2 - 12 : width - 6);
+      }
+      if (left <= right) {
+        const x = Math.max(left, Math.min(right, hops[0].a.x));
+        for (let i = 0; i + 1 < hops.length; i++) hops[i].b.x = x;
+      }
+    }
+    const heights = ranks.map((row) => row.reduce((max, s) => Math.max(max, s.height), 0));
+    const tops = [0];
+    for (let rank = 0; rank < ranks.length; rank++) {
+      const hops = gaps[rank];
+      const tracks2 = [];
+      const occupied = /* @__PURE__ */ new Map();
+      const reserve = (x, h, room) => {
+        const near = Math.round(x);
+        for (let delta = 0; delta <= room; delta += 4) {
+          for (const candidate of delta ? [near - delta, near + delta] : [near]) {
+            if ([-2, -1, 0, 1, 2].every((dx) => !occupied.has(candidate + dx) || occupied.get(candidate + dx) === h)) {
+              occupied.set(candidate, h);
+              return candidate;
+            }
+          }
+        }
+        return near;
+      };
+      for (const h of hops) if (!h.a.vertex) occupied.set(Math.round(h.a.x), h);
+      for (const h of hops) if (!h.b.vertex) h.b.x = reserve(h.b.x, h, 4);
+      const port = (h, s, neighbors, other) => {
+        if (!s.vertex) return Math.round(s.x);
+        const pitch = Math.min(10, s.width / (neighbors.length + 1));
+        const x = s.x + (neighbors.indexOf(other) - (neighbors.length - 1) / 2) * pitch;
+        return reserve(x, h, Math.min(12, s.width / 2 - Math.abs(x - s.x) - 2));
+      };
+      for (const s of ranks[rank]) s.down.sort((a, b) => a.x - b.x);
+      for (const s of ranks[rank + 1] || []) s.up.sort((a, b) => a.x - b.x);
+      for (const h of hops) {
+        h.start = port(h, h.a, h.a.down, h.b);
+        h.end = port(h, h.b, h.b.up, h.a);
+      }
+      const spans = hops.filter((h) => h.start !== h.end).sort((a, b) => Math.min(a.start, a.end) - Math.min(b.start, b.end));
+      for (const h of spans) {
+        const left = Math.min(h.start, h.end);
+        let i = tracks2.findIndex((right) => right + 5 < left);
+        if (i < 0) i = tracks2.length;
+        h.track = i;
+        tracks2[i] = Math.max(h.start, h.end);
+      }
+      tops.push(tops[rank] + heights[rank] + 30 + tracks2.length * 8);
+    }
+    baseRects.clear();
+    let height = 0;
+    for (const [v, card] of cards) {
+      const s = slots.get(v);
+      const x = Math.round(s.x - s.width / 2), y = tops[s.rank];
+      card.style.left = `${x}px`;
+      card.style.top = `${y}px`;
+      if (visible.has(v)) {
+        height = Math.max(height, y + s.height);
+        if (movable) baseRects.set(v, [x, y, x + s.width, y + s.height]);
+      }
+    }
+    baseWidth = width;
+    baseHeight = height;
+    setSize(width, height);
+    const color = getWindow().getComputedStyle(el).getPropertyValue("--oc-line-color").trim() || "#ac4444";
+    for (const { from, to, hops } of paths) {
+      const shown = visible.has(from) && visible.has(to) && !from.collapsed;
+      for (const h of hops) h.shown = shown;
+    }
+    const tracks = /* @__PURE__ */ new Map();
+    for (const entry of paths) {
+      const { hops } = entry;
+      if (!hops[0].shown) {
+        projectStroke(entry, "");
+        continue;
+      }
+      const first = hops[0];
+      const start = [first.start, tops[first.a.rank] + first.a.height];
+      const points = [start];
+      for (const h of hops) {
+        const y = tops[h.a.rank] + heights[h.a.rank] + 16 + h.track * 8;
+        points.push([h.start, y]);
+        if (h.start !== h.end) points.push([h.end, y]);
+        points.push([h.end, tops[h.b.rank]]);
+      }
+      tracks.set(entry, points);
+    }
+    const crossings2 = verticalSegments([...tracks.values()]);
+    for (const [entry, points] of tracks) {
+      const { path } = entry;
+      const d = graphRoutePath(points, crossings2);
+      projectStroke(entry, d);
+      path.setAttribute("stroke", color);
+      path.setAttribute("fill", "none");
+      if (movable) {
+        entry.route = simplifyGraphRoute(points);
+        entry.basePath = d;
+      }
+    }
+    if (movable) {
+      const shown = shownPaths(), upright = verticalSegments(shown.map((entry) => entry.route));
+      for (const entry of shown) entry.crossedPath = graphRoutePath(entry.route, upright);
+      const restored = !(move?.started || [...baseRects.keys()].some((v) => v.data.graphPosition)) || applyPositions(move?.started ? move : void 0);
+      chart.interaction.placementBlocked = !restored;
+      el.classList.toggle("graph-placement-blocked", !restored);
+    }
+  };
+  graph.refresh = () => {
+    visible = visibleGraph(graph, chart.options.visibleLevel);
+    for (const v of graph.order) {
+      const shown = visible.has(v);
+      cards.get(v).classList.toggle("hidden", !shown);
+      const button = toggles.get(v);
+      if (button) {
+        button.textContent = v.collapsed ? "+" : "\u2212";
+        button.setAttribute("aria-expanded", String(!v.collapsed));
+        button.setAttribute("aria-label", `${v.collapsed ? "Expand" : "Collapse"} reports: ${v.data[chart.options.nodeTitle] ?? v.data[chart.options.nodeId]}`);
+      }
+    }
+    const selection = chart.interaction.selection();
+    const focused = chart.interaction.focus ?? selection;
+    graph.highlight?.(focused && graph.byId.get(String(focused[chart.options.nodeId])));
+    draw();
+    chart.scheduleMinimapUpdate(true);
+  };
+  draw();
+  graph.refresh();
+  if (chart.options.graphDraggable) {
+    stage.classList.add("graph-draggable");
+    const local = (event) => {
+      const point = new win.DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
+      return [point.x, point.y];
+    };
+    const notify = (name, current) => {
+      for (const [vertex, [left, top]] of current.origins) {
+        graphMoveEvent(chart, cards.get(vertex), name, vertex, left + current.dx, top + current.dy, current.blocked);
+      }
+    };
+    const positionBoxes = (current) => {
+      for (const [box, [x, y]] of current.boxes) {
+        box.style.left = `${x + current.dx}px`;
+        box.style.top = `${y + current.dy}px`;
+      }
+    };
+    const update = (current, point) => {
+      const dx = clampValue(Math.round(point[0] - current.point[0]), current.minX, current.maxX);
+      const dy = movable === "horizontal" ? 0 : clampValue(Math.round(point[1] - current.point[1]), current.minY, current.maxY);
+      current.blocked = current.origins.size > 0 && !applyPositions({ ...current, dx, dy });
+      if (!current.blocked) {
+        current.dx = dx;
+        current.dy = dy;
+        positionBoxes(current);
+      }
+      stage.classList.toggle("graph-drop-blocked", current.blocked);
+      if (!current.blocked) notify("orgchart:graphdrag", current);
+    };
+    el.addEventListener("pointerdown", (event) => {
+      if (move || event.defaultPrevented || !event.isPrimary || event.button !== 0 || !isElementNode(event.target) || event.target.closest(`${editingControl}, [data-no-graph-drag], .oc-text-resize`)) return;
+      const item = event.target.closest(clipboardItem);
+      if (!item || item.closest(".orgchart") !== el || chart.disposeClipboard && (event.ctrlKey || event.metaKey)) return;
+      const selection = graphSelection(chart, el);
+      const items = selection.includes(item) ? selection : [item];
+      if (items.length < 2 && !vertexAt(item)) return;
+      const origins = /* @__PURE__ */ new Map(), boxes = /* @__PURE__ */ new Map();
+      let minX = -Infinity, minY = -Infinity, maxX = Infinity, maxY = Infinity;
+      for (const member of items) {
+        const x = member.offsetLeft, y = member.offsetTop;
+        minX = Math.max(minX, -x);
+        minY = Math.max(minY, -y);
+        const vertex = vertexAt(member);
+        if (vertex) origins.set(vertex, [x, y]);
+        else {
+          boxes.set(member, [x, y]);
+          maxX = Math.min(maxX, Math.max(0, chart.textLayer.clientWidth - member.offsetWidth - x));
+          maxY = Math.min(maxY, Math.max(0, chart.textLayer.clientHeight - member.offsetHeight - y));
+        }
+      }
+      if (items.length > 1) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      move = {
+        origins,
+        boxes,
+        dx: 0,
+        dy: 0,
+        minX,
+        minY,
+        maxX,
+        maxY,
+        point: local(event),
+        pointer: event.pointerId,
+        started: false,
+        blocked: false
+      };
+      event.target.setPointerCapture(event.pointerId);
+    }, { capture: true, signal });
+    el.addEventListener("pointermove", (event) => {
+      const current = move;
+      if (!current || current.pointer !== event.pointerId) return;
+      if (current.boxes.size) event.stopPropagation();
+      const point = local(event);
+      if (!current.started) {
+        if (Math.hypot(point[0] - current.point[0], point[1] - current.point[1]) < 4) return;
+        stage.classList.add("graph-dragging");
+        current.started = true;
+      }
+      if (frame !== void 0) win.cancelAnimationFrame(frame);
+      frame = win.requestAnimationFrame(() => {
+        frame = void 0;
+        update(current, point);
+      });
+    }, { capture: true, signal });
+    const finish = (event, commit) => {
+      const current = move;
+      if (!current || event.pointerId !== current.pointer) return;
+      move = void 0;
+      if (!current.started) {
+        if (commit && current.origins.size + current.boxes.size > 1 && isElementNode(event.target)) {
+          for (const member of graphSelection(chart, el)) markSelection(chart, member, false);
+          changeGraphSelection(chart, []);
+          event.target.closest(clipboardItem)?.focus({ preventScroll: true });
+        }
+        return;
+      }
+      if (frame !== void 0) {
+        win.cancelAnimationFrame(frame);
+        frame = void 0;
+      }
+      if (commit) update(current, local(event));
+      const changed = commit && (current.dx !== 0 || current.dy !== 0);
+      stage.classList.remove("graph-dragging", "graph-drop-blocked");
+      if (commit) {
+        suppressClick = true;
+        win.setTimeout(() => {
+          suppressClick = false;
+        }, 0);
+      } else {
+        applyPositions();
+        current.dx = current.dy = 0;
+        positionBoxes(current);
+        notify("orgchart:graphdrag", current);
+      }
+      if (!changed) chart.scheduleMinimapUpdate(true);
+      if (changed) {
+        moveGraph(chart, current.origins, current.dx, current.dy);
+        notify("orgchart:graphmove", current);
+      }
+    };
+    el.addEventListener("pointerup", (event) => finish(event, true), { signal });
+    el.addEventListener("pointercancel", (event) => finish(event, false), { signal });
+    el.addEventListener("lostpointercapture", (event) => finish(event, false), { signal });
+    el.addEventListener("click", (event) => {
+      if (suppressClick) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }, { capture: true, signal });
+  }
+  const Resize = getWindow().ResizeObserver;
+  let observer;
+  if (Resize) {
+    observer = new Resize(draw);
+    observer.observe(el);
+    for (const card of cards.values()) observer.observe(card);
+  }
+  graph.dispose = () => {
+    strokes.delete(graph);
+    listeners.abort();
+    observer?.disconnect();
+    if (frame !== void 0) win.cancelAnimationFrame(frame);
+  };
+}
+var strokes;
+var init_DOMGraph = __esm({
+  "src/renderers/DOMGraph.ts"() {
+    "use strict";
+    init_Commands();
+    init_Elements();
+    init_NodeRef();
+    init_Clipboard();
+    init_SelectionProjection();
+    init_CanvasView();
+    init_Drawing();
+    init_GraphGeometry();
+    strokes = /* @__PURE__ */ new WeakMap();
+  }
+});
+
+// src/renderers/DOMControls.ts
+function toggleDomFamily(chart, target, relation, hide, direction) {
+  const view = chart.tree?.groupsView;
+  const card = renderedNode(chart, target);
+  if (!view || !card || card.closest(".hidden")) return;
+  view.change(getState(card, "sourceData"), relation, hide, direction);
+  applyFamilyVisibility(chart);
+}
+var controlMethods;
+var init_DOMControls = __esm({
+  "src/renderers/DOMControls.ts"() {
+    "use strict";
+    init_Elements();
+    init_NodeRef();
+    init_LayoutRules();
+    init_TreeData();
+    init_TreeAdapter();
+    init_DOMFamily();
+    init_DOMNodes();
+    controlMethods = {
+      hideParentEnd: function(event) {
+        const nativeEvent = event.originalEvent || event;
+        const animatedNodeElement = getElement(event.animatedNode || nativeEvent.animatedNode || nativeEvent.target);
+        const parentElement = getElement(event.parent || nativeEvent.parent);
+        if (animatedNodeElement && animatedNodeElement.classList) {
+          animatedNodeElement.classList.remove("sliding");
+        }
+        if (parentElement && parentElement.classList) {
+          parentElement.classList.add("hidden");
+        }
+      },
+      // recursively hide the ancestor node and sibling nodes of the specified node
+      showParentEnd: function(event) {
+        const nativeEvent = event.originalEvent || event;
+        const animatedNodeElement = getElement(event.animatedNode || nativeEvent.animatedNode || nativeEvent.target);
+        const nodeElement = getElement(event.node || nativeEvent.node);
+        if (animatedNodeElement && animatedNodeElement.classList) {
+          animatedNodeElement.classList.remove("sliding");
+        }
+        this.refreshNodeControls(nodeElement);
+      },
+      // show the parent node of the specified node
+      stopAjax: function(nodeLevelEl) {
+        const nodeLevelElement = getElement(nodeLevelEl);
+        let chartElement;
+        if (!nodeLevelElement || !nodeLevelElement.querySelector(".spinner")) {
+          return;
+        }
+        chartElement = nodeLevelElement.closest(".orgchart");
+        if (chartElement) {
+          setState(chartElement, "inAjax", false);
+        }
+      },
+      isVisibleNode: function(index, elem) {
+        return this.getNodeState(elem).visible;
+      },
+      isCompactDescendant: function(index, elem) {
+        return !!(elem && elem.parentElement && elem.parentElement.matches(".node.compact"));
+      },
+      // do some necessary cleanup tasks when hide animation is finished
+      hideChildrenEnd: function(event) {
+        const nativeEvent = event.originalEvent || event;
+        const nodeElement = getElement(event.node || nativeEvent.node);
+        const animatedNodeElements = event.animatedNodes || nativeEvent.animatedNodes;
+        getElements(animatedNodeElements).forEach(function(animatedNodeEl) {
+          let lowerNodesElement;
+          if (animatedNodeEl.classList) {
+            animatedNodeEl.classList.remove("sliding");
+          }
+          lowerNodesElement = animatedNodeEl && typeof animatedNodeEl.closest === "function" ? animatedNodeEl.closest(".nodes") : null;
+          if (lowerNodesElement && lowerNodesElement.classList) {
+            lowerNodesElement.classList.add("hidden");
+          }
+        });
+        this.refreshNodeControls(nodeElement);
+      },
+      // recursively hide the descendant nodes of the specified node
+      //
+      showChildrenEnd: function(event) {
+        const nativeEvent = event.originalEvent || event;
+        const nodeElement = getElement(event.node || nativeEvent.node);
+        const animatedNodeElements = event.animatedNodes || nativeEvent.animatedNodes;
+        getElements(animatedNodeElements).forEach(function(animatedNodeEl) {
+          if (animatedNodeEl.classList) {
+            animatedNodeEl.classList.remove("sliding");
+          }
+        });
+        this.refreshNodeControls(nodeElement);
+      },
+      // show the children nodes of the specified node
+      //
+      hideSiblingsEnd: function(event) {
+        const orgChart = this;
+        const nativeEvent = event.originalEvent || event;
+        const nodeElement = getElement(event.node || nativeEvent.node);
+        const nodeContainerElement = getElement(event.nodeContainer || nativeEvent.nodeContainer);
+        let direction = typeof event.direction !== "undefined" ? event.direction : nativeEvent.direction;
+        const animatedNodeElements = event.animatedNodes || nativeEvent.animatedNodes;
+        if (typeof direction === "undefined") {
+          direction = nativeEvent.direction;
+        }
+        let siblingElements = [];
+        let currentSiblingElement;
+        if (nodeContainerElement) {
+          if (direction === "left") {
+            currentSiblingElement = nodeContainerElement.previousElementSibling;
+            while (currentSiblingElement) {
+              if (!currentSiblingElement.classList.contains("hidden")) {
+                siblingElements.push(currentSiblingElement);
+              }
+              currentSiblingElement = currentSiblingElement.previousElementSibling;
+            }
+          } else if (direction === "right") {
+            currentSiblingElement = nodeContainerElement.nextElementSibling;
+            while (currentSiblingElement) {
+              if (!currentSiblingElement.classList.contains("hidden")) {
+                siblingElements.push(currentSiblingElement);
+              }
+              currentSiblingElement = currentSiblingElement.nextElementSibling;
+            }
+          } else if (nodeContainerElement.parentElement) {
+            siblingElements = childrenOf(nodeContainerElement.parentElement).filter(function(childEl) {
+              return childEl !== nodeContainerElement;
+            });
+          }
+        }
+        getElements(animatedNodeElements).forEach(function(animatedNodeEl) {
+          if (animatedNodeEl.classList) {
+            animatedNodeEl.classList.remove("sliding");
+          }
+        });
+        siblingElements.forEach(function(siblingElement) {
+          findAll(siblingElement, ".node").filter(function(siblingNodeEl) {
+            return siblingNodeEl.parentElement !== siblingElement && orgChart.isVisibleNode(0, siblingNodeEl);
+          }).forEach(function(siblingNodeEl) {
+            siblingNodeEl.classList.remove("slide-left", "slide-right");
+            if (!orgChart.options.compact) {
+              siblingNodeEl.classList.add("slide-up");
+            }
+          });
+          findAll(siblingElement, ".nodes, .vertical").forEach(function(descendantEl) {
+            descendantEl.classList.add("hidden");
+          });
+          siblingElement.classList.add("hidden");
+        });
+        getElements(event.siblingNodes || nativeEvent.siblingNodes).forEach(function(siblingNodeEl) {
+          siblingNodeEl.classList.add("hidden");
+        });
+        if (nodeElement && this.isInAction(nodeElement)) {
+          this.switchHorizontalArrow(nodeElement);
+        }
+      },
+      // hide the sibling nodes of the specified node
+      //
+      showSiblingsEnd: function(event) {
+        const nativeEvent = event.originalEvent || event;
+        const nodeElement = getElement(event.node || nativeEvent.node);
+        const visibleNodeElements = event.visibleNodes || nativeEvent.visibleNodes;
+        getElements(visibleNodeElements).forEach(function(visibleNodeEl) {
+          if (visibleNodeEl.classList) {
+            visibleNodeEl.classList.remove("sliding");
+          }
+        });
+        this.refreshNodeControls(nodeElement);
+      },
+      //
+      showRelatedParentEnd: function(event) {
+        const nativeEvent = event.originalEvent || event;
+        const animatedNodeElement = getElement(event.animatedNode || nativeEvent.animatedNode || nativeEvent.target);
+        if (animatedNodeElement && animatedNodeElement.classList) {
+          animatedNodeElement.classList.remove("sliding");
+        }
+      },
+      // show the sibling nodes of the specified node
+      // start up loading status for requesting new nodes
+      startLoading: function(edgeEl) {
+        const edgeElement = getElement(edgeEl);
+        const chartElement = this.chart;
+        let nodeElement;
+        let spinnerElement;
+        if (!edgeElement || !chartElement) {
+          return false;
+        }
+        if (typeof getState(chartElement, "inAjax") !== "undefined" && getState(chartElement, "inAjax") === true) {
+          return false;
+        }
+        edgeElement.classList.add("hidden");
+        nodeElement = edgeElement.parentElement;
+        if (nodeElement) {
+          setState(nodeElement, "loadingEdge", edgeElement);
+          nodeElement.insertAdjacentHTML("beforeend", `<i class="${this.options.icons.theme} ${this.options.icons.spinner} spinner"></i>`);
+          spinnerElement = childrenOf(nodeElement).find(function(childEl) {
+            return childEl.classList && childEl.classList.contains("spinner");
+          }) || null;
+          childrenOf(nodeElement).forEach(function(childEl) {
+            if (childEl !== spinnerElement && "style" in childEl) {
+              const style = childEl.style;
+              setState(childEl, "loadingOriginalOpacity", style.opacity);
+              style.opacity = "0.2";
+            }
+          });
+        }
+        setState(chartElement, "inAjax", true);
+        findAll(getDocument(), ".oc-export-btn").filter(function(exportButtonEl) {
+          return !getState(exportButtonEl, "orgChart") || getState(exportButtonEl, "orgChart") === this;
+        }, this).forEach(function(exportButtonEl) {
+          exportButtonEl.disabled = true;
+        });
+        return true;
+      },
+      // terminate loading status for requesting new nodes
+      endLoading: function(edgeEl) {
+        const edgeElement = getElement(edgeEl);
+        let nodeElement;
+        const chartElement = this.chart;
+        if (!edgeElement || !chartElement) {
+          return;
+        }
+        nodeElement = edgeElement.parentElement;
+        edgeElement.classList.remove("hidden");
+        if (nodeElement) {
+          findAll(nodeElement, ".spinner").forEach(function(spinnerEl) {
+            spinnerEl.remove();
+          });
+          childrenOf(nodeElement).forEach(function(childEl) {
+            if (!("style" in childEl)) return;
+            const style = childEl.style;
+            style.opacity = getState(childEl, "loadingOriginalOpacity") || "";
+            if (!style.cssText) {
+              childEl.removeAttribute("style");
+            }
+          });
+          setState(nodeElement, "loadingEdge", null);
+          if (this.isInAction(nodeElement)) {
+            this.nodeEnterLeaveHandler({ type: "mouseenter", node: nodeElement });
+          } else {
+            this.removeNodeControls(nodeElement);
+          }
+        }
+        setState(chartElement, "inAjax", false);
+        findAll(getDocument(), ".oc-export-btn").filter(function(exportButtonEl) {
+          return !getState(exportButtonEl, "orgChart") || getState(exportButtonEl, "orgChart") === this;
+        }, this).forEach(function(exportButtonEl) {
+          exportButtonEl.disabled = false;
+        });
+      },
+      // whether the cursor is hovering over the node
+      isInAction: function(nodeEl) {
+        const nodeElement = getElement(nodeEl);
+        return !!nodeElement && nodeElement.classList.contains("controls-active");
+      },
+      renderNodeControls: function(nodeEl) {
+        const nodeElement = getElement(nodeEl);
+        if (!nodeElement || !this.isInAction(nodeElement) || getState(nodeElement, "loadingEdge") || getState(nodeElement, "updatingControls")) {
+          return;
+        }
+        const data = getState(nodeElement, "sourceData") || {};
+        const opts = this.options;
+        const icons = opts.icons;
+        const hasChildren = this.getNodeState(nodeElement, "children").exist;
+        const isVertical = data.vertical || opts.verticalLevel && data.level >= opts.verticalLevel || !!nodeElement.closest(".nodes.vertical");
+        const controls = [];
+        if (isVertical) {
+          if (hasChildren) {
+            controls.push(`<i class="toggleBtn ${icons.theme}"></i>`);
+          }
+        } else if (data.hybrid) {
+          if (hasChildren) {
+            controls.push(`<i class="edge verticalEdge bottomEdge ${icons.theme}"></i>`);
+          }
+        } else if (usesCompactLayout(data, opts, data.level)) {
+          if (hasChildren) {
+            const isLoose = nodeElement.classList.contains("looseMode");
+            controls.push(`<i class="${icons.theme} ${icons.backToCompact} backToCompactSymbol${isLoose ? "" : " hidden"}"></i>`);
+            controls.push(`<i class="${icons.theme} ${icons.backToLoose} backToLooseSymbol${isLoose ? " hidden" : ""}"></i>`);
+          }
+        } else if (!data.associatedCompact) {
+          if (this.getNodeState(nodeElement, "parent").exist) {
+            controls.push(`<i class="edge verticalEdge topEdge ${icons.theme}"></i>`);
+          }
+          if (this.getNodeState(nodeElement, "siblings").exist) {
+            controls.push(`<i class="edge horizontalEdge rightEdge ${icons.theme}"></i>`);
+            controls.push(`<i class="edge horizontalEdge leftEdge ${icons.theme}"></i>`);
+          }
+          if (this.getNodeState(getChildControlNode(nodeElement), "children").exist) {
+            controls.push(`<i class="edge verticalEdge bottomEdge ${icons.theme}"></i>`);
+          }
+        }
+        const controlClasses = ["topEdge", "bottomEdge", "leftEdge", "rightEdge", "toggleBtn", "backToCompactSymbol", "backToLooseSymbol"];
+        const newControls = createNodesFromHtml(controls.join("")).filter((node) => isHtmlElement(node));
+        const desiredClasses = newControls.map(function(control) {
+          return controlClasses.find(function(className) {
+            return control.classList.contains(className);
+          });
+        });
+        setState(nodeElement, "updatingControls", true);
+        try {
+          childrenOf(nodeElement).filter(function(child) {
+            return controlClasses.some(function(className) {
+              return child.classList.contains(className);
+            }) && !desiredClasses.some(function(className) {
+              return className !== void 0 && child.classList.contains(className);
+            });
+          }).forEach(function(control) {
+            control.remove();
+          });
+          newControls.forEach(function(control, index) {
+            const existingControl = nodeElement.querySelector(":scope > ." + desiredClasses[index]);
+            const label = desiredClasses[index] === "topEdge" ? "Toggle parent nodes" : desiredClasses[index] === "leftEdge" || desiredClasses[index] === "rightEdge" ? "Toggle sibling nodes" : desiredClasses[index] === "backToCompactSymbol" ? "Use compact layout" : desiredClasses[index] === "backToLooseSymbol" ? "Expand compact layout" : "Toggle child nodes";
+            if (existingControl) {
+              existingControl.className = control.className;
+            } else {
+              control.tabIndex = 0;
+              control.setAttribute("role", "button");
+              control.setAttribute("aria-label", label);
+              control.title = label;
+              nodeElement.insertBefore(control, nodeElement.querySelector(":scope > .node"));
+            }
+          });
+        } finally {
+          setState(nodeElement, "updatingControls", false);
+        }
+      },
+      removeNodeControls: function(nodeEl) {
+        const nodeElement = getElement(nodeEl);
+        if (!nodeElement || getState(nodeElement, "updatingControls")) {
+          return;
+        }
+        setState(nodeElement, "updatingControls", true);
+        try {
+          childrenOf(nodeElement).filter(function(child) {
+            return child.matches(".edge, .toggleBtn, .backToCompactSymbol, .backToLooseSymbol") && child !== getState(nodeElement, "loadingEdge");
+          }).forEach(function(control) {
+            control.remove();
+          });
+        } finally {
+          setState(nodeElement, "updatingControls", false);
+        }
+      },
+      refreshNodeControls: function(nodeEl) {
+        const nodeElement = getElement(nodeEl);
+        const familyElement = nodeElement ? nodeElement.parentElement : null;
+        const relatedNodes = familyElement && familyElement.classList.contains("couple") ? childrenOf(familyElement).filter(isHtmlElement).filter(function(element) {
+          return element.classList.contains("node");
+        }) : nodeElement ? [nodeElement] : [];
+        relatedNodes.forEach(function(relatedNode) {
+          const titleElement = relatedNode.querySelector(":scope > .title");
+          const symbol = titleElement ? titleElement.querySelector(".parentNodeSymbol") : null;
+          const hasChildren = this.getNodeState(getChildControlNode(relatedNode), "children").exist;
+          if (titleElement && hasChildren && !symbol) {
+            titleElement.insertAdjacentHTML("afterbegin", `<i class="${this.options.icons.theme} ${this.options.icons.parentNode} parentNodeSymbol"></i>`);
+          } else if (!hasChildren && symbol) {
+            symbol.remove();
+          }
+        }, this);
+        if (this.chart) {
+          findAll(this.chart, ".node.controls-active").forEach(function(activeNode) {
+            this.nodeEnterLeaveHandler({ type: "mouseenter", node: activeNode });
+          }, this);
+        }
+      },
+      //
+      switchVerticalArrow: function(arrowEl) {
+        const arrowElement = getElement(arrowEl);
+        if (!arrowElement || !arrowElement.classList) {
+          return;
+        }
+        arrowElement.classList.toggle(this.options.icons.expandToUp);
+        arrowElement.classList.toggle(this.options.icons.collapseToDown);
+      },
+      //
+      switchHorizontalArrow: function(nodeEl) {
+        const nodeElement = getElement(nodeEl);
+        const opts = this.options;
+        let hierarchyElement;
+        let siblingsContainerElement;
+        let leftEdgeElement;
+        let rightEdgeElement;
+        let previousSiblingElement;
+        let nextSiblingElement;
+        if (!nodeElement) {
+          return;
+        }
+        hierarchyElement = nodeElement.closest(".hierarchy");
+        siblingsContainerElement = nodeElement.closest(".nodes");
+        leftEdgeElement = childrenOf(nodeElement).find(function(childEl) {
+          return childEl.classList && childEl.classList.contains("leftEdge");
+        }) || null;
+        rightEdgeElement = childrenOf(nodeElement).find(function(childEl) {
+          return childEl.classList && childEl.classList.contains("rightEdge");
+        }) || null;
+        const groups = this.tree?.groupsView;
+        if (opts.toggleSiblingsResp && groups) {
+          const member = getState(nodeElement, "sourceData");
+          if (this.nodeIndex.get(member) !== nodeElement) return;
+          if (leftEdgeElement) setSideArrow(leftEdgeElement, true, groups.sideVisible(member, true), opts.icons);
+          if (rightEdgeElement) setSideArrow(rightEdgeElement, false, groups.sideVisible(member, false), opts.icons);
+        } else if (opts.toggleSiblingsResp && (typeof opts.ajaxURL === "undefined" || siblingsContainerElement && getState(siblingsContainerElement, "siblingsLoaded"))) {
+          previousSiblingElement = hierarchyElement ? hierarchyElement.previousElementSibling : null;
+          if (previousSiblingElement && leftEdgeElement) {
+            leftEdgeElement.setAttribute("aria-expanded", String(!previousSiblingElement.classList.contains("hidden")));
+            leftEdgeElement.classList.toggle(opts.icons.collapseToLeft, previousSiblingElement.classList.contains("hidden"));
+            leftEdgeElement.classList.toggle(opts.icons.expandToRight, !previousSiblingElement.classList.contains("hidden"));
+          }
+          nextSiblingElement = hierarchyElement ? hierarchyElement.nextElementSibling : null;
+          if (nextSiblingElement && rightEdgeElement) {
+            rightEdgeElement.setAttribute("aria-expanded", String(!nextSiblingElement.classList.contains("hidden")));
+            rightEdgeElement.classList.toggle(opts.icons.expandToRight, nextSiblingElement.classList.contains("hidden"));
+            rightEdgeElement.classList.toggle(opts.icons.collapseToLeft, !nextSiblingElement.classList.contains("hidden"));
+          }
+        } else {
+          const sibsVisible = this.getNodeState(nodeElement, "siblings").visible;
+          if (leftEdgeElement) {
+            leftEdgeElement.setAttribute("aria-expanded", String(sibsVisible));
+            leftEdgeElement.classList.toggle(opts.icons.expandToRight, sibsVisible);
+            leftEdgeElement.classList.toggle(opts.icons.collapseToLeft, !sibsVisible);
+          }
+          if (rightEdgeElement) {
+            rightEdgeElement.setAttribute("aria-expanded", String(sibsVisible));
+            rightEdgeElement.classList.toggle(opts.icons.collapseToLeft, sibsVisible);
+            rightEdgeElement.classList.toggle(opts.icons.expandToRight, !sibsVisible);
+          }
+        }
+      },
+      //
+      repaint: function(node) {
+        return node?.offsetWidth;
+      },
+      bindNodeEvents: function(chartElement) {
+        const controlSelector = ".edge, .toggleBtn, .backToCompactSymbol, .backToLooseSymbol";
+        const hoveredNodes = /* @__PURE__ */ new WeakSet();
+        let keyboardNode = null;
+        const route = function(event) {
+          const target = event.target;
+          if (!isElementNode(target)) return;
+          const node = target.closest(".node");
+          if (!node || node.closest(".orgchart") !== chartElement) {
+            return;
+          }
+          const control = target.closest(controlSelector);
+          const routed = { node, compactNode: node, edge: control, toggleButton: control, originalEvent: event };
+          if (event.type === "transitionend" || event.type === "transitioncancel") {
+            if (target === node && event.propertyName && ["transform", "opacity"].includes(event.propertyName)) {
+              this.scheduleMinimapUpdate(true);
+            }
+          } else if (["mouseenter", "mouseleave"].includes(event.type)) {
+            if (isNode(event.relatedTarget) && node.contains(event.relatedTarget)) {
+              return;
+            }
+            if (event.type === "mouseenter") {
+              hoveredNodes.add(node);
+            } else {
+              hoveredNodes.delete(node);
+              if (keyboardNode === node) return;
+            }
+            this.nodeEnterLeaveHandler(routed);
+          } else if (event.type === "focusin") {
+            keyboardNode = node;
+            this.nodeEnterLeaveHandler(routed);
+          } else if (event.type === "focusout") {
+            if (isElementNode(event.relatedTarget) && event.relatedTarget.closest(".node") === node) return;
+            if (keyboardNode === node) keyboardNode = null;
+            if (!hoveredNodes.has(node)) this.nodeEnterLeaveHandler(routed);
+          } else if (event.type === "keydown") {
+            if (keyboardNode !== node && ["Tab", "Enter", " "].includes(event.key || "")) {
+              keyboardNode = node;
+              this.nodeEnterLeaveHandler(routed);
+            }
+            if (control && control.parentElement === node && (event.key === "Enter" || event.key === " ")) {
+              event.preventDefault();
+              control.click();
+              if (control.matches(".backToCompactSymbol.hidden, .backToLooseSymbol.hidden")) {
+                node.querySelector(":scope > .backToCompactSymbol:not(.hidden), :scope > .backToLooseSymbol:not(.hidden)")?.focus();
+              }
+            }
+          } else {
+            if (event.detail && keyboardNode === node) keyboardNode = null;
+            this.nodeClickHandler(routed);
+            if (!control || control.parentElement !== node) {
+              return;
+            }
+            const handler = control.classList.contains("topEdge") ? this.topEdgeClickHandler : control.classList.contains("bottomEdge") ? this.bottomEdgeClickHandler : control.classList.contains("horizontalEdge") ? this.hEdgeClickHandler : control.classList.contains("toggleBtn") ? this.toggleVNodes : control.classList.contains("backToCompactSymbol") ? this.backToCompactHandler : this.backToLooseHandler;
+            handler.call(this, routed);
+          }
+        }.bind(this);
+        ["mouseenter", "mouseleave", "focusin", "focusout", "click", "keydown", "transitionend", "transitioncancel"].forEach(function(type) {
+          chartElement.addEventListener(type, route, true);
+        });
+      },
+      // determines how to show arrow buttons
+      nodeEnterLeaveHandler: function(event) {
+        const nativeEvent = event.originalEvent || event;
+        const eventType = nativeEvent.type;
+        const nodeElement = event.node || getElement(nativeEvent.currentTarget);
+        if (!nodeElement) return;
+        if (!nodeElement || getState(nodeElement, "updatingControls")) {
+          return;
+        }
+        if (eventType === "mouseleave" || eventType === "focusout") {
+          nodeElement.classList.remove("controls-active");
+          this.removeNodeControls(nodeElement);
+          return;
+        }
+        nodeElement.classList.add("controls-active");
+        this.renderNodeControls(nodeElement);
+        const toggle = nodeElement.querySelector(":scope > .toggleBtn");
+        const topEdge = nodeElement.querySelector(":scope > .topEdge");
+        const bottomEdge = nodeElement.querySelector(":scope > .bottomEdge");
+        if (toggle) {
+          const expanded = this.getNodeState(nodeElement, "children").visible;
+          toggle.setAttribute("aria-expanded", String(expanded));
+          toggle.classList.toggle(this.options.icons.collapsed, !expanded);
+          toggle.classList.toggle(this.options.icons.expanded, expanded);
+        }
+        if (topEdge) {
+          const expanded = this.getNodeState(nodeElement, "parent").visible;
+          topEdge.setAttribute("aria-expanded", String(expanded));
+          topEdge.classList.toggle(this.options.icons.expandToUp, !expanded);
+          topEdge.classList.toggle(this.options.icons.collapseToDown, expanded);
+        }
+        if (bottomEdge) {
+          const expanded = this.getNodeState(getChildControlNode(nodeElement), "children").visible;
+          bottomEdge.setAttribute("aria-expanded", String(expanded));
+          bottomEdge.classList.toggle(this.options.icons.collapseToDown, !expanded);
+          bottomEdge.classList.toggle(this.options.icons.expandToUp, expanded);
+        }
+        if (nodeElement.querySelector(":scope > .horizontalEdge")) {
+          this.switchHorizontalArrow(nodeElement);
+        }
+      },
+      //
+      nodeClickHandler: function(event) {
+        const chartElement = this.chart;
+        const nativeEvent = event.originalEvent || event;
+        const nodeElement = event.node || getElement(nativeEvent.currentTarget);
+        if (!nodeElement) return;
+        if (!chartElement || !nodeElement || !nodeElement.classList) {
+          return;
+        }
+        if (isElementNode(nativeEvent.target) && nativeEvent.target.closest(".node") !== nodeElement) {
+          return;
+        }
+        const data = getState(nodeElement, "sourceData");
+        if (this.tree && data && this.nodeIndex.get(data) === nodeElement) {
+          changeSelection(this, data);
+        } else {
+          findAll(chartElement, ".focused").forEach((el) => el.classList.remove("focused"));
+          nodeElement.classList.add("focused");
+        }
+        if (!this.isInAction(nodeElement)) {
+          nodeElement.focus({ preventScroll: true });
+        }
+      },
+      addAncestors: function(data, parentId) {
+        requireTree(this);
+        data = cloneDatasource(data);
+        const rootHierarchyElement = this.chart ? this.chart.querySelector(":scope > .nodes > .hierarchy") : null;
+        let originalRootChildren;
+        let ancestorWrapperElement;
+        let targetParentNodeElement;
+        let targetSiblingsContainerElement;
+        if (!rootHierarchyElement) {
+          return;
+        }
+        this.buildHierarchy(rootHierarchyElement, data);
+        originalRootChildren = childrenOf(rootHierarchyElement).slice(0, 2);
+        ancestorWrapperElement = getDocument().createElement("li");
+        ancestorWrapperElement.className = "hierarchy";
+        rootHierarchyElement.insertBefore(ancestorWrapperElement, originalRootChildren[0] || null);
+        originalRootChildren.forEach(function(childEl) {
+          ancestorWrapperElement.appendChild(childEl);
+        });
+        targetParentNodeElement = getDocument().getElementById(String(parentId));
+        targetSiblingsContainerElement = targetParentNodeElement ? (targetParentNodeElement?.parentElement ? childrenOf(targetParentNodeElement.parentElement) : []).find(function(childEl) {
+          return childEl !== targetParentNodeElement && childEl.classList && childEl.classList.contains("nodes");
+        }) || null : null;
+        if (targetSiblingsContainerElement && targetSiblingsContainerElement !== ancestorWrapperElement.parentElement) {
+          targetSiblingsContainerElement.appendChild(ancestorWrapperElement);
+        }
+        this.refreshNodeControls(targetParentNodeElement);
+      },
+      addDescendants: function(data, parentEl) {
+        if (typeof parentEl !== "object") return this.addChildren(parentEl, data);
+        requireTree(this);
+        const orgChart = this;
+        const parentElement = getElement(parentEl);
+        let descendantsElement;
+        if (!parentElement || !parentElement.parentElement) {
+          return;
+        }
+        if (getState(parentElement, "sourceData")) {
+          this.addChildren(parentElement, data);
+          return;
+        }
+        data = cloneDatasource(data);
+        descendantsElement = getDocument().createElement("ul");
+        descendantsElement.className = "nodes";
+        parentElement.after(descendantsElement);
+        forEachValue(data, function() {
+          const descendantHierarchyElement = getDocument().createElement("li");
+          descendantHierarchyElement.className = "hierarchy";
+          descendantsElement.appendChild(descendantHierarchyElement);
+          orgChart.buildHierarchy(descendantHierarchyElement, this);
+        });
+      },
+      //
+      HideFirstParentEnd: function(event) {
+        const nativeEvent = event.originalEvent || event;
+        const previousEdge = getElement(event.topEdge || nativeEvent.topEdge);
+        const nodeElement = getElement(event.node || nativeEvent.node) || (previousEdge ? previousEdge.parentElement : null);
+        const topEdgeElement = nodeElement ? nodeElement.querySelector(":scope > .topEdge") : null;
+        if (this.isInAction(nodeElement)) {
+          this.refreshNodeControls(nodeElement);
+        }
+      },
+      // actions on clinking top edge of a node
+      topEdgeClickHandler: function(event) {
+        const orgChart = this;
+        const nativeEvent = event.originalEvent || event;
+        const nodeElement = event.node || getElement(nativeEvent.currentTarget);
+        if (!nodeElement) return;
+        const topEdgeElement = getElement(event.edge || nativeEvent.target);
+        const parentEl = this.getParent(nodeElement);
+        const parentState = this.getNodeState(nodeElement, "parent");
+        let parentSliding;
+        let parentHiding;
+        if (parentState.exist) {
+          parentSliding = !!(parentEl && parentEl.classList && parentEl.classList.contains("sliding"));
+          parentHiding = !!(parentEl && parentEl.classList && parentEl.classList.contains("slide-down"));
+          if (parentSliding) {
+            return;
+          }
+          if (parentState.visible && !parentHiding) {
+            this.hideParent(nodeElement);
+            if (parentEl) {
+              waitForTransition(parentEl, function(transitionEvent) {
+                transitionEvent.node = nodeElement;
+                orgChart.HideFirstParentEnd(transitionEvent);
+              });
+            }
+            this.triggerHideEvent(nodeElement, "parent");
+          } else {
+            this.showParent(nodeElement);
+            this.triggerShowEvent(nodeElement, "parent");
+          }
+        }
+      },
+      // actions on clinking bottom edge of a node
+      bottomEdgeClickHandler: function(event) {
+        const nativeEvent = event.originalEvent || event;
+        const nodeElement = event.node || getElement(nativeEvent.currentTarget);
+        if (!nodeElement) return;
+        const childControlNode = getChildControlNode(nodeElement);
+        const childrenState = this.getNodeState(childControlNode, "children");
+        let childNodesContainerElement;
+        let childNodeElements;
+        if (childrenState.exist) {
+          childNodesContainerElement = getChildNodesContainer(childControlNode);
+          childNodeElements = childNodesContainerElement ? this.getChildren(childControlNode) : [];
+          if (childNodeElements.some(function(childNodeEl) {
+            return childNodeEl.classList.contains("sliding");
+          })) {
+            return;
+          }
+          if (childrenState.visible) {
+            this.hideChildren(childControlNode);
+            this.triggerHideEvent(nodeElement, "children");
+          } else {
+            this.showChildren(childControlNode);
+            this.triggerShowEvent(nodeElement, "children");
+          }
+        }
+      },
+      // actions on clicking horizontal edges
+      hEdgeClickHandler: function(event) {
+        const nativeEvent = event.originalEvent || event;
+        const nodeElement = event.node || getElement(nativeEvent.currentTarget);
+        if (!nodeElement) return;
+        const edgeElement = getElement(event.edge || nativeEvent.target);
+        const opts = this.options;
+        const siblingsState = this.getNodeState(nodeElement, "siblings");
+        const groups = this.tree?.groupsView;
+        if (opts.toggleSiblingsResp && groups && edgeElement) {
+          const member = getState(nodeElement, "sourceData");
+          if (this.nodeIndex.get(member) !== nodeElement) return;
+          const left = edgeElement.classList.contains("leftEdge");
+          const visible = groups.sideVisible(member, left);
+          if (visible === void 0) return;
+          const direction = left ? "left" : "right";
+          if (visible) {
+            this.hideSiblings(nodeElement, direction);
+            this.triggerHideEvent(nodeElement, "siblings");
+          } else {
+            this.showSiblings(nodeElement, direction);
+            this.triggerShowEvent(nodeElement, "siblings");
+          }
+          return;
+        }
+        let hierarchyElement;
+        let siblingElements;
+        let previousSiblingElement;
+        let nextSiblingElement;
+        if (siblingsState.exist) {
+          hierarchyElement = nodeElement.closest(".hierarchy");
+          siblingElements = hierarchyElement && hierarchyElement.parentElement ? childrenOf(hierarchyElement.parentElement).filter(function(childEl) {
+            return childEl !== hierarchyElement;
+          }) : [];
+          if (this.getSiblings(nodeElement).some(function(siblingEl) {
+            return siblingEl.classList.contains("sliding");
+          }) || siblingElements.some(function(siblingEl) {
+            return siblingEl.querySelector(".sliding");
+          })) {
+            return;
+          }
+          if (opts.toggleSiblingsResp) {
+            previousSiblingElement = hierarchyElement ? hierarchyElement.previousElementSibling : null;
+            nextSiblingElement = hierarchyElement ? hierarchyElement.nextElementSibling : null;
+            if (edgeElement && edgeElement.classList && edgeElement.classList.contains("leftEdge")) {
+              if (previousSiblingElement && previousSiblingElement.classList.contains("hidden")) {
+                this.showSiblings(nodeElement, "left");
+                this.triggerShowEvent(nodeElement, "siblings");
+              } else {
+                this.hideSiblings(nodeElement, "left");
+                this.triggerHideEvent(nodeElement, "siblings");
+              }
+            } else {
+              if (nextSiblingElement && nextSiblingElement.classList.contains("hidden")) {
+                this.showSiblings(nodeElement, "right");
+                this.triggerShowEvent(nodeElement, "siblings");
+              } else {
+                this.hideSiblings(nodeElement, "right");
+                this.triggerHideEvent(nodeElement, "siblings");
+              }
+            }
+          } else {
+            if (siblingsState.visible) {
+              this.hideSiblings(nodeElement);
+              this.triggerHideEvent(nodeElement, "siblings");
+            } else {
+              this.showSiblings(nodeElement);
+              this.triggerShowEvent(nodeElement, "siblings");
+            }
+          }
+        }
+      },
+      // show the compact node's children in the compact mode
+      backToCompactHandler: function(event) {
+        const nativeEvent = event.originalEvent || event;
+        const compactNodeEl = event.compactNode || getElement(nativeEvent.currentTarget);
+        let nestedLooseModeElements;
+        let backToCompactSymbolElement;
+        let backToLooseSymbolElement;
+        if (!compactNodeEl) {
+          return;
+        }
+        compactNodeEl.classList.remove("looseMode");
+        this.tree?.recordCollapse(compactNodeEl, true);
+        const familyContainer = getChildNodesContainer(compactNodeEl);
+        if (familyContainer && familyContainer.classList.contains("compact-family")) {
+          familyContainer.classList.add("hidden");
+        }
+        nestedLooseModeElements = findAll(compactNodeEl, ".looseMode").concat(
+          familyContainer ? findAll(familyContainer, ".looseMode") : []
+        );
+        nestedLooseModeElements.forEach((nestedLooseModeEl) => {
+          this.tree?.recordCollapse(nestedLooseModeEl, true);
+          const nestedBackToCompactSymbolElement = childrenOf(nestedLooseModeEl).find(function(childEl) {
+            return childEl.classList && childEl.classList.contains("backToCompactSymbol");
+          }) || null;
+          const nestedBackToLooseSymbolElement = childrenOf(nestedLooseModeEl).find(function(childEl) {
+            return childEl.classList && childEl.classList.contains("backToLooseSymbol");
+          }) || null;
+          nestedLooseModeEl.classList.remove("looseMode");
+          const nestedContainer = getChildNodesContainer(nestedLooseModeEl);
+          if (nestedContainer && nestedContainer.classList.contains("compact-family")) {
+            nestedContainer.classList.add("hidden");
+          }
+          if (nestedBackToCompactSymbolElement) {
+            nestedBackToCompactSymbolElement.classList.add("hidden");
+          }
+          if (nestedBackToLooseSymbolElement) {
+            nestedBackToLooseSymbolElement.classList.remove("hidden");
+          }
+        });
+        backToCompactSymbolElement = childrenOf(compactNodeEl).find(function(childEl) {
+          return childEl.classList && childEl.classList.contains("backToCompactSymbol");
+        }) || null;
+        backToLooseSymbolElement = childrenOf(compactNodeEl).find(function(childEl) {
+          return childEl.classList && childEl.classList.contains("backToLooseSymbol");
+        }) || null;
+        if (backToCompactSymbolElement) {
+          backToCompactSymbolElement.classList.add("hidden");
+        }
+        if (backToLooseSymbolElement) {
+          backToLooseSymbolElement.classList.remove("hidden");
+        }
+      },
+      // show the compact node's children in the loose mode
+      backToLooseHandler: function(event) {
+        const nativeEvent = event.originalEvent || event;
+        const compactNodeEl = event.compactNode || getElement(nativeEvent.currentTarget);
+        let backToLooseSymbolElement;
+        let backToCompactSymbolElement;
+        if (!compactNodeEl) {
+          return;
+        }
+        compactNodeEl.classList.add("looseMode");
+        this.tree?.recordCollapse(compactNodeEl, false);
+        const familyContainer = getChildNodesContainer(compactNodeEl);
+        if (familyContainer && familyContainer.classList.contains("compact-family")) {
+          familyContainer.classList.remove("hidden");
+        }
+        this.getChildren(compactNodeEl).forEach(function(childElement) {
+          childElement.classList.remove("slide-up");
+        });
+        backToLooseSymbolElement = childrenOf(compactNodeEl).find(function(childEl) {
+          return childEl.classList && childEl.classList.contains("backToLooseSymbol");
+        }) || null;
+        backToCompactSymbolElement = childrenOf(compactNodeEl).find(function(childEl) {
+          return childEl.classList && childEl.classList.contains("backToCompactSymbol");
+        }) || null;
+        if (backToLooseSymbolElement) {
+          backToLooseSymbolElement.classList.add("hidden");
+        }
+        if (backToCompactSymbolElement) {
+          backToCompactSymbolElement.classList.remove("hidden");
+        }
+      },
+      //
+      expandVNodesEnd: function(event) {
+        const nativeEvent = event.originalEvent || event;
+        const verticalNodeElements = event.vNodes || nativeEvent.vNodes;
+        getElements(verticalNodeElements).forEach(function(verticalNodeEl) {
+          if (verticalNodeEl.classList) {
+            verticalNodeEl.classList.remove("sliding");
+          }
+        });
+        this.refreshNodeControls(event.node || nativeEvent.node);
+      },
+      //
+      collapseVNodesEnd: function(event) {
+        const nativeEvent = event.originalEvent || event;
+        const verticalNodeElements = event.vNodes || nativeEvent.vNodes;
+        getElements(verticalNodeElements).forEach(function(verticalNodeEl) {
+          const verticalNodesWrapperElement = verticalNodeEl && typeof verticalNodeEl.closest === "function" ? verticalNodeEl.closest("ul") : null;
+          if (verticalNodeEl.classList) {
+            verticalNodeEl.classList.remove("sliding");
+          }
+          if (verticalNodesWrapperElement && verticalNodesWrapperElement.classList) {
+            verticalNodesWrapperElement.classList.add("hidden");
+          }
+        });
+        this.refreshNodeControls(event.node || nativeEvent.node);
+      },
+      // event handler for toggle buttons in Hybrid(horizontal + vertical) OrgChart
+      toggleVNodes: function(event) {
+        const orgChart = this;
+        const nativeEvent = event.originalEvent || event;
+        const toggleBtnEl = event.toggleButton || getElement(nativeEvent.target);
+        const descendantWrapperElement = toggleBtnEl && toggleBtnEl.parentElement ? this.tree?.family ? getChildNodesContainer(toggleBtnEl.parentElement) : toggleBtnEl.parentElement.nextElementSibling : null;
+        let descendantNodeElements;
+        let childNodeElements;
+        if (!toggleBtnEl || !descendantWrapperElement) {
+          return;
+        }
+        descendantNodeElements = findAll(descendantWrapperElement, ".node");
+        childNodeElements = childrenOf(descendantWrapperElement).map(function(childEl) {
+          return childEl.querySelector(".node");
+        }).filter((node) => node !== null);
+        if (childNodeElements.some(function(childNodeEl) {
+          return childNodeEl.classList.contains("sliding");
+        })) {
+          return;
+        }
+        toggleBtnEl.classList.toggle(this.options.icons.collapsed);
+        toggleBtnEl.classList.toggle(this.options.icons.expanded);
+        const expanding = descendantWrapperElement.classList.contains("hidden") || descendantNodeElements[0]?.classList.contains("slide-up");
+        if (toggleBtnEl.parentElement) this.tree?.recordCollapse(toggleBtnEl.parentElement, !expanding);
+        if (expanding) {
+          descendantWrapperElement.classList.remove("hidden");
+          this.repaint(childNodeElements[0]);
+          childNodeElements.forEach(function(childNodeEl) {
+            childNodeEl.classList.add("sliding");
+            childNodeEl.classList.remove("slide-up");
+          });
+          if (childNodeElements[0]) {
+            waitForTransition(childNodeElements[0], function(transitionEvent) {
+              transitionEvent.node = toggleBtnEl.parentElement;
+              transitionEvent.vNodes = childNodeElements;
+              orgChart.expandVNodesEnd(transitionEvent);
+            });
+          }
+        } else {
+          descendantNodeElements.forEach(function(descendantNodeEl) {
+            descendantNodeEl.classList.add("sliding", "slide-up");
+          });
+          if (descendantNodeElements[0]) {
+            waitForTransition(descendantNodeElements[0], function(transitionEvent) {
+              transitionEvent.node = toggleBtnEl.parentElement;
+              transitionEvent.vNodes = descendantNodeElements;
+              orgChart.collapseVNodesEnd(transitionEvent);
+            });
+          }
+          descendantNodeElements.forEach(function(descendantNodeEl) {
+            findAll(descendantNodeEl, ".toggleBtn").forEach(function(nestedToggleBtnEl) {
+              nestedToggleBtnEl.classList.remove(this.options.icons.collapsed, this.options.icons.expanded);
+            }, this);
+          }, this);
+        }
+      }
+      //
+    };
+  }
+});
+
+// src/renderers/DOMNodes.ts
+function prepareDomCard(chart, id, draft, patch) {
+  const node = renderedNode(chart, id);
+  if (!node) throw new RangeError(`Node ID not found: ${id}`);
+  const opts = chart.options;
+  const { colors, title: titleText, content: contentText } = describeCard(draft, opts);
+  const fragment = opts.nodeTemplate ? node.ownerDocument.createElement("template") : void 0;
+  if (fragment && opts.nodeTemplate) fragment.innerHTML = describeTemplate(draft, opts.nodeTemplate).html;
+  return () => {
+    const keys = Object.keys(patch);
+    const updates = patch;
+    if (fragment) {
+      const parts = templateParts.get(node) || [];
+      const nextParts = Array.from(fragment.content.childNodes);
+      node.insertBefore(fragment.content, parts.find((part) => part.parentNode === node) || node.firstChild);
+      parts.forEach((part) => {
+        if (part.parentNode === node) part.remove();
+      });
+      templateParts.set(node, nextParts);
+    } else {
+      if (keys.includes(opts.nodeTitle)) {
+        const title = node.querySelector(":scope > .title");
+        if (title) renderFieldText(title, titleText);
+      }
+      if (opts.nodeContent !== void 0 && keys.includes(opts.nodeContent)) {
+        const content = node.querySelector(":scope > .content");
+        if (content) renderFieldText(content, contentText);
+      }
+    }
+    applyPatch(getState(node, "nodeData"), updates);
+    if (opts.nodeStyle) styleCard(node, colors);
+    return node;
+  };
+}
+function renderedNode(owner, target) {
+  if (typeof target !== "string" && typeof target !== "number") return getElement(target);
+  const chart = owner.chart;
+  if (!chart) return null;
+  const domId = String(target);
+  const ownsNode = (el) => !!el && el.id === domId && chart.contains(el) && owner.nodeIndex.get(getState(el, "sourceData")) === el;
+  const candidate = chart.ownerDocument.getElementById(domId);
+  return ownsNode(candidate) ? candidate : findAll(chart, ".node[id]").find(ownsNode) ?? null;
+}
+var domNodes;
+var init_DOMNodes = __esm({
+  "src/renderers/DOMNodes.ts"() {
+    "use strict";
+    init_Changes();
+    init_Controller();
+    init_Elements();
+    init_DOMControls();
+    init_Hierarchy();
+    init_TreeData();
+    init_TreeAdapter();
+    init_CardStyle();
+    init_Drawing();
+    init_DOMGraph();
+    domNodes = {
+      getHierarchy: function(includeNodeData = false) {
+        const chartElement = this.chart;
+        let nodeElements;
+        includeNodeData = includeNodeData !== null && includeNodeData !== void 0 ? includeNodeData : false;
+        if (!chartElement) {
+          return "Error: orgchart does not exist";
+        } else {
+          nodeElements = chartElement ? findAll(chartElement, ".node") : [];
+          if (!nodeElements.length) {
+            return "Error: nodes do not exist";
+          } else {
+            if (nodeElements.some(function(nodeEl) {
+              return !nodeEl.id;
+            })) {
+              return missingId;
+            }
+          }
+        }
+        const datasource = getState(chartElement, "datasource");
+        if (Array.isArray(datasource)) {
+          const exportFamily = (groups) => groups.map((group) => group.map((data) => {
+            const node = this.nodeIndex.get(data);
+            if (!node) throw new Error("Missing rendered family member");
+            const result = {
+              ...includeNodeData ? getState(node, "nodeData") : {},
+              id: node.id
+            };
+            if (data.children && data.children.length) {
+              result.children = isFamilySource(data.children) ? exportFamily(data.children) : data.children.map((childData) => this.loopChart(this.nodeIndex.get(childData), includeNodeData));
+            }
+            return result;
+          }));
+          return exportFamily(datasource);
+        }
+        return collectHierarchy(this, nodeElements[0], includeNodeData);
+      },
+      getNodeState: function(nodeEl, relation) {
+        const nodeElement = renderedNode(this, nodeEl);
+        if (!nodeElement || !nodeElement.classList || !nodeElement.classList.contains("node")) {
+          return { "exist": false, "visible": false };
+        }
+        relation = relation || "self";
+        if (relation === "parent") {
+          if (this.graph) {
+            const parents = this.getParents(nodeElement);
+            return { exist: parents.length > 0, visible: parents.some((parent) => !parent.closest(".hidden")) };
+          }
+          const parentElement = this.getParent(nodeElement);
+          return { exist: !!parentElement, visible: !!parentElement && this.getNodeState(parentElement).visible };
+        } else if (relation === "children") {
+          const childElements = this.getChildren(nodeElement);
+          const childContainer = getChildNodesContainer(nodeElement);
+          return {
+            exist: childElements.length > 0 || !!childContainer,
+            visible: childElements.length > 0 ? childElements.some(function(childElement) {
+              return this.getNodeState(childElement).visible;
+            }, this) : !!childContainer && !childContainer.closest(".hidden") && this.getNodeState(nodeElement).visible
+          };
+        } else if (relation === "siblings") {
+          const view = this.tree?.groupsView;
+          if (view && (typeof nodeEl !== "object" || this.options.toggleSiblingsResp)) {
+            const groups = view.peers(getState(nodeElement, "sourceData"));
+            return { exist: !!groups.length, visible: !!groups.length && groups.every((group) => {
+              const peer = this.nodeIndex.get(group[0]);
+              return !!peer && !peer.closest(".hidden");
+            }) };
+          }
+          const siblingElements = this.getSiblings(nodeElement);
+          return {
+            exist: siblingElements.length > 0,
+            visible: siblingElements.length > 0 && siblingElements.every(function(siblingElement) {
+              return this.getNodeState(siblingElement).visible;
+            }, this)
+          };
+        }
+        const collapsedCompactAncestor = nodeElement.parentElement ? nodeElement.parentElement.closest(".node.compact:not(.looseMode)") : null;
+        return { exist: true, visible: !nodeElement.closest(".hidden") && !collapsedCompactAncestor };
+      },
+      hideParent: function(nodeEl) {
+        if (this.tree?.family) return toggleDomFamily(this, nodeEl, "parent", true);
+        requireTree(this);
+        const nodeElement = renderedNode(this, nodeEl);
+        let parentEl;
+        let chartElement;
+        let hierarchyElement;
+        if (!nodeElement) {
+          return;
+        }
+        parentEl = this.getParent(nodeElement);
+        chartElement = nodeElement.closest(".orgchart");
+        hierarchyElement = nodeElement.closest(".hierarchy");
+        if (parentEl && parentEl.querySelector && parentEl.querySelector(".spinner")) {
+          if (chartElement) {
+            setState(chartElement, "inAjax", false);
+          }
+        }
+        if (this.getNodeState(nodeElement, "siblings").visible) {
+          this.hideSiblings(nodeElement);
+        }
+        if (hierarchyElement) {
+          hierarchyElement.classList.add("isAncestorsCollapsed");
+        }
+        if (!parentEl) return;
+        if (this.getNodeState(parentEl).visible) {
+          parentEl.classList.add("sliding", "slide-down");
+          waitForTransition(parentEl, function(event) {
+            event.animatedNode = parentEl;
+            event.parent = parentEl;
+            ChartConstructor.prototype.hideParentEnd(event);
+          });
+        }
+        if (this.getNodeState(parentEl, "parent").visible) {
+          this.hideParent(parentEl);
+        }
+      },
+      showParent: function(nodeEl) {
+        if (this.tree?.family) return toggleDomFamily(this, nodeEl, "parent", false);
+        requireTree(this);
+        const orgChart = this;
+        const nodeElement = renderedNode(this, nodeEl);
+        let parentEl;
+        let hierarchyElement;
+        if (!nodeElement) {
+          return;
+        }
+        parentEl = this.getParent(nodeElement);
+        hierarchyElement = nodeElement.closest(".hierarchy");
+        if (parentEl && parentEl.classList) {
+          parentEl.classList.remove("hidden");
+        }
+        if (hierarchyElement) {
+          hierarchyElement.classList.remove("isAncestorsCollapsed");
+        }
+        this.repaint(parentEl);
+        if (parentEl && parentEl.classList) {
+          parentEl.classList.add("sliding");
+          parentEl.classList.remove("slide-down");
+          waitForTransition(parentEl, function(event) {
+            event.animatedNode = parentEl;
+            event.node = nodeElement;
+            orgChart.showParentEnd(event);
+          });
+        }
+      },
+      hideChildren: function(nodeEl) {
+        const nodeElement = renderedNode(this, nodeEl);
+        if (this.graph && nodeElement) {
+          setGraphCollapsed(this, nodeElement, true);
+          return;
+        }
+        if (nodeElement?.classList.contains("compact")) {
+          this.backToCompactHandler({ compactNode: nodeElement });
+          this.refreshNodeControls(nodeElement);
+          this.scheduleMinimapUpdate(true);
+          return;
+        }
+        const orgChart = this;
+        let hierarchyElement;
+        let lowerLevelElement;
+        let animatedNodeElements;
+        let isVerticalDesc;
+        if (!nodeElement) {
+          return;
+        }
+        hierarchyElement = nodeElement.closest(".hierarchy");
+        lowerLevelElement = getChildNodesContainer(nodeElement);
+        if (!lowerLevelElement) {
+          return;
+        }
+        this.tree?.recordCollapse(nodeElement, true);
+        if (hierarchyElement) {
+          hierarchyElement.classList.add("isChildrenCollapsed");
+        }
+        this.stopAjax(lowerLevelElement);
+        animatedNodeElements = findAll(lowerLevelElement, ".node").filter(function(visibleNodeEl, index) {
+          return this.isVisibleNode(index, visibleNodeEl) && !this.isCompactDescendant(index, visibleNodeEl);
+        }, this);
+        isVerticalDesc = lowerLevelElement.classList.contains("vertical");
+        if (!isVerticalDesc) {
+          animatedNodeElements.forEach(function(animatedNodeEl) {
+            const animatedHierarchyElement = animatedNodeEl.closest(".hierarchy");
+            if (animatedHierarchyElement) {
+              animatedHierarchyElement.classList.add("isCollapsedDescendant");
+            }
+          });
+        }
+        if (lowerLevelElement.classList.contains("vertical") || lowerLevelElement.querySelector(".vertical")) {
+          animatedNodeElements.forEach(function(animatedNodeEl) {
+            findAll(animatedNodeEl, "." + this.options.icons.expanded).forEach(function(expandedIconEl) {
+              expandedIconEl.classList.remove(this.options.icons.expanded);
+              expandedIconEl.classList.add(this.options.icons.collapsed);
+            }, this);
+          }, this);
+        }
+        this.repaint(animatedNodeElements[0]);
+        animatedNodeElements.forEach(function(animatedNodeEl) {
+          animatedNodeEl.classList.add("sliding", "slide-up");
+        });
+        if (animatedNodeElements[0]) {
+          waitForTransition(animatedNodeElements[0], function(event) {
+            event.node = nodeElement;
+            event.animatedNodes = animatedNodeElements;
+            orgChart.hideChildrenEnd(event);
+          });
+        }
+      },
+      showChildren: function(nodeEl) {
+        const nodeElement = renderedNode(this, nodeEl);
+        if (this.graph && nodeElement) {
+          setGraphCollapsed(this, nodeElement, false);
+          return;
+        }
+        if (nodeElement?.classList.contains("compact")) {
+          this.backToLooseHandler({ compactNode: nodeElement });
+          this.refreshNodeControls(nodeElement);
+          this.scheduleMinimapUpdate(true);
+          return;
+        }
+        const orgChart = this;
+        let hierarchyElement;
+        let levelsElement;
+        let isVerticalDesc;
+        let animatedNodeElements;
+        if (!nodeElement) {
+          return;
+        }
+        hierarchyElement = nodeElement.closest(".hierarchy");
+        levelsElement = getChildNodesContainer(nodeElement);
+        if (!levelsElement) {
+          return;
+        }
+        this.tree?.recordCollapse(nodeElement, false);
+        if (hierarchyElement) {
+          hierarchyElement.classList.remove("isChildrenCollapsed");
+        }
+        levelsElement.classList.remove("hidden");
+        isVerticalDesc = levelsElement.classList.contains("vertical");
+        animatedNodeElements = isVerticalDesc ? findAll(levelsElement, ".node").filter(function(visibleNodeEl, index) {
+          return this.isVisibleNode(index, visibleNodeEl);
+        }, this) : this.getChildren(nodeElement).filter(function(visibleNodeEl, index) {
+          return this.isVisibleNode(index, visibleNodeEl);
+        }, this);
+        if (!isVerticalDesc) {
+          animatedNodeElements.forEach(function(animatedNodeEl) {
+            const animatedHierarchyElement = animatedNodeEl.closest(".hierarchy");
+            if (animatedHierarchyElement && !animatedNodeEl.matches(":only-child")) {
+              animatedHierarchyElement.classList.add("isChildrenCollapsed");
+            }
+            if (animatedHierarchyElement) {
+              animatedHierarchyElement.classList.remove("isCollapsedDescendant");
+            }
+          });
+        }
+        this.repaint(animatedNodeElements[0]);
+        animatedNodeElements.forEach(function(animatedNodeEl) {
+          animatedNodeEl.classList.add("sliding");
+          animatedNodeEl.classList.remove("slide-up");
+        });
+        if (animatedNodeElements[0]) {
+          waitForTransition(animatedNodeElements[0], function(event) {
+            event.node = nodeElement;
+            event.animatedNodes = animatedNodeElements;
+            orgChart.showChildrenEnd(event);
+          });
+        }
+      },
+      hideSiblings: function(nodeEl, direction) {
+        if (this.tree?.family && (typeof nodeEl !== "object" || this.options.toggleSiblingsResp)) {
+          return toggleDomFamily(this, nodeEl, "siblings", true, direction);
+        }
+        requireTree(this);
+        const orgChart = this;
+        const nodeElement = renderedNode(this, nodeEl);
+        let chartElement;
+        let nodeContainerElement;
+        let siblingContainerElements = [];
+        let animatedNodeElements = [];
+        if (!nodeElement) {
+          return;
+        }
+        chartElement = nodeElement.closest(".orgchart");
+        nodeContainerElement = nodeElement.closest(".hierarchy");
+        if (!nodeContainerElement) {
+          return;
+        }
+        nodeContainerElement.classList.add("isSiblingsCollapsed");
+        siblingContainerElements = nodeContainerElement.parentElement ? childrenOf(nodeContainerElement.parentElement).filter(function(childEl) {
+          return childEl !== nodeContainerElement;
+        }) : [];
+        if (siblingContainerElements.some(function(siblingContainerEl) {
+          return siblingContainerEl.querySelector(".spinner");
+        })) {
+          if (chartElement) {
+            setState(chartElement, "inAjax", false);
+          }
+        }
+        if (direction) {
+          if (direction === "left") {
+            let currentPreviousSiblingElement = nodeContainerElement.previousElementSibling;
+            nodeContainerElement.classList.add("left-sibs");
+            siblingContainerElements.forEach(function(siblingContainerEl) {
+              if (siblingContainerEl.classList.contains("isSiblingsCollapsed")) {
+                siblingContainerEl.classList.remove("isSiblingsCollapsed", "left-sibs");
+              }
+            });
+            while (currentPreviousSiblingElement) {
+              currentPreviousSiblingElement.classList.add("isCollapsedSibling", "isChildrenCollapsed");
+              animatedNodeElements = animatedNodeElements.concat(
+                findAll(currentPreviousSiblingElement, ".node").filter(function(visibleNodeEl, index) {
+                  return this.isVisibleNode(index, visibleNodeEl);
+                }, this)
+              );
+              currentPreviousSiblingElement = currentPreviousSiblingElement.previousElementSibling;
+            }
+            animatedNodeElements.forEach(function(animatedNodeEl) {
+              animatedNodeEl.classList.add("sliding", "slide-right");
+            });
+          } else {
+            let currentNextSiblingElement = nodeContainerElement.nextElementSibling;
+            nodeContainerElement.classList.add("right-sibs");
+            siblingContainerElements.forEach(function(siblingContainerEl) {
+              if (siblingContainerEl.classList.contains("isSiblingsCollapsed")) {
+                siblingContainerEl.classList.remove("isSiblingsCollapsed", "right-sibs");
+              }
+            });
+            while (currentNextSiblingElement) {
+              currentNextSiblingElement.classList.add("isCollapsedSibling", "isChildrenCollapsed");
+              animatedNodeElements = animatedNodeElements.concat(
+                findAll(currentNextSiblingElement, ".node").filter(function(visibleNodeEl, index) {
+                  return this.isVisibleNode(index, visibleNodeEl);
+                }, this)
+              );
+              currentNextSiblingElement = currentNextSiblingElement.nextElementSibling;
+            }
+            animatedNodeElements.forEach(function(animatedNodeEl) {
+              animatedNodeEl.classList.add("sliding", "slide-left");
+            });
+          }
+        } else {
+          siblingContainerElements.forEach(function(siblingContainerEl) {
+            const siblingAnimatedNodeElements = findAll(siblingContainerEl, ".node").filter(function(visibleNodeEl, index) {
+              return this.isVisibleNode(index, visibleNodeEl);
+            }, this);
+            siblingContainerEl.classList.add("isCollapsedSibling", "isChildrenCollapsed");
+            animatedNodeElements = animatedNodeElements.concat(siblingAnimatedNodeElements);
+            siblingAnimatedNodeElements.forEach(function(animatedNodeEl) {
+              animatedNodeEl.classList.add("sliding");
+              if (siblingContainerEl.compareDocumentPosition(nodeContainerElement) & Node.DOCUMENT_POSITION_FOLLOWING) {
+                animatedNodeEl.classList.add("slide-right");
+              } else {
+                animatedNodeEl.classList.add("slide-left");
+              }
+            });
+          }, this);
+        }
+        const siblingNodeElements = this.getSiblings(nodeElement).filter(function(siblingNodeEl) {
+          const isPrevious = !!(siblingNodeEl.compareDocumentPosition(nodeElement) & Node.DOCUMENT_POSITION_FOLLOWING);
+          return siblingNodeEl.parentElement === nodeContainerElement && orgChart.getNodeState(siblingNodeEl).visible && (!direction || (direction === "left" ? isPrevious : !isPrevious));
+        });
+        siblingNodeElements.forEach(function(siblingNodeEl) {
+          const isPrevious = !!(siblingNodeEl.compareDocumentPosition(nodeElement) & Node.DOCUMENT_POSITION_FOLLOWING);
+          siblingNodeEl.classList.add("sliding", isPrevious ? "slide-right" : "slide-left");
+        });
+        animatedNodeElements = animatedNodeElements.concat(siblingNodeElements);
+        if (animatedNodeElements[0]) {
+          waitForTransition(animatedNodeElements[0], function(event) {
+            event.node = nodeElement;
+            event.nodeContainer = nodeContainerElement;
+            event.direction = direction;
+            event.animatedNodes = animatedNodeElements;
+            event.siblingNodes = siblingNodeElements;
+            orgChart.hideSiblingsEnd(event);
+          });
+        }
+      },
+      showSiblings: function(nodeEl, direction) {
+        if (this.tree?.family && (typeof nodeEl !== "object" || this.options.toggleSiblingsResp)) {
+          return toggleDomFamily(this, nodeEl, "siblings", false, direction);
+        }
+        requireTree(this);
+        const orgChart = this;
+        const nodeElement = renderedNode(this, nodeEl);
+        let nodeContainerElement;
+        let siblingElements = [];
+        let parentNodesContainerElement;
+        let upperLevelElement;
+        let visibleNodeElements;
+        if (!nodeElement) {
+          return;
+        }
+        nodeContainerElement = nodeElement.closest(".hierarchy");
+        if (!nodeContainerElement) {
+          return;
+        }
+        if (direction) {
+          if (direction === "left") {
+            let currentPreviousSiblingElement = nodeContainerElement.previousElementSibling;
+            while (currentPreviousSiblingElement) {
+              currentPreviousSiblingElement.classList.remove("hidden");
+              siblingElements.push(currentPreviousSiblingElement);
+              currentPreviousSiblingElement = currentPreviousSiblingElement.previousElementSibling;
+            }
+          } else {
+            let currentNextSiblingElement = nodeContainerElement.nextElementSibling;
+            while (currentNextSiblingElement) {
+              currentNextSiblingElement.classList.remove("hidden");
+              siblingElements.push(currentNextSiblingElement);
+              currentNextSiblingElement = currentNextSiblingElement.nextElementSibling;
+            }
+          }
+        } else {
+          siblingElements = nodeContainerElement.parentElement ? childrenOf(nodeContainerElement.parentElement).filter(function(childEl) {
+            return childEl !== nodeContainerElement;
+          }) : [];
+          siblingElements.forEach(function(siblingEl) {
+            siblingEl.classList.remove("hidden");
+          });
+        }
+        parentNodesContainerElement = nodeElement.closest(".nodes");
+        upperLevelElement = parentNodesContainerElement ? parentNodesContainerElement.previousElementSibling : null;
+        if (direction) {
+          nodeContainerElement.classList.remove(direction + "-sibs");
+          if (!Array.from(nodeContainerElement.classList).some(function(className) {
+            return className.indexOf("-sibs") > -1;
+          })) {
+            nodeContainerElement.classList.remove("isSiblingsCollapsed");
+          }
+          siblingElements.forEach(function(siblingEl) {
+            siblingEl.classList.remove("isCollapsedSibling", direction + "-sibs");
+          });
+        } else {
+          nodeContainerElement.classList.remove("isSiblingsCollapsed");
+          siblingElements.forEach(function(siblingEl) {
+            siblingEl.classList.remove("isCollapsedSibling");
+          });
+        }
+        if (!this.getNodeState(nodeElement, "parent").visible) {
+          nodeContainerElement.classList.remove("isAncestorsCollapsed");
+          if (isHtmlElement(upperLevelElement)) {
+            upperLevelElement.classList.remove("hidden");
+            this.repaint(upperLevelElement);
+            upperLevelElement.classList.add("sliding");
+            upperLevelElement.classList.remove("slide-down");
+            waitForTransition(upperLevelElement, function(event) {
+              event.animatedNode = upperLevelElement;
+              orgChart.showRelatedParentEnd(event);
+            });
+          }
+        }
+        const siblingNodeElements = this.getSiblings(nodeElement).filter(function(siblingNodeEl) {
+          const isPrevious = !!(siblingNodeEl.compareDocumentPosition(nodeElement) & Node.DOCUMENT_POSITION_FOLLOWING);
+          return siblingNodeEl.parentElement === nodeContainerElement && (!direction || (direction === "left" ? isPrevious : !isPrevious));
+        });
+        siblingNodeElements.forEach(function(siblingNodeEl) {
+          siblingNodeEl.classList.remove("hidden");
+        });
+        visibleNodeElements = siblingElements.flatMap(function(siblingEl) {
+          return findAll(siblingEl, ".node");
+        }, this).filter(function(visibleNodeEl, index) {
+          return this.isVisibleNode(index, visibleNodeEl);
+        }, this).concat(siblingNodeElements);
+        this.repaint(visibleNodeElements[0]);
+        visibleNodeElements.forEach(function(visibleNodeEl) {
+          visibleNodeEl.classList.add("sliding");
+          visibleNodeEl.classList.remove("slide-left", "slide-right");
+        });
+        if (visibleNodeElements[0]) {
+          waitForTransition(visibleNodeElements[0], function(event) {
+            event.node = nodeElement;
+            event.visibleNodes = visibleNodeElements;
+            orgChart.showSiblingsEnd(event);
+          });
+        }
+      }
+    };
   }
 });
 
@@ -9332,12 +9801,21 @@ function renderMinimapNodes(chartElement, minimapContentElement, chartRect, char
     const nodeRect = nodeElement.getBoundingClientRect();
     const minimapNodeElement = getDocument().createElement("div");
     const nodeTop = (nodeRect.top - chartRect.top) / chartScale;
+    const card = overviewCard(
+      Math.max((nodeRect.left - chartRect.left) / chartScale, 0),
+      Math.max(nodeTop + (nodeRect.height / chartScale - MINIMAP_NODE_HEIGHT) / 2, 0),
+      Math.max(nodeRect.width / chartScale, 6),
+      MINIMAP_NODE_HEIGHT,
+      getMinimapNodeColor(nodeElement)
+    );
     minimapNodeElement.className = "orgchart-minimap-node";
-    minimapNodeElement.style.left = Math.max((nodeRect.left - chartRect.left) / chartScale, 0) + "px";
-    minimapNodeElement.style.top = Math.max(nodeTop + (nodeRect.height / chartScale - MINIMAP_NODE_HEIGHT) / 2, 0) + "px";
-    minimapNodeElement.style.width = Math.max(nodeRect.width / chartScale, 6) + "px";
-    minimapNodeElement.style.height = MINIMAP_NODE_HEIGHT + "px";
-    minimapNodeElement.style.backgroundColor = getMinimapNodeColor(nodeElement);
+    Object.assign(minimapNodeElement.style, {
+      left: `${card.x}px`,
+      top: `${card.y}px`,
+      width: `${card.width}px`,
+      height: `${card.height}px`,
+      backgroundColor: card.color
+    });
     fragment.appendChild(minimapNodeElement);
   });
   minimapContentElement.innerHTML = "";
@@ -9350,6 +9828,7 @@ var init_Minimap = __esm({
     init_Elements();
     init_Viewport();
     init_CanvasView();
+    init_Drawing();
     MINIMAP_NODE_HEIGHT = 18;
     minimapMethods = {
       attachMinimap: function() {
@@ -9399,37 +9878,7 @@ var init_Minimap = __esm({
         minimapViewportElement.addEventListener("mousedown", minimapPointerDownBoundHandler);
         chartContainerElement.addEventListener("scroll", minimapViewportChangeBoundHandler);
         getWindow().addEventListener("resize", minimapViewportChangeBoundHandler);
-        if (!this.canvasTree && typeof getWindow().MutationObserver !== "undefined") {
-          minimapMutationObserver = new (getWindow()).MutationObserver(function(mutations) {
-            const controlsSelector = ".edge, .toggleBtn, .backToCompactSymbol, .backToLooseSymbol";
-            const needsRefresh = mutations.some(function(mutation) {
-              if (mutation.type === "childList") {
-                return Array.from(mutation.addedNodes).concat(Array.from(mutation.removedNodes)).some(function(node) {
-                  return !isElementNode(node) || !node.matches(controlsSelector);
-                });
-              }
-              if (!isElementNode(mutation.target) || mutation.target.matches(controlsSelector)) {
-                return false;
-              }
-              const layoutClasses = function(value) {
-                return (value || "").split(/\s+/).filter(function(className) {
-                  return className && !["controls-active", "focused", "allowedDrop", "currentDropTarget"].includes(className);
-                }).sort().join(" ");
-              };
-              return layoutClasses(mutation.oldValue) !== layoutClasses(mutation.target.getAttribute("class"));
-            });
-            if (needsRefresh) {
-              orgChart.scheduleMinimapUpdate(true);
-            }
-          });
-          minimapMutationObserver.observe(chartElement, {
-            childList: true,
-            subtree: true,
-            attributes: true,
-            attributeOldValue: true,
-            attributeFilter: ["class"]
-          });
-        }
+        minimapMutationObserver = this.rendererView?.browser.observeOverview(() => orgChart.scheduleMinimapUpdate(true));
         if (typeof getWindow().ResizeObserver !== "undefined") {
           minimapResizeObserver = new (getWindow()).ResizeObserver(function() {
             orgChart.scheduleMinimapUpdate(true);
@@ -9662,7 +10111,7 @@ var init_Minimap = __esm({
         const minimapOffsetX = (stageWidth - contentWidth * minimapScale) / 2;
         const minimapOffsetY = (stageHeight - contentHeight * minimapScale) / 2;
         if (forceRefresh || !minimapContentElement.firstElementChild) {
-          renderer.renderOverview(minimapContentElement, minimapScale);
+          renderer.browser.renderOverview(minimapContentElement, minimapScale);
         }
         const minimapElement = getState(chartElement, "minimapElement");
         minimapElement.style.transform = "translate(" + chartContainerElement.scrollLeft + "px, " + chartContainerElement.scrollTop + "px)";
@@ -9688,9 +10137,9 @@ var init_Minimap = __esm({
 
 // src/renderers/DOMRenderer.ts
 function captureDomViewport(chart, container) {
-  const model = chart.tree ?? chart.domFamily;
+  const model = chart.tree;
   if (!chart.chart || !model && !chart.graph) return;
-  const selected = chart.chart.querySelector(".node.focused");
+  const selected = chart.interaction.selected && chart.nodeIndex.get(chart.interaction.selected);
   const visibility = treeVisibility();
   if (model?.groupsView && model.family) {
     let copyHidden2 = function(groups) {
@@ -9724,15 +10173,15 @@ function captureDomViewport(chart, container) {
     scale: getChartTransform(chart.chart).scale,
     x: rect.left + rect.width / 2 - container.left,
     y: rect.top + rect.height / 2 - container.top,
-    selected: selected ? getState(selected, "sourceData") : void 0,
+    selected: chart.interaction.selected,
     anchorSelection: anchor === selected
   };
 }
 function restoreDomViewport(chart, state) {
-  const model = chart.tree ?? chart.domFamily;
+  const model = chart.tree;
   if (!chart.chart || !chart.chartContainer || !model && !chart.graph) return;
   const { path, filtered, hiddenPeers } = state.visibility;
-  model?.groupsView?.apply(chart);
+  applyFamilyVisibility(chart);
   for (const parent of filtered) {
     const peers = childrenOfNode(parent);
     const first = peers.findIndex((peer) => !hiddenPeers.has(peer));
@@ -9753,7 +10202,7 @@ function restoreDomViewport(chart, state) {
     chart.nodeIndex.get(path[i])?.closest(".hierarchy")?.classList.add("isAncestorsCollapsed");
   }
   const selected = state.selected && chart.nodeIndex.get(state.selected);
-  if (selected) chart.rendererView?.select(state.selected);
+  if (selected) chart.rendererView?.projectSelection();
   const root = chart.graph?.order[0]?.data ?? model?.groupsView?.top() ?? path[path.length - 1] ?? model?.root();
   const anchor = state.anchorSelection && selected ? selected : root && chart.nodeIndex.get(root);
   if (!anchor) return;
@@ -9783,7 +10232,7 @@ async function domSnapshot(sourceChartElement, options, exportToken, region) {
   if (typeof renderer !== "function") {
     throw new Error("Chart export requires html2canvas");
   }
-  const canvas = await renderer(sourceChartElement, {
+  const canvas2 = await renderer(sourceChartElement, {
     ...region,
     width,
     height,
@@ -9798,11 +10247,62 @@ async function domSnapshot(sourceChartElement, options, exportToken, region) {
       if (visible) visible.style.transform = "";
     }
   });
-  return { canvas, scale: exportScale };
+  return { canvas: canvas2, scale: exportScale };
 }
 function domRenderer(chart, view) {
+  const stopSelection = observeLegacySelection(chart, view);
+  function refreshMarks2(reflow) {
+    for (const node of findAll(view, ".node[id]")) markCard(chart, node, node.id);
+    const included = chart.interaction.included;
+    if (reflow) for (const edge of findAll(view, ".graph-lines path[data-from][data-to]")) {
+      edge.classList.toggle("oc-filtered", !!included && (!included.has(edge.dataset.from) || !included.has(edge.dataset.to)));
+    }
+    chart.scheduleMinimapUpdate(true);
+  }
   return {
     nodes: domNodes,
+    browser: {
+      cardForId: (id) => renderedNode(chart, id),
+      requireElements() {
+      },
+      snapshot: (token, region) => domSnapshot(view, chart.options, token, region),
+      bindClipboardPointer: () => bindCardSelection(chart, view),
+      syncAccessibility: () => refreshMarks2(true),
+      captureMenu: false,
+      menuTarget: (_, target) => contextTarget(chart, target),
+      observeOverview(refresh) {
+        if (typeof getWindow().MutationObserver === "undefined") return;
+        const controls = ".edge, .toggleBtn, .backToCompactSymbol, .backToLooseSymbol";
+        const layoutClasses = (value) => (value || "").split(/\s+/).filter((name) => name && !["controls-active", "focused", "allowedDrop", "currentDropTarget"].includes(name)).sort().join(" ");
+        const observer = new (getWindow()).MutationObserver((mutations) => {
+          if (mutations.some((mutation) => {
+            if (mutation.type === "childList") return [...mutation.addedNodes, ...mutation.removedNodes].some((node) => !isElementNode(node) || !node.matches(controls));
+            return isElementNode(mutation.target) && !mutation.target.matches(controls) && layoutClasses(mutation.oldValue) !== layoutClasses(mutation.target.getAttribute("class"));
+          })) refresh();
+        });
+        observer.observe(view, { childList: true, subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ["class"] });
+        return observer;
+      },
+      renderOverview(content) {
+        renderMinimapNodes(view, content, view.getBoundingClientRect(), getChartTransform(view).scale || 1);
+      },
+      hitId(event) {
+        const node = isElementNode(event.target) && event.target.closest(".node[id]");
+        const id = node ? getState(node, "sourceData")[chart.options.nodeId] : void 0;
+        return typeof id === "string" || typeof id === "number" ? id : void 0;
+      },
+      inside(rect) {
+        const ids = [];
+        for (const el of findAll(view, ".node[id]")) {
+          const r = cardRect(el);
+          const id = getState(el, "sourceData")[chart.options.nodeId];
+          const x = r.left + r.width / 2, y = r.top + r.height / 2;
+          if (r.width && r.height && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom && (typeof id === "string" || typeof id === "number")) ids.push(id);
+        }
+        return ids;
+      }
+    },
+    refreshMarks: refreshMarks2,
     stageMutation(change) {
       if (change.kind === "fields") return prepareDomCard(chart, change.id, change.draft, change.patch);
       if (change.kind === "move") return projectMove(chart, change.node, change.target, change.position);
@@ -9815,7 +10315,6 @@ function domRenderer(chart, view) {
     },
     applyChanges({ source, changes }) {
       if (changes.some((change) => change.kind === "replace" || source !== "edit" && !change.fields)) {
-        const selected = view.querySelector(".node.focused")?.id;
         if (chart.graph) {
           chart.graph.dispose?.();
           view.querySelectorAll(":scope > .graph-stage, :scope > .graph-legend").forEach((layer) => layer.remove());
@@ -9823,12 +10322,11 @@ function domRenderer(chart, view) {
           renderGraph(chart, view, chart.graph);
           this.syncTextLayer();
         } else rebuildFromData(chart);
-        if (selected && source !== "edit") findAll(view, ".node").find((node) => node.id === selected)?.classList.add("focused");
+        if (chart.interaction.selected) this.projectSelection();
         return;
       }
       if (chart.graph && changes.some((change) => change.fields)) chart.graph.refresh?.();
     },
-    snapshot: (token, region) => domSnapshot(view, chart.options, token, region),
     exportSize: () => domExportSize(view, chart.options),
     vector() {
       const options = chart.options;
@@ -9845,23 +10343,30 @@ function domRenderer(chart, view) {
         const width = r.width / scale, height = r.height / scale;
         const x = (r.left - bounds.left) / scale, y = (r.top - bounds.top) / scale;
         points.set(el, { x: x + width / 2, y: y + height / 2 });
-        output.card(
-          { x, y, width, height },
-          String(data[options.nodeTitle] ?? ""),
-          options.nodeContent ? String(data[options.nodeContent] ?? "") : void 0,
-          options.nodeStyle?.(snapshotOf(data))
-        );
+        output.card({ x, y, width, height }, describeCard(data, options));
       }
       if (chart.graph) {
-        for (const path of view.querySelectorAll(".graph-lines path")) {
-          if (!path.closest(".hidden, .oc-filtered")) output.path(path.getAttribute("d") ?? "", path.getAttribute("stroke-dasharray") ?? void 0);
-        }
+        streamGraphStrokes(chart.graph, chart.interaction.included, (stroke) => output.path(stroke.path, stroke.dash));
       } else for (const [node, p] of points) {
         const parent = chart.getParent(node);
         const a = parent && points.get(parent);
-        if (a) output.path(`M${a.x} ${a.y}V${(a.y + p.y) / 2}H${p.x}V${p.y}`);
+        if (a) {
+          const horizontal = options.direction === "l2r" || options.direction === "r2l";
+          const pen = output.pen((x, y) => horizontal ? { x: y, y: x } : { x, y });
+          const y1 = horizontal ? a.x : a.y, y2 = horizontal ? p.x : p.y;
+          drawEdge(pen, {
+            kind: "edge",
+            style: options.connectorStyle,
+            x1: horizontal ? a.y : a.x,
+            x2: horizontal ? p.y : p.x,
+            y1,
+            y2,
+            split: (y1 + y2) / 2
+          });
+          pen.stroke();
+        }
       }
-      for (const note of chart.getTextBoxes()) output.card(note, note.text, void 0);
+      for (const note of chart.getTextBoxes()) output.card(note, { title: note.text });
       return output.serialize();
     },
     graphRect(vertex) {
@@ -9869,19 +10374,23 @@ function domRenderer(chart, view) {
       if (!card || card.classList.contains("hidden")) return;
       return [card.offsetLeft, card.offsetTop, card.offsetLeft + card.offsetWidth, card.offsetTop + card.offsetHeight];
     },
-    multiIds: () => findAll(view, ".graph-stage > .node.selected").map((node) => node.id),
-    selectIds(ids) {
-      if (!chart.graph) return;
-      for (const node of findAll(view, ".graph-stage > .node.selected")) node.classList.remove("selected");
-      for (const id of ids) chart.nodeIndex.get(graphVertex(chart.graph, id).data)?.classList.add("selected");
+    projectGraphSelection(before) {
+      const nodes = chart.interaction.graphNodes;
+      for (const data of /* @__PURE__ */ new Set([...before, ...nodes])) {
+        const card = chart.nodeIndex.get(data);
+        if (!card) continue;
+        card.classList.toggle("selected", nodes.has(data));
+        markCard(chart, card, card.id);
+      }
     },
-    clipboardIds: (selection) => Array.from(selection).filter((item) => item.matches(".node")).map((item) => item.id),
+    clipboardIds(explicit) {
+      if (explicit) return explicit;
+      return graphSelection(chart, view).filter((item) => item.matches(".node")).map((item) => item.id);
+    },
     syncTextLayer() {
       if (!chart.textLayer) return;
       for (const key of ["transform", "transform-origin", "z-index", "width", "height"]) chart.textLayer.style.removeProperty(key);
     },
-    captureMenu: false,
-    menuTarget: (_, target) => contextTarget(chart, target),
     minimapBounds() {
       const { scale } = getChartTransform(view);
       const rect = view.getBoundingClientRect();
@@ -9894,9 +10403,6 @@ function domRenderer(chart, view) {
       };
     },
     overviewScale: () => 1,
-    renderOverview(content) {
-      renderMinimapNodes(view, content, view.getBoundingClientRect(), getChartTransform(view).scale || 1);
-    },
     minimapViewport(bounds, scale) {
       const rect = chart.chartContainer.getBoundingClientRect();
       return {
@@ -9937,24 +10443,24 @@ function domRenderer(chart, view) {
       const transform = getChartTransform(view);
       const dx = bounds.left + (bounds.width - rect.width) / 2 - rect.left;
       const dy = bounds.top + (bounds.height - rect.height) / 2 - rect.top;
-      chart.stopAnimation = animateChart(view, duration, (t) => {
+      chart.interaction.stopAnimation = animateChart(view, duration, (t) => {
         applyChartTransform(view, transform, transform.scale, transform.translateX + dx * t, transform.translateY + dy * t);
         chart.scheduleMinimapUpdate();
       });
       return true;
     },
-    selection() {
-      const node = view.querySelector(".node.focused");
-      return node ? getState(node, "sourceData") : void 0;
-    },
-    select(data) {
+    projectSelection(previous) {
+      const data = chart.interaction.selected;
       const node = data && chart.nodeIndex.get(data);
       if (data && !node) throw new Error("Selected node is not mounted");
-      findAll(view, ".node.focused").forEach((el) => el.classList.remove("focused"));
+      const old = previous && chart.nodeIndex.get(previous);
+      for (const card of findAll(view, ".node.focused")) card.classList.remove("focused");
+      if (old) markCard(chart, old, old.id);
       node?.classList.add("focused");
+      if (node) markCard(chart, node, node.id);
       chart.graph?.highlight?.(node ? chart.graph.byId.get(node.id) : void 0);
     },
-    capture: (container) => captureDomViewport(chart, container),
+    capture: () => captureDomViewport(chart, chart.chartContainer.getBoundingClientRect()),
     setScale: (factor, anchor) => scaleDomChart(chart, view, factor, anchor),
     reset(fit) {
       const container = chart.chartContainer;
@@ -9993,6 +10499,7 @@ function domRenderer(chart, view) {
       if ("zoominLimit" in changes || "zoomoutLimit" in changes) scaleDomChart(chart, view, 1);
     },
     destroy() {
+      stopSelection?.();
       chart.panEndHandler({ chart: view });
       chart.unbindPan();
       chart.unbindZoom();
@@ -10005,11 +10512,14 @@ var init_DOMRenderer = __esm({
     "use strict";
     init_DOMRebuild();
     init_DOMGraph();
+    init_DOMFamily();
     init_Elements();
+    init_Navigation();
+    init_Clipboard();
+    init_SelectionProjection();
     init_ContextMenu();
     init_Viewport();
-    init_GraphData();
-    init_Hierarchy();
+    init_Drawing();
     init_TreeData();
     init_CanvasExport();
     init_CanvasView();
@@ -10021,17 +10531,157 @@ var init_DOMRenderer = __esm({
   }
 });
 
+// src/renderers/RendererFactory.ts
+function nodeOperations(chart) {
+  return chart.rendererView ? chart.rendererView.nodes : domNodes;
+}
+function rendererFactory(name) {
+  if (!Object.prototype.hasOwnProperty.call(hosts, name)) throw new RangeError("renderer must be dom or canvas");
+  return hosts[name];
+}
+var dom, canvas, hosts;
+var init_RendererFactory = __esm({
+  "src/renderers/RendererFactory.ts"() {
+    "use strict";
+    init_Elements();
+    init_NodeRef();
+    init_Options();
+    init_TreeAdapter();
+    init_TreeData();
+    init_CanvasMount();
+    init_DOMRenderer();
+    init_DOMGraph();
+    init_DOMNodes();
+    dom = {
+      normalize: (_, options) => normalizeDatasource(options.data, options.nodeId),
+      prepare(chart, { options, normalizedData, graph, states, viewport }) {
+        const reuse = chart.options?.renderer === "dom" && normalizedData === chart.datasource;
+        const data = graph?.data ?? (reuse ? normalizedData : cloneDatasource(normalizedData, states, viewport));
+        return {
+          data,
+          borrowed: false,
+          mount(chartElement) {
+            const chartContainerElement = chart.chartContainer;
+            let rootElement, rootNodesContainerElement, rootHierarchyElement;
+            chart.rendererView = domRenderer(chart, chartElement);
+            if (!graph) chart.bindNodeEvents(chartElement);
+            if (!graph && (chart.options.draggable || chart.options.sortableSiblings)) {
+              chart.bindDragDrop(chartElement);
+            }
+            chartElement.addEventListener("click", (event) => {
+              const nativeEvent = nativeOf(event);
+              const clickTargetElement = isElementNode(nativeEvent.target) ? nativeEvent.target : null;
+              if (!clickTargetElement || !(typeof clickTargetElement.closest === "function" && clickTargetElement.closest(".node"))) {
+                if (chart.chart !== chartElement) return;
+                if (chart.tree || chart.graph) changeSelection(chart);
+                findAll(chartElement, ".node.focused").forEach((el) => el.classList.remove("focused"));
+                const activeElement = getDocument().activeElement;
+                if (isHtmlElement(activeElement) && chartElement.contains(activeElement) && activeElement.closest(".node")) {
+                  activeElement.blur();
+                }
+              }
+            });
+            if (typeof getWindow().MutationObserver !== "undefined") {
+              chart.triggerInitEvent();
+            }
+            const isListElementData = isListDatasource(data);
+            const datasource = isListElementData ? chart.buildJsonDS(data.firstElementChild) : data;
+            if (!graph) prepareNodeData(datasource);
+            chart.datasource = datasource;
+            setState(chartElement, "datasource", datasource);
+            chart.options.data = datasource;
+            chart.opts.data = datasource;
+            if (!graph) {
+              rootNodesContainerElement = getDocument().createElement("ul");
+              rootNodesContainerElement.className = "nodes";
+              chartElement.appendChild(rootNodesContainerElement);
+              if (!isListElementData && Array.isArray(datasource)) {
+                rootElement = rootNodesContainerElement;
+              } else {
+                rootHierarchyElement = getDocument().createElement("li");
+                rootHierarchyElement.className = "hierarchy";
+                rootNodesContainerElement.appendChild(rootHierarchyElement);
+                rootElement = rootHierarchyElement;
+              }
+              chart.buildHierarchy(rootElement, datasource);
+            }
+            if (chartContainerElement) {
+              chartContainerElement.appendChild(chartElement);
+            }
+            if (graph) renderGraph(chart, chartElement, graph);
+            return chart.rendererView;
+          },
+          restore() {
+            if (options.pan) chart.bindPan();
+            if (options.zoom) chart.bindZoom();
+            if (viewport) restoreDomViewport(chart, viewport);
+          }
+        };
+      }
+    };
+    canvas = {
+      normalize: (chart, options) => isListDatasource(options.data) ? chart.buildJsonDS(options.data.firstElementChild) : normalizeDatasource(options.data, options.nodeId),
+      prepare(chart, { options, normalizedData, graph, states, viewport }) {
+        const ui = canvasLibrary();
+        const family = Array.isArray(normalizedData) && isFamilySource(normalizedData) ? familyRows(cloneDatasource(normalizedData, states, viewport), 1, void 0, options.nodeId) : void 0;
+        if (!graph && !family && !isPlainObject(normalizedData)) {
+          throw new TypeError("Canvas requires a tree, grouped family rows or graph data");
+        }
+        if (!["t2b", "b2t", "l2r", "r2l"].includes(options.direction)) throw new RangeError("Invalid Canvas direction");
+        if (options.canvasAutoSize && !getWindow().ResizeObserver) throw new Error("canvasAutoSize requires ResizeObserver");
+        if (options.canvasTemplateMode !== void 0 && !["auto", "native", "html"].includes(options.canvasTemplateMode)) {
+          throw new TypeError("Expected auto, native or html for canvasTemplateMode");
+        }
+        if (options.canvasTemplateMode === "native" && options.createNode) throw new TypeError("createNode requires HTML cards");
+        const unsupported = ["graphDraggable", "graphClipboard", "edgeTypes"].filter((key) => options[key] && !graph);
+        if (unsupported.length) throw new TypeError("Unsupported Canvas options: " + unsupported.join(", "));
+        const template = graph ? graph.order.length ? canvasTemplate(options, graph.order[0].data) : void 0 : family ? canvasTemplate(options, family[0][0]) : isPlainObject(normalizedData) ? canvasTemplate(options, normalizedData) : void 0;
+        const data = graph?.data ?? family ?? normalizedData;
+        return {
+          data,
+          borrowed: data === normalizedData && isPlainObject(data),
+          mount(chartElement) {
+            const chartContainerElement = chart.chartContainer;
+            if (!chartContainerElement || isListDatasource(data)) throw new TypeError("Canvas requires a chart container and records");
+            chart.exportButtonElement?.remove();
+            chart.exportButtonElement = null;
+            if (Array.isArray(data) || graph || !chart.tree) {
+              chart.datasource = data;
+              setState(chartElement, "datasource", data);
+            } else chart.tree.replaceRoot(data);
+            chartElement.classList.add("orgchart-canvas");
+            Object.assign(chartElement.style, {
+              display: "block",
+              width: "100%",
+              height: "100%",
+              minHeight: "0",
+              padding: "0",
+              margin: "0",
+              overflow: "hidden",
+              position: "relative",
+              transform: options.direction === "t2b" ? "" : "none",
+              touchAction: "none"
+            });
+            chartContainerElement.appendChild(chartElement);
+            return mountCanvasTree(chart, chartElement, chart.tree ?? createTreeModel2(chart), options, ui, viewport, template);
+          },
+          restore() {
+          }
+        };
+      }
+    };
+    hosts = { dom, canvas };
+  }
+});
+
 // src/core/Lifecycle.ts
 function releaseChart(orgChart) {
-  orgChart.disposeNavigation?.();
-  orgChart.stopAnimation?.();
-  orgChart.disposeNavigation = orgChart.stopAnimation = void 0;
+  orgChart.interaction.detach();
   const loads = orgChart.childLoads;
   orgChart.childLoads = void 0;
   loads?.forEach((load) => load.controller.abort());
   orgChart.rendererView?.destroy();
   orgChart.rendererView = void 0;
-  orgChart.canvasTree = void 0;
   orgChart.disposeContextMenu?.();
   orgChart.disposeClipboard?.();
   orgChart.disposeClipboard = void 0;
@@ -10076,11 +10726,10 @@ var init_Lifecycle = __esm({
     init_Hierarchy();
     init_TreeData();
     init_TreeAdapter();
-    init_CanvasMount();
+    init_RendererFactory();
     init_CanvasView();
-    init_DOMGraph();
-    init_DOMRenderer();
     init_History();
+    init_SelectionProjection();
     lifecycleMethods = {
       canUndo: function() {
         return !!this.edits?.past.length;
@@ -10107,61 +10756,39 @@ var init_Lifecycle = __esm({
         if (typeof options.history === "number" && (!Number.isSafeInteger(options.history) || options.history < 1)) {
           throw new RangeError("history must be a boolean or a positive integer");
         }
-        if (options.renderer !== "dom" && options.renderer !== "canvas") throw new RangeError("renderer must be dom or canvas");
+        const factory = rendererFactory(options.renderer);
         const graph = makeGraph(options.data, options);
-        const normalizedData = options.renderer === "canvas" && isListDatasource(options.data) ? this.buildJsonDS(options.data.firstElementChild) : normalizeDatasource(options.data, options.nodeId);
-        const ui = options.renderer === "canvas" ? canvasLibrary() : void 0;
-        const previous = this.tree ?? this.domFamily;
+        const normalizedData = factory.normalize(this, options);
+        const previous = this.tree;
         const switching = (graph ? this.graph : previous) && normalizedData === this.datasource && options.renderer !== this.options.renderer && options.visibleLevel === this.options.visibleLevel && options.nodeId === this.options.nodeId;
         const states = switching ? previous?.collapsed : void 0;
-        const viewport = switching && this.chartContainer ? this.rendererView?.capture(this.chartContainer.getBoundingClientRect()) : void 0;
+        const viewport = switching && this.chartContainer ? this.rendererView?.capture() : void 0;
         if (viewport) viewport.scale = clampValue(viewport.scale, options.zoomoutLimit, options.zoominLimit);
-        const family = ui && Array.isArray(normalizedData) && isFamilySource(normalizedData) ? familyRows(cloneDatasource(normalizedData, states, viewport), 1, void 0, options.nodeId) : void 0;
         const clipboardEnabled = graph && (options.graphClipboard ?? options.graphDraggable === true);
-        const multiIds = switching && clipboardEnabled && this.chart ? this.rendererView?.multiIds() ?? [] : [];
+        const multiIds = switching && clipboardEnabled && this.chart ? this.interaction.graphIds(this.options.nodeId) : [];
         if (switching && graph && this.graph) {
           for (const [id, vertex] of graph.byId) vertex.collapsed = graphVertex(this.graph, id).collapsed;
           if (viewport?.selected) viewport.selected = graph.byId.get(String(viewport.selected[options.nodeId]))?.data;
         }
-        if (ui && !graph && !family && !isPlainObject(normalizedData)) {
-          throw new TypeError("Canvas requires a tree, grouped family rows or graph data");
-        }
-        if (ui) {
-          if (!["t2b", "b2t", "l2r", "r2l"].includes(options.direction)) throw new RangeError("Invalid Canvas direction");
-          if (options.canvasAutoSize && !getWindow().ResizeObserver) throw new Error("canvasAutoSize requires ResizeObserver");
-          if (options.canvasTemplateMode !== void 0 && !["auto", "native", "html"].includes(options.canvasTemplateMode)) {
-            throw new TypeError("Expected auto, native or html for canvasTemplateMode");
-          }
-          if (options.canvasTemplateMode === "native" && options.createNode) throw new TypeError("createNode requires HTML cards");
-          const unsupported = ["graphDraggable", "graphClipboard", "edgeTypes"].filter((key) => options[key] && !graph);
-          if (unsupported.length) throw new TypeError("Unsupported Canvas options: " + unsupported.join(", "));
-        }
-        const template = !ui ? void 0 : graph ? graph.order.length ? canvasTemplate(options, graph.order[0].data) : void 0 : family ? canvasTemplate(options, family[0][0]) : ui && isPlainObject(normalizedData) ? canvasTemplate(options, normalizedData) : void 0;
-        const reuseOwned = !ui && !this.canvasTree && normalizedData === this.datasource;
-        const data = graph?.data ?? family ?? (ui || reuseOwned ? normalizedData : cloneDatasource(normalizedData, states, viewport));
-        const borrowed = !reuseOwned && data === normalizedData && isPlainObject(data);
+        const host = factory.prepare(this, { options, normalizedData, graph, states, viewport });
+        const { data, borrowed } = host;
         options.data = data;
         this.opts = options;
         this.options = options;
         const chartContainerElement = this.chartContainer;
-        let chartElement;
-        let rootElement;
-        let rootNodesContainerElement;
-        let rootHierarchyElement;
         if (!options.history) this.edits = void 0;
         else if (!this.edits || !this.edits.busy && normalizedData !== this.datasource && !switching) {
           this.edits = { past: [], future: [], busy: false };
         }
         releaseChart(this);
         if (!switching) {
-          this.included = this.matches = void 0;
-          this.picked = void 0;
+          releaseNotes(this);
+          this.interaction.reset();
         }
         this.graph = graph;
         const rows = Array.isArray(data) && isFamilySource(data) && data[0]?.length ? data : void 0;
         this.tree = !graph && (rows || !Array.isArray(data)) ? createTreeModel2(this, states, rows, viewport?.visibility, borrowed) : void 0;
-        this.domFamily = !ui && rows ? this.tree : void 0;
-        chartElement = getDocument().createElement("div");
+        const chartElement = getDocument().createElement("div");
         chartElement.className = "orgchart" + (this.options.chartClass !== "" ? " " + this.options.chartClass : "") + (this.options.direction !== "t2b" ? " " + this.options.direction : "");
         setState(chartElement, "options", this.options);
         if (connector?.color) chartElement.style.setProperty("--oc-line-color", connector.color);
@@ -10172,96 +10799,15 @@ var init_Lifecycle = __esm({
         this.touchHandled = false;
         this.touchMoved = false;
         this.touchTargetNode = null;
-        if (ui && (this.tree || graph) && chartContainerElement && !isListDatasource(data)) {
-          this.exportButtonElement?.remove();
-          this.exportButtonElement = null;
-          if (Array.isArray(data) || graph || !this.tree) {
-            this.datasource = data;
-            setState(chartElement, "datasource", data);
-          } else this.tree.replaceRoot(data);
-          chartElement.classList.add("orgchart-canvas");
-          Object.assign(chartElement.style, {
-            display: "block",
-            width: "100%",
-            height: "100%",
-            minHeight: "0",
-            padding: "0",
-            margin: "0",
-            overflow: "hidden",
-            position: "relative",
-            transform: options.direction === "t2b" ? "" : "none",
-            touchAction: "none"
-          });
-          chartContainerElement.appendChild(chartElement);
-          this.canvasTree = mountCanvasTree(this, chartElement, this.tree ?? createTreeModel2(this), options, ui, viewport, template);
-          this.rendererView = this.canvasTree;
-          if (this.textLayer) {
-            chartElement.append(this.textLayer);
-            this.rendererView.syncTextLayer();
-          }
-          if (clipboardEnabled) {
-            bindClipboard(this, chartElement, chartContainerElement);
-            this.rendererView.selectIds(multiIds);
-          } else this.clipboard = void 0;
-          if (options.contextMenu) bindContextMenu(this, chartElement, chartContainerElement, options.contextMenu);
-          if (options.minimap) this.attachMinimap();
-          if (options.exportButton) this.attachExportButton();
-          setupNavigation(this);
-          return this;
-        }
-        this.rendererView = domRenderer(this, chartElement);
-        if (!graph) this.bindNodeEvents(chartElement);
-        if (!graph && (this.options.draggable || this.options.sortableSiblings)) {
-          this.bindDragDrop(chartElement);
-        }
-        chartElement.addEventListener("click", (event) => {
-          const nativeEvent = nativeOf(event);
-          const clickTargetElement = isElementNode(nativeEvent.target) ? nativeEvent.target : null;
-          if (!clickTargetElement || !(typeof clickTargetElement.closest === "function" && clickTargetElement.closest(".node"))) {
-            if (this.chart !== chartElement) return;
-            if (this.tree || this.domFamily || this.graph) changeSelection(this);
-            else findAll(chartElement, ".node.focused").forEach((el) => el.classList.remove("focused"));
-            const activeElement = getDocument().activeElement;
-            if (isHtmlElement(activeElement) && chartElement.contains(activeElement) && activeElement.closest(".node")) {
-              activeElement.blur();
-            }
-          }
-        });
-        if (typeof getWindow().MutationObserver !== "undefined") {
-          this.triggerInitEvent();
-        }
-        const isListElementData = isListDatasource(data);
-        const datasource = isListElementData ? this.buildJsonDS(data.firstElementChild) : data;
-        if (!graph) prepareNodeData(datasource);
-        this.datasource = datasource;
-        setState(chartElement, "datasource", datasource);
-        this.options.data = datasource;
-        this.opts.data = datasource;
-        if (!graph) {
-          rootNodesContainerElement = getDocument().createElement("ul");
-          rootNodesContainerElement.className = "nodes";
-          chartElement.appendChild(rootNodesContainerElement);
-          if (!isListElementData && Array.isArray(datasource)) {
-            rootElement = rootNodesContainerElement;
-          } else {
-            rootHierarchyElement = getDocument().createElement("li");
-            rootHierarchyElement.className = "hierarchy";
-            rootNodesContainerElement.appendChild(rootHierarchyElement);
-            rootElement = rootHierarchyElement;
-          }
-          this.buildHierarchy(rootElement, datasource);
-        }
-        if (chartContainerElement) {
-          chartContainerElement.appendChild(chartElement);
-        }
-        if (graph) renderGraph(this, chartElement, graph);
+        this.interaction.select(viewport?.selected);
+        this.rendererView = host.mount(chartElement);
         if (this.textLayer) {
-          this.rendererView.syncTextLayer();
           chartElement.append(this.textLayer);
+          this.rendererView.syncTextLayer();
         }
-        if (graph && chartContainerElement && clipboardEnabled) {
+        if (chartContainerElement && clipboardEnabled) {
           bindClipboard(this, chartElement, chartContainerElement);
-          this.rendererView.selectIds(multiIds);
+          changeGraphSelection(this, multiIds);
         } else this.clipboard = void 0;
         if (chartContainerElement && options.contextMenu) bindContextMenu(this, chartElement, chartContainerElement, options.contextMenu);
         if (this.options.exportButton) {
@@ -10274,35 +10820,26 @@ var init_Lifecycle = __esm({
           this.exportButtonElement.remove();
           this.exportButtonElement = null;
         }
-        if (this.options.pan) {
-          this.bindPan();
-        }
-        if (this.options.zoom) {
-          this.bindZoom();
-        }
-        if (viewport) restoreDomViewport(this, viewport);
+        host.restore();
         setupNavigation(this);
-        if (this.options.minimap) {
-          this.attachMinimap();
-        }
+        if (options.minimap) this.attachMinimap();
         return this;
       },
       resetView: function(fit = false) {
-        this.stopAnimation?.();
+        this.interaction.stopAnimation?.();
         if (!this.rendererView) throw new Error("resetView requires an initialized chart");
         this.rendererView.reset(fit);
       },
       resetCanvasView: function(fit = false) {
-        if (!this.canvasTree) throw new Error("resetCanvasView requires the canvas renderer");
+        if (!this.rendererView || this.options.renderer !== "canvas") throw new Error("resetCanvasView requires the canvas renderer");
         this.resetView(fit);
       },
       destroy: function() {
         releaseChart(this);
+        releaseNotes(this);
         this.edits = void 0;
-        this.included = this.matches = void 0;
-        this.picked = void 0;
+        this.interaction.reset();
         this.tree = void 0;
-        this.domFamily = void 0;
         this.textLayer = void 0;
         this.clipboard = void 0;
         if (this.exportButtonElement) {
@@ -10475,7 +11012,7 @@ function getRelatedNodes(nodeEl, relation) {
     const records = relatedData(this, nodeEl, relation);
     return relation === "parent" ? records.length === 1 ? records[0] : null : records;
   }
-  if (this.canvasTree) throw new Error("Canvas has no per-node elements. Use getHierarchy() or getFlatDatasource() instead.");
+  this.rendererView?.browser.requireElements("relations");
   const nodeElement = getElement(nodeEl);
   let nodesContainerEl;
   let childNodesContainerElement;
@@ -10551,11 +11088,29 @@ var init_NodeAPI = __esm({
     init_Hierarchy();
     init_TreeAdapter();
     init_TreeData();
-    init_DOMNodes();
     init_History();
     init_Changes();
+    init_SelectionProjection();
     init_Commands();
     datasourceMethods = {
+      hideParent(node) {
+        return this.nodeOperations.hideParent.call(this, node);
+      },
+      showParent(node) {
+        return this.nodeOperations.showParent.call(this, node);
+      },
+      hideChildren(node) {
+        return this.nodeOperations.hideChildren.call(this, node);
+      },
+      showChildren(node) {
+        return this.nodeOperations.showChildren.call(this, node);
+      },
+      hideSiblings(node, direction) {
+        return this.nodeOperations.hideSiblings.call(this, node, direction);
+      },
+      showSiblings(node, direction) {
+        return this.nodeOperations.showSiblings.call(this, node, direction);
+      },
       addChildren(target, data) {
         structure(this, editTarget(this, target), "children", data);
       },
@@ -10585,10 +11140,10 @@ var init_NodeAPI = __esm({
         chooseNodes(this, ids, false);
       },
       getSelectedIds: function() {
-        const id = this.rendererView?.selection()?.[this.options.nodeId];
-        if (this.picked?.size) return [...this.picked.values()];
+        const id = this.interaction.selection()?.[this.options.nodeId];
+        if (this.interaction.picked?.size) return [...this.interaction.picked.values()];
         if (typeof id === "string" || typeof id === "number") return [id];
-        return this.rendererView?.multiIds() ?? [];
+        return this.rendererView ? this.interaction.graphIds(this.options.nodeId) : [];
       },
       batch: function(callback) {
         if (!this.rendererView) throw new Error("batch requires an initialized chart");
@@ -10657,12 +11212,12 @@ var init_NodeAPI = __esm({
       },
       centerNode: function(id, duration = 0) {
         if (!Number.isFinite(duration) || duration < 0) throw new RangeError("Expected a nonnegative duration in milliseconds");
-        this.stopAnimation?.();
+        this.interaction.stopAnimation?.();
         const view = this.rendererView;
-        const model = this.tree ?? this.domFamily;
+        const model = this.tree;
         if (!view || !model && !this.graph) throw new Error("centerNode requires an initialized chart");
         validateNodeId(id);
-        if (this.included && !this.included.has(String(id))) {
+        if (this.interaction.included && !this.interaction.included.has(String(id))) {
           resolveRecord(this, id);
           return false;
         }
@@ -10671,7 +11226,7 @@ var init_NodeAPI = __esm({
         return view.centerNode(path[path.length - 1], path, duration);
       },
       selectNode: function(id) {
-        const model = this.tree ?? this.domFamily;
+        const model = this.tree;
         if (!model && !this.graph) throw new Error("Selection requires an initialized chart");
         validateNodeId(id);
         if (this.graph) {
@@ -10689,7 +11244,7 @@ var init_NodeAPI = __esm({
       },
       getSelectedNode: function() {
         if (!this.rendererView) throw new Error("Selection requires an initialized chart");
-        const selected = this.rendererView.selection();
+        const selected = this.interaction.selection();
         return selected ? snapshotOf(selected) : null;
       },
       updateNode: function(id, patch) {
@@ -10710,10 +11265,10 @@ var init_NodeAPI = __esm({
         try {
           record2 = resolveRecord(this, id);
         } catch (error) {
-          if (error instanceof RangeError && opts.renderer === "dom") return null;
+          if (error instanceof RangeError && this.rendererView?.browser.cardForId) return null;
           throw error;
         }
-        const card = opts.renderer === "dom" ? renderedNode(this, id) : null;
+        const card = this.rendererView?.browser.cardForId?.(id) ?? null;
         if (!keys.length) return card;
         const data = updateFields(this, id, record2, patch);
         (card ?? chart).dispatchEvent(nodeEvent(
@@ -10798,6 +11353,7 @@ var init_NodeAPI = __esm({
       },
       removeTextBox: function(box) {
         if (!this.textLayer || box.parentElement !== this.textLayer) throw new Error("Text box does not belong to this chart");
+        forgetNote(this, box);
         box.remove();
         if (!this.textLayer.childElementCount) {
           this.textLayer.remove();
@@ -10817,10 +11373,10 @@ var init_NodeAPI = __esm({
       getParents,
       getHierarchy: function(includeNodeData = false) {
         if (this.graph) return "Error: graph data has no single hierarchy; use getGraph()";
-        return (this.rendererView?.nodes ?? domNodes).getHierarchy.call(this, includeNodeData);
+        return this.nodeOperations.getHierarchy.call(this, includeNodeData);
       },
       getFlatDatasource: function() {
-        const direct = this.rendererView?.nodes.flatRows;
+        const direct = this.nodeOperations.flatRows;
         if (direct) return direct();
         const hierarchy = this.getHierarchy(true);
         if (typeof hierarchy === "string") {
@@ -10858,14 +11414,112 @@ var init_NodeAPI = __esm({
       },
       // detect the exist/display state of related node
       getNodeState: function(nodeEl, relation) {
-        const state = (this.rendererView?.nodes ?? domNodes).getNodeState.call(this, nodeEl, relation);
-        if (this.included && typeof nodeEl !== "object" && !this.included.has(String(nodeEl))) return { ...state, visible: false };
+        const state = this.nodeOperations.getNodeState.call(this, nodeEl, relation);
+        if (this.interaction.included && typeof nodeEl !== "object" && !this.interaction.included.has(String(nodeEl))) return { ...state, visible: false };
         return state;
       },
       getParent,
       getChildren,
       getSiblings,
       getRelatedNodes
+    };
+  }
+});
+
+// src/core/InteractionState.ts
+var InteractionState;
+var init_InteractionState = __esm({
+  "src/core/InteractionState.ts"() {
+    "use strict";
+    InteractionState = class {
+      constructor() {
+        this.members = /* @__PURE__ */ new Set();
+        this.selectedNotes = /* @__PURE__ */ new Set();
+        this.placementBlocked = false;
+        this.noteKeys = /* @__PURE__ */ new WeakMap();
+        this.nextNote = 0;
+      }
+      get selected() {
+        return this.current;
+      }
+      get graphNodes() {
+        return this.members;
+      }
+      select(node) {
+        this.current = node;
+      }
+      markGraph(node, selected) {
+        if (selected) this.members.add(node);
+        else this.members.delete(node);
+      }
+      isSelected(id, key, record2) {
+        const current = this.current?.[key];
+        return !!this.picked?.has(id) || current != null && String(current) === id || !!record2 && this.members.has(record2);
+      }
+      get notes() {
+        return this.selectedNotes;
+      }
+      markNote(note, selected) {
+        const key = this.noteKey(note);
+        if (selected) this.selectedNotes.add(key);
+        else this.selectedNotes.delete(key);
+      }
+      clearNotes() {
+        this.selectedNotes.clear();
+      }
+      connectLegacy(importChanges) {
+        this.importLegacy = importChanges;
+      }
+      graphIds(key) {
+        this.importLegacy?.();
+        return Array.from(this.graphNodes, (node) => String(node[key]));
+      }
+      selection() {
+        this.importLegacy?.();
+        return this.selected;
+      }
+      replaceGraph(nodes) {
+        this.importLegacy?.();
+        const previous = [...this.graphNodes];
+        this.members.clear();
+        for (const node of nodes) this.members.add(node);
+        return previous;
+      }
+      noteKey(note) {
+        let key = this.noteKeys.get(note);
+        if (key === void 0) {
+          key = this.nextNote++;
+          this.noteKeys.set(note, key);
+        }
+        return key;
+      }
+      detach() {
+        this.placementBlocked = false;
+        this.importLegacy = void 0;
+        this.focus = void 0;
+        this.current = void 0;
+        this.members.clear();
+        this.disposeNavigation?.();
+        this.stopAnimation?.();
+        this.disposeNavigation = this.stopAnimation = void 0;
+      }
+      reset() {
+        this.clearNotes();
+        this.included = this.matches = void 0;
+        this.picked = void 0;
+      }
+      search(ids, included) {
+        const reflow = !!(included || this.included);
+        this.matches = ids.length ? new Set(ids.map(String)) : void 0;
+        this.included = included;
+        return reflow;
+      }
+      prune(exists) {
+        if (!this.picked?.size) return false;
+        const before = this.picked.size;
+        for (const [key, id] of this.picked) if (!exists(id)) this.picked.delete(key);
+        return before !== this.picked.size;
+      }
     };
   }
 });
@@ -10877,7 +11531,7 @@ var init_DOMBuilder = __esm({
     "use strict";
     init_Elements();
     init_Options();
-    init_Hierarchy();
+    init_Drawing();
     init_LayoutRules();
     init_TreeData();
     init_CardStyle();
@@ -10910,7 +11564,7 @@ var init_DOMBuilder = __esm({
           titleMarkupParts.push(`<i class="${opts.icons.theme} ${opts.icons.parentNode} parentNodeSymbol"></i>`);
         }
         if (opts.nodeTemplate) {
-          nodeMarkupParts.push(markup ?? opts.nodeTemplate(data));
+          nodeMarkupParts.push(describeTemplate(data, opts.nodeTemplate, markup).html);
         } else {
           nodeMarkupParts.push(`<div class="title">${titleMarkupParts.join("")}</div>`);
           if (typeof opts.nodeContent !== "undefined") {
@@ -10935,14 +11589,15 @@ var init_DOMBuilder = __esm({
         const surface = nodeElement.appendChild(getDocument().createElement("span"));
         surface.className = "node-surface";
         surface.setAttribute("aria-hidden", "true");
+        const description = describeCard(data, opts);
         if (!opts.nodeTemplate) {
           const title = nodeElement.querySelector(":scope > .title");
           if (!title) throw new Error("Default node template is missing its title");
-          renderFieldText(title, data[opts.nodeTitle]);
+          renderFieldText(title, description.title);
           if (typeof opts.nodeContent !== "undefined") {
             const content = nodeElement.querySelector(":scope > .content");
             if (!content) throw new Error("Default node template is missing its content");
-            renderFieldText(content, data[opts.nodeContent]);
+            renderFieldText(content, description.content);
           }
         }
         const storedNodeData = mergeObjects({}, data);
@@ -10954,7 +11609,7 @@ var init_DOMBuilder = __esm({
         if (isCompactLayout && nodeElement && nodeElement.style) {
           nodeElement.style.gridTemplateColumns = `repeat(${compactColumns(data.children?.length ?? 0)}, auto)`;
         }
-        if (opts.nodeStyle) styleCard(nodeElement, cardStyle(opts.nodeStyle(snapshotOf(data))));
+        if (opts.nodeStyle) styleCard(nodeElement, description.colors);
         if (opts.createNode) {
           opts.createNode(nodeElement, data);
         }
@@ -10966,7 +11621,7 @@ var init_DOMBuilder = __esm({
         const opts = this.options;
         const hierarchyElement = getElement(hierarchyEl);
         const nodeElement = getElement(nodeEl);
-        const isHidden = (this.tree ?? this.domFamily)?.isClosed(data, level) ?? (level + 1 > opts.visibleLevel || data.collapsed);
+        const isHidden = this.tree?.isClosed(data, level) ?? (level + 1 > opts.visibleLevel || data.collapsed);
         const isCompactLayout = usesCompactLayout(data, opts, level);
         let nodesLayerElement;
         if (!hierarchyElement || !data.children) {
@@ -10988,19 +11643,19 @@ var init_DOMBuilder = __esm({
             nodesLayerElement.classList.add("hidden");
           }
           if ((opts.verticalLevel && level + 1 === opts.verticalLevel || data.hybrid) && !hierarchyElement.closest(".vertical")) {
-            if (!this.domFamily) nodesLayerElement.classList.add("vertical");
+            if (!this.tree?.family) nodesLayerElement.classList.add("vertical");
           }
-          if (this.domFamily) nodesLayerElement.classList.add("family-stack");
+          if (this.tree?.family) nodesLayerElement.classList.add("family-stack");
           hierarchyElement.appendChild(nodesLayerElement);
         } else if (isCompactLayout) {
           if (nodeElement && nodeElement.classList) {
             nodeElement.classList.add("compact");
-            if ((this.tree ?? this.domFamily)?.collapsed.get(data) === false) nodeElement.classList.add("looseMode");
+            if (this.tree?.collapsed.get(data) === false) nodeElement.classList.add("looseMode");
           }
           if (Array.isArray(data.children[0])) {
             nodesLayerElement = getDocument().createElement("ul");
             nodesLayerElement.className = "nodes compact-family";
-            if (this.domFamily?.collapsed.get(data) !== false) nodesLayerElement.classList.add("hidden");
+            if (this.tree?.collapsed.get(data) !== false) nodesLayerElement.classList.add("hidden");
             nodesLayerElement.style.setProperty("--compact-columns", String(Math.ceil(Math.sqrt(data.children.length))));
             hierarchyElement.appendChild(nodesLayerElement);
           }
@@ -11279,8 +11934,8 @@ var init_DOMBuilder = __esm({
 });
 
 // src/services/Export.ts
-function getPngDataURL(canvas) {
-  const url = canvas.toDataURL("image/png");
+function getPngDataURL(canvas2) {
+  const url = canvas2.toDataURL("image/png");
   const prefix = "data:image/png;base64,";
   if (!url.startsWith(prefix) || url.length === prefix.length) {
     throw new Error("Chart export failed: the browser could not encode the canvas as a PNG");
@@ -11311,7 +11966,7 @@ async function renderTiles(chart, settings) {
     source.setAttribute("data-orgchart-export", token);
     let image;
     try {
-      image = await adapter.snapshot(token, region);
+      image = await adapter.browser.snapshot(token, region);
     } finally {
       if (old === null) source.removeAttribute("data-orgchart-export");
       else source.setAttribute("data-orgchart-export", old);
@@ -11377,17 +12032,17 @@ var init_Export = __esm({
         pdf2.save((settings.filename ?? this.options.exportFilename) + ".pdf");
         return total;
       },
-      exportPDF: function(canvas, exportFilename, exportScale = 1) {
+      exportPDF: function(canvas2, exportFilename, exportScale = 1) {
         let doc;
         const scale = exportScale > 0 ? exportScale : 1;
-        const pageScale = Math.min(1 / scale, 10800 / Math.max(canvas.width, canvas.height));
-        const docWidth = canvas.width * pageScale;
-        const docHeight = canvas.height * pageScale;
+        const pageScale = Math.min(1 / scale, 10800 / Math.max(canvas2.width, canvas2.height));
+        const docWidth = canvas2.width * pageScale;
+        const docHeight = canvas2.height * pageScale;
         const PDF = pdfConstructor();
         if (typeof PDF !== "function") {
           throw new Error("PDF export requires jsPDF");
         }
-        const png = getPngDataURL(canvas);
+        const png = getPngDataURL(canvas2);
         if (docWidth > docHeight) {
           doc = new PDF({
             orientation: "landscape",
@@ -11405,7 +12060,7 @@ var init_Export = __esm({
         doc.save(exportFilename + ".pdf");
       },
       //
-      exportPNG: function(canvas, exportFilename) {
+      exportPNG: function(canvas2, exportFilename) {
         const navigatorObject = getWindow().navigator;
         const chartContainerElement = this.chartContainer;
         let downloadButtonClassName;
@@ -11413,12 +12068,12 @@ var init_Export = __esm({
         if (!chartContainerElement) {
           return;
         }
-        if (typeof navigatorObject.msSaveBlob === "function" && typeof canvas.msToBlob === "function") {
-          const blob = canvas.msToBlob();
+        if (typeof navigatorObject.msSaveBlob === "function" && typeof canvas2.msToBlob === "function") {
+          const blob = canvas2.msToBlob();
           if (!blob || blob.size === 0) throw new Error("Chart export failed: the browser returned an empty PNG");
           navigatorObject.msSaveBlob(blob, exportFilename + ".png");
         } else {
-          const url = getPngDataURL(canvas);
+          const url = getPngDataURL(canvas2);
           downloadButtonClassName = "download-btn" + (this.options.chartClass !== "" ? " " + this.options.chartClass : "");
           const chartClassNames = this.options.chartClass.split(/\s+/).filter(Boolean);
           downloadAnchorElement = findAll(chartContainerElement, "a.download-btn").find(function(anchorElement) {
@@ -11476,17 +12131,17 @@ var init_Export = __esm({
           if (!exportState.active || !adapter || orgChart.rendererView !== adapter) {
             throw new Error("Chart was destroyed during export");
           }
-          return adapter.snapshot(exportToken);
-        }).then(function({ canvas, scale: exportScale }) {
+          return adapter.browser.snapshot(exportToken);
+        }).then(function({ canvas: canvas2, scale: exportScale }) {
           if (!exportState.active || orgChart.chart !== sourceChartElement) {
             throw new Error("Chart was destroyed during export");
           }
           if (extension.toLowerCase() === "pdf") {
-            orgChart.exportPDF(canvas, exportFilename, exportScale);
+            orgChart.exportPDF(canvas2, exportFilename, exportScale);
           } else {
-            orgChart.exportPNG(canvas, exportFilename);
+            orgChart.exportPNG(canvas2, exportFilename);
           }
-          return canvas;
+          return canvas2;
         }).catch(function(error) {
           sourceChartElement.dispatchEvent(createTriggeredEvent("export-error.orgchart", { error }));
           throw error;
@@ -11521,9 +12176,11 @@ var init_Controller = __esm({
     init_Elements();
     init_Lifecycle();
     init_NodeAPI();
+    init_InteractionState();
     init_DragDrop();
     init_Viewport();
-    init_Visibility();
+    init_DOMControls();
+    init_RendererFactory();
     init_GraphData();
     init_TreeData();
     init_DOMBuilder();
@@ -11542,6 +12199,8 @@ var init_Controller = __esm({
         this.opts = opts || {};
       }
       this.chart = null;
+      Object.defineProperty(this, "nodeOperations", { get: () => nodeOperations(this) });
+      this.interaction = new InteractionState();
       this.exportButtonElement = null;
       this.defaultOptions = {
         "icons": {
@@ -11595,7 +12254,7 @@ var init_Controller = __esm({
       ...minimapMethods,
       ...viewportMethods,
       ...datasourceMethods,
-      ...visibilityMethods,
+      ...controlMethods,
       ...dragDropMethods,
       ...externalDropMethods,
       ...renderingMethods,

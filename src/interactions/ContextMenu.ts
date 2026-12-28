@@ -150,7 +150,7 @@ export function bindContextMenu(chart: RuntimeChart, root: HTMLElement, containe
     if (event.defaultPrevented || !isElementNode(target) ||
       (target !== container && target.closest('.orgchart') !== root)) return;
     const hit = target === container || target.closest('.oc-text-box')
-      ? contextTarget(chart, target) : chart.rendererView?.menuTarget(event, target);
+      ? contextTarget(chart, target) : chart.rendererView?.browser.menuTarget(event, target);
     if (!hit) return;
     active?.hidePopover();
     const context = { ...hit, target, originalEvent: event };
@@ -195,7 +195,7 @@ export function bindContextMenu(chart: RuntimeChart, root: HTMLElement, containe
     if (active === menu) position();
   }
   // Leafer handles native context menus at the canvas, after capture.
-  const capture = chart.rendererView?.captureMenu ?? false;
+  const capture = chart.rendererView?.browser.captureMenu ?? false;
   container.addEventListener('contextmenu', open, capture);
   chart.disposeContextMenu = () => {
     container.removeEventListener('contextmenu', open, capture);

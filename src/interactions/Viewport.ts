@@ -323,7 +323,7 @@ export const viewportMethods = {
   },
   //
   setChartScale: function (chartEl: HTMLElement | null, newScale: number, zoomAnchor?: { x: number; y: number }) {
-    this.stopAnimation?.();
+    this.interaction.stopAnimation?.();
     const chartElement = getElement(chartEl);
     if (!chartElement || !Number.isFinite(newScale) || newScale <= 0) return;
     if (chartElement === this.chart && this.rendererView) this.rendererView.setScale(newScale, zoomAnchor);

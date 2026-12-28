@@ -11,10 +11,6 @@ body {
   color: #333333;
 }
 
-.graph-lines path:is([data-from], [data-decoration-for]) {
-  stroke-width: 1px;
-}
-
 .demo-notes {
   margin: 0.5rem;
   padding: 0.75rem 1rem;
@@ -60,25 +56,6 @@ body {
   overflow-wrap: anywhere;
 }
 
-.demo-display-controls {
-  display: grid;
-  justify-items: end;
-  gap: .35rem;
-  flex: none;
-  max-width: 100%;
-}
-.demo-display-controls [role="status"] { max-width: 12rem; overflow-wrap: anywhere; }
-.demo-display-controls [role="status"]:empty { display: none; }
-.demo-renderer-picker {
-  display: flex;
-  gap: .6rem;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  font: .875rem/1.4 Arial, sans-serif;
-}
-.demo-renderer-picker label { display: flex; align-items: center; gap: .2rem; cursor: pointer; }
-.demo-renderer-picker input { margin: 0; }
 .demo-theme-picker {
   display: inline-flex;
   flex: none;

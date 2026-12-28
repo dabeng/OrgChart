@@ -1,130 +1,37 @@
 import { type GraphPoint, type GraphPreview, type GraphModel, graphLayout, visibleGraph, positionGraphRanks, type GraphSlot, type GraphVertex, type GraphRect, placeGraph } from './GraphGeometry';
 
-export type CanvasNode = import('../orgchart').NodeData;
-export interface CanvasBox {
-  node: CanvasNode;
-  level: number; parent?: CanvasBox;
+export type LayoutNode = import('../orgchart').NodeData;
+export interface LayoutBox {
+  node: LayoutNode;
+  level: number; parent?: LayoutBox;
   x: number; y: number; width: number; height: number;
   vertical: boolean; closed: boolean; compact: boolean;
   columns?: number;
-  children: CanvasBox[];
-  leaves?: CanvasNode[];
+  children: LayoutBox[];
+  leaves?: LayoutNode[];
 }
 
-interface CanvasMetrics {
+export interface LayoutMetrics {
   width: number; height: number; row: number; column: number;
   indent: number; gutter: number; grid: number; levelGap: number;
 }
 
-interface PackedBranch {
-  vertical: boolean;
-  compact: boolean;
-  closed: boolean;
-  count?: number;
-  children?: PackedBranch[];
-}
-
-// This function is serialized into a dedicated worker; keep its inputs self-contained.
-function measurePackedTree(data: { root: PackedBranch; metrics: CanvasMetrics }, measure: typeof layoutCanvas) {
-  const runs = new WeakSet<CanvasNode>();
-  function expand(branch: PackedBranch): CanvasNode {
-    const node: CanvasNode = { compact: branch.compact, vertical: branch.vertical, collapsed: branch.closed };
-    if (branch.count) {
-      node.children = new Array<CanvasNode>(branch.count);
-      runs.add(node);
-    } else if (branch.children) node.children = branch.children.map(expand);
-    return node;
-  }
-  const root = expand(data.root);
-  const scene = { metrics: data.metrics, leafGroups: runs, invalidateIndex() {} } as CanvasScene;
-  const box = measure(scene, {
-    root, options: { visibleLevel: Infinity }, visibility: { filtered: new Set(), hiddenPeers: new WeakSet(), path: [] },
-    compactAt: node => !!node.compact, isClosed: node => !!node.collapsed,
-    compactColumns: n => Math.floor(Math.sqrt(n + 1)), isFamilySource: (rows): rows is CanvasNode[][] => Array.isArray(rows[0]),
-    childrenOfNode: () => [], familyColumns: () => 1, setBlocked() {}
-  });
-  function strip(item: CanvasBox) {
-    item.node = {};
-    delete item.leaves;
-    delete item.parent;
-    item.children.forEach(strip);
-  }
-  strip(box);
-  return box;
-}
-
-export function startTreeWorker(win: Window & typeof globalThis, metrics: CanvasMetrics, root: CanvasNode,
-  compactAt: CanvasLayoutInput['compactAt'], closed: CanvasLayoutInput['isClosed'], verticalLevel: number | undefined,
-  done: (box?: CanvasBox, error?: unknown) => void) {
-  function pack(node: CanvasNode, level: number, parent?: PackedBranch, owner?: CanvasNode): PackedBranch {
-    const vertical = !!(parent?.vertical || node.hybrid || node.vertical || (verticalLevel && level + 1 >= verticalLevel));
-    const compact = !vertical && compactAt(node, level, !!parent?.compact, owner);
-    const result: PackedBranch = { vertical, compact, closed: closed(node, level, compact) };
-    const children = node.children;
-    if (!result.closed && children?.length) {
-      if (children.every(child => !Array.isArray(child) && !child.children?.length)) result.count = children.length;
-      else result.children = children.map(child => {
-        if (Array.isArray(child)) throw new TypeError('Expected ordinary tree children');
-        return pack(child, level + 1, result, node);
-      });
-    }
-    return result;
-  }
-  function attach(box: CanvasBox, node: CanvasNode, parent?: CanvasBox) {
-    box.node = node;
-    box.parent = parent;
-    if (box.closed || !node.children?.length) return;
-    const children = node.children as CanvasNode[];
-    if (!box.children.length) box.leaves = children;
-    else box.children.forEach((child, i) => attach(child, children[i], box));
-  }
-  const packed = pack(root, 1);
-  let worker: Worker | undefined, url: string | undefined;
-  function cancel() {
-    worker?.terminate();
-    worker = undefined;
-    if (url) win.URL.revokeObjectURL(url);
-    url = undefined;
-  }
-  try {
-    const code = `self.onmessage=e=>self.postMessage((${measurePackedTree})(e.data,${layoutCanvas}))`;
-    url = win.URL.createObjectURL(new win.Blob([code], { type: 'text/javascript' }));
-    worker = new win.Worker(url);
-    worker.onmessage = (event: MessageEvent<CanvasBox>) => {
-      if (!worker) return;
-      cancel();
-      attach(event.data, root);
-      done(event.data);
-    };
-    worker.onerror = event => {
-      event.preventDefault();
-      if (!worker) return;
-      cancel();
-      done(undefined, event.message || 'Worker layout failed');
-    };
-    worker.postMessage({ metrics, root: packed });
-  } catch (error) {
-    cancel();
-    done(undefined, error);
-  }
-  return cancel;
-}
-
-export class CanvasScene {
-  readonly members = new Map<CanvasNode, CanvasBox>();
+export class LayoutScene {
+  readonly members = new Map<LayoutNode, LayoutBox>();
   readonly links: { x: number; y: number; endX: number; endY: number }[] = [];
   readonly graphLines: GraphPoint[][] = [];
+  routeRevision = 0;
   readonly dashedLines: GraphPoint[][] = [];
   readonly graphTargets = new Map<GraphPoint[], import('../orgchart').GraphEdge>();
   readonly legendItems: { label: string; dashed: boolean; width: number; x: number; y: number }[] = [];
-  readonly leafGroups = new WeakSet<CanvasNode>();
-  private buckets?: Map<number, Map<number, CanvasBox[]>>;
-  private readonly order = new WeakMap<CanvasBox, number>();
+  readonly leafGroups = new WeakSet<LayoutNode>();
+  private buckets?: Map<number, Map<number, LayoutBox[]>>;
+  private readonly order = new WeakMap<LayoutBox, number>();
 
   invalidateIndex() { this.buckets = undefined; }
 
   // Index card centers once per placement. Expand queries to include the card and hit gutter.
-  query(left: number, top: number, right: number, bottom: number): Iterable<CanvasBox> {
+  query(left: number, top: number, right: number, bottom: number): Iterable<LayoutBox> {
     const { width, height, gutter, column, row } = this.metrics;
     if (this.members.size < 64 || !(column > 0 && row > 0)) return this.members.values();
     const col = (x: number) => Math.floor(x / column);
@@ -146,7 +53,7 @@ export class CanvasScene {
         this.order.set(box, index++);
       }
     }
-    const hits: CanvasBox[] = [];
+    const hits: LayoutBox[] = [];
     for (let x = x0; x <= x1; x++) {
       const cells = this.buckets.get(x);
       if (!cells) continue;
@@ -158,42 +65,43 @@ export class CanvasScene {
     return hits.sort((a, b) => this.order.get(a)! - this.order.get(b)!);
   }
   previewGraph?: (preview?: GraphPreview) => boolean;
+  blocked = false;
 
-  constructor(readonly kind: 'graph' | 'family' | 'tree', public metrics: CanvasMetrics) {}
+  constructor(readonly kind: 'graph' | 'family' | 'tree', public metrics: LayoutMetrics) {}
 
-  center = (box: CanvasBox) => box.vertical || box.compact ? this.metrics.column / 2 : box.width / 2;
+  center = (box: LayoutBox) => box.vertical || box.compact ? this.metrics.column / 2 : box.width / 2;
 }
 
-interface CanvasLayoutInput {
-  include?: (node: CanvasNode) => boolean;
-  root: CanvasNode;
+export interface LayoutInput {
+  include?: (node: LayoutNode) => boolean;
+  root: LayoutNode;
   graph?: GraphModel;
   layoutGraph?: ReturnType<typeof graphLayout>;
-  family?: CanvasNode[][];
+  positionedSpan?: number;
+  family?: LayoutNode[][];
   groupsView?: {
-    top(): CanvasNode;
-    generation(node: CanvasNode): { groups: CanvasNode[][]; index: number };
+    top(): LayoutNode;
+    generation(node: LayoutNode): { groups: LayoutNode[][]; index: number };
   };
   options: Pick<import('../orgchart').Options, 'verticalLevel' | 'graphDraggable' | 'graphClipboard' | 'contextMenu'> & { visibleLevel: number };
-  visibility: { hiddenPeers: WeakSet<CanvasNode>; filtered: Set<CanvasNode>; path: CanvasNode[] };
-  compactAt(node: CanvasNode, level: number, inherited: boolean, parent?: CanvasNode): boolean;
-  isClosed(node: CanvasNode, level: number, compact: boolean): boolean;
-  childrenOfNode(node: CanvasNode): CanvasNode[];
-  isFamilySource(rows: CanvasNode[] | CanvasNode[][]): rows is CanvasNode[][];
+  visibility: { hiddenPeers: WeakSet<LayoutNode>; filtered: Set<LayoutNode>; path: LayoutNode[] };
+  compactAt(node: LayoutNode, level: number, inherited: boolean, parent?: LayoutNode): boolean;
+  isClosed(node: LayoutNode, level: number, compact: boolean): boolean;
+  childrenOfNode(node: LayoutNode): LayoutNode[];
+  isFamilySource(rows: LayoutNode[] | LayoutNode[][]): rows is LayoutNode[][];
   compactColumns(count: number): number;
   familyColumns(count: number, vertical: boolean, compact: boolean): number;
-  setBlocked(blocked: boolean): void;
 }
 
-export function layoutCanvas(scene: CanvasScene, input: CanvasLayoutInput, previous?: CanvasBox): CanvasBox {
+export function computeLayout(scene: LayoutScene, input: LayoutInput, previous?: LayoutBox): LayoutBox {
   scene.invalidateIndex();
   const { members, links, graphLines, dashedLines, graphTargets, legendItems, leafGroups } = scene;
   const { width, height, row, column, indent, gutter, grid, levelGap } = scene.metrics;
   const { root, graph, layoutGraph, family, groupsView, options, visibility, compactAt, isClosed,
-    childrenOfNode, isFamilySource, compactColumns, familyColumns, setBlocked } = input;
+    childrenOfNode, isFamilySource, compactColumns, familyColumns } = input;
   const { hiddenPeers, filtered, path: isolated } = visibility;
 
-  function measure(node: CanvasNode, level: number, parent?: CanvasBox, shallow = false, old?: CanvasBox): CanvasBox {
+  function measure(node: LayoutNode, level: number, parent?: LayoutBox, shallow = false, old?: LayoutBox): LayoutBox {
     // Only copy-on-write edits pass a previous layout. Unchanged siblings keep their relative geometry.
     if (old && old.node === node && old.level === level && old.parent?.vertical === parent?.vertical &&
       old.parent?.compact === parent?.compact) {
@@ -205,7 +113,7 @@ export function layoutCanvas(scene: CanvasScene, input: CanvasLayoutInput, previ
     const vertical = !!(parent?.vertical || node.hybrid || node.vertical || (options.verticalLevel && level + 1 >= options.verticalLevel));
     const compact = !vertical && compactAt(node, level, !!parent?.compact, parent?.node);
     const closed = isClosed(node, level, compact);
-    const box: CanvasBox = { node, parent, level, x: 0, y: 0, width: column, height, vertical, compact, closed, children: [] };
+    const box: LayoutBox = { node, parent, level, x: 0, y: 0, width: column, height, vertical, compact, closed, children: [] };
     if (shallow || !children?.length || closed) return box;
     if (isFamilySource(children)) throw new TypeError('Canvas requires a tree, not family rows');
     // A uniform run of leaves needs no per-node layout objects, even for a million records.
@@ -264,7 +172,7 @@ export function layoutCanvas(scene: CanvasScene, input: CanvasLayoutInput, previ
     return box;
   }
 
-  function measureGraph(data: GraphModel, geometry: ReturnType<typeof graphLayout>): CanvasBox {
+  function measureGraph(data: GraphModel, geometry: ReturnType<typeof graphLayout>): LayoutBox {
     const { slots, ranks, routes, gaps } = geometry;
     const visible = visibleGraph(data, options.visibleLevel);
     if (input.include) for (const v of visible) if (!input.include(v.data)) visible.delete(v);
@@ -275,7 +183,7 @@ export function layoutCanvas(scene: CanvasScene, input: CanvasLayoutInput, previ
       slot.width = width;
       slot.height = height;
     }
-    const span = positionGraphRanks(ranks);
+    const span = input.positionedSpan ?? positionGraphRanks(ranks);
     const tops = [0];
     for (const [rank, hops] of gaps.entries()) {
       const tracks: number[] = [];
@@ -320,8 +228,7 @@ export function layoutCanvas(scene: CanvasScene, input: CanvasLayoutInput, previ
       const placement = movable && (preview || [...visible].some(v => v.data.graphPosition))
         ? placeGraph(baseRects, paths, options.graphDraggable === 'horizontal', preview) : undefined;
       if (preview && !placement) return false;
-      setBlocked(!!movable && !placement &&
-        [...visible].some(v => v.data.graphPosition));
+      scene.blocked = !!movable && !placement && [...visible].some(v => v.data.graphPosition);
       scene.invalidateIndex();
       let depth = height, graphWidth = Math.max(width, span);
       for (const [vertex, [l, t, r, b]] of placement?.layout ?? baseRects) {
@@ -331,6 +238,7 @@ export function layoutCanvas(scene: CanvasScene, input: CanvasLayoutInput, previ
         graphWidth = Math.max(graphWidth, r);
         depth = Math.max(depth, b);
       }
+      scene.routeRevision++;
       graphLines.length = dashedLines.length = 0;
       graphTargets.clear();
       for (const path of paths) {
@@ -368,12 +276,12 @@ export function layoutCanvas(scene: CanvasScene, input: CanvasLayoutInput, previ
     }
     return depth;
   }
-  function measureFamily(groups: CanvasNode[][]): CanvasBox {
+  function measureFamily(groups: LayoutNode[][]): LayoutBox {
     members.clear();
     links.length = 0;
     type Forest = { units: Row[]; width: number; height: number; stacked: boolean };
-    type Row = { boxes: CanvasBox[]; width: number; height: number; descendants: (Forest | undefined)[]; x: number; y: number };
-    function groupRow(group: CanvasNode[], level: number, parent?: CanvasBox): Row {
+    type Row = { boxes: LayoutBox[]; width: number; height: number; descendants: (Forest | undefined)[]; x: number; y: number };
+    function groupRow(group: LayoutNode[], level: number, parent?: LayoutBox): Row {
       const boxes = group.map(node => measure(node, level, parent, true));
       const descendants = boxes.map(box => {
         const children = box.node.children;
@@ -396,7 +304,7 @@ export function layoutCanvas(scene: CanvasScene, input: CanvasLayoutInput, previ
       }
       return { boxes, width: span, height: depth, descendants, x: 0, y: 0 };
     }
-    function forest(rows: CanvasNode[][], level: number, parent?: CanvasBox): Forest {
+    function forest(rows: LayoutNode[][], level: number, parent?: LayoutBox): Forest {
       const units = rows.filter(group => !hiddenPeers.has(group[0])).map(group => input.include ? group.filter(input.include) : group)
         .filter(group => group.length).map(group => groupRow(group, level, parent));
       const columns = familyColumns(units.length, !!parent?.vertical, !!parent?.compact);
@@ -449,7 +357,7 @@ export function layoutCanvas(scene: CanvasScene, input: CanvasLayoutInput, previ
     }
     if (!groupsView) throw new Error('Family layout requires grouped visibility');
     const anchor = groupsView.top();
-    let parent: CanvasBox | undefined;
+    let parent: LayoutBox | undefined;
     if (isolated.length) {
       for (let i = 0; i < isolated.length - 1; i++) parent = measure(isolated[i], i + 1, parent, true);
       const { groups: generation, index } = groupsView.generation(anchor);
@@ -465,7 +373,7 @@ export function layoutCanvas(scene: CanvasScene, input: CanvasLayoutInput, previ
   if (graph && layoutGraph) return measureGraph(graph, layoutGraph);
   if (family) return measureFamily(family);
   if (!isolated.length) return measure(root, 1, undefined, false, previous);
-  let parent: CanvasBox | undefined;
+  let parent: LayoutBox | undefined;
   for (let i = 0; i < isolated.length - 1; i++) parent = measure(isolated[i], i + 1, parent, true);
   return measure(isolated[isolated.length - 1], isolated.length, parent);
 }

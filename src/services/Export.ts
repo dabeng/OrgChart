@@ -39,7 +39,7 @@ async function renderTiles(chart: RuntimeChart, settings: OrgChart.TileOptions) 
     source.setAttribute('data-orgchart-export', token);
     let image;
     try {
-      image = await adapter.snapshot(token, region);
+      image = await adapter.browser.snapshot(token, region);
     } finally {
       if (old === null) source.removeAttribute('data-orgchart-export');
       else source.setAttribute('data-orgchart-export', old);
@@ -201,7 +201,7 @@ export const exportMethods = {
       if (!exportState.active || !adapter || orgChart.rendererView !== adapter) {
         throw new Error('Chart was destroyed during export');
       }
-      return adapter.snapshot(exportToken);
+      return adapter.browser.snapshot(exportToken);
     })
     .then(function ({ canvas, scale: exportScale }) {
       if (!exportState.active || orgChart.chart !== sourceChartElement) {

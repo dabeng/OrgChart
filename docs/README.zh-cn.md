@@ -24,7 +24,7 @@
 
 ### 后台布局、历史和导出
 
-`workerLayout: true` 用于 Canvas 普通树首次初始化。主线程扫描树结构、计算业务回调，连续叶子只传数量，Worker 计算几何布局。等待 `initCompleted` 再定位或导出。监听容器 `layout.orgchart` 的 `detail.worker`、`stale` 和 `error` 查看结果。禁用 Worker 或 CSP 禁止 Blob Worker 时回退主线程。家庭树、Graph、自动测量、编辑后的重排和视口迁移使用同步布局。
+`workerLayout: true` 用于固定尺寸 Canvas 初始化、展开折叠、过滤及树形结构编辑。普通树连续叶子只传数量，家庭树只传分组和成员布局属性。Graph 将已排序的层级交给 Worker 计算横坐标，连线路由、碰撞判断和剪贴板提交仍在主线程。首次初始化请等待 `initCompleted`。后续 `layout.orgchart` 事件的 `detail.reason` 为 `visibility`、`filter` 或 `edit`，`detail.worker` 表示是否采用后台结果。新请求取代旧任务；立即定位或导出时会同步完成待处理的布局（`detail.synchronous`）。自动测量、分支隔离、视口迁移及 Worker 不可用时使用主线程。
 
 `history: true` 默认保留 30 步，`history: 10` 可限制为十步。结构历史只记录路径、移除的分支或图的节点、边及位置差异，不保存整图快照。删除大分支仍需保留该分支。切换引擎保留历史；直接替换数据、销毁图表（含移除整棵树）会清空记录。
 
@@ -69,6 +69,8 @@ await chart.exportPages({ width: 794, height: 1123, margin: 32,
 **图表剪贴板。** 启用 `graphClipboard: true`（`graphDraggable: true` 时默认开启）后，Ctrl/⌘ 点击可混选卡片和文本框，整组拖动保持间距。Ctrl/⌘ + C/X/V 或 `copySelection()`、`cutSelection()`、`pasteSelection()` 只携带选中卡片之间的边。按 Delete 或调用 `deleteSelection()` 只删除选中项及其关联边，保留未选中的下级，不覆盖剪贴板。切换引擎保留卡片多选和复制内容。Canvas 使用当前选区，不接受显式传入的 DOM 元素。
 
 **[双引擎对照示例](../demo/renderer-switch.html)。** Canvas 原生绘制卡片和连线。右键点击连线时，菜单回调收到 `ctx.type === 'edge'` 和关系数据副本 `ctx.edge`。文本框使用随图平移、缩放的可编辑 HTML 覆盖层。导出位图时绘制纯文本，不复刻任意 HTML 或 CSS。
+
+请通过图表 API 读取选择状态，不要查询 CSS 类。图表统一管理选择，切换渲染器时保留选择。为兼容旧版 Graph 框选，DOM 适配器增量接收卡片和文本框的 `.selected` 变化，同一轮操作中立即读取也能生效。Canvas 与 SVG 共用文字和装饰布局；结构化 SVG 不包含外部图片和交互式 HTML 控件。
 
 **切换引擎。** 只改变 `renderer` 时，保留图的选中节点、折叠状态和缩放比例，不重复触发 `selectionchange.orgchart`。选中卡片在容器内的位置保持不变；没有可见的选中节点时，以第一个根节点定位。被折叠隐藏的节点仍保留选中状态。
 
@@ -504,7 +506,7 @@ const oc = new OrgChart({
 | `canvasTemplateMode`、`canvasAutoSize` | 不适用 | 模板选择与按需测量 |
 | `enhancedInteractions` | 默认关闭；开启键盘、框选、长按和拖拽边缘平移 | 同左；原生卡片增加标题级 LOD |
 | `history` | 默认关闭，`true` 保留 30 步，或指定正整数 | 同左，普通树复用未改动的分支 |
-| `workerLayout` | 同步布局 | 可选的普通树首屏后台布局 |
+| `workerLayout` | 同步布局 | 可选的树形后台布局与 Graph 层级坐标计算 |
 | `connectorStyle` | 颜色、横线及 Graph 线宽和虚线 | 颜色、宽度、虚线；普通树横排还支持路径类型和圆角 |
 | `contextMenu`、`initCompleted` | 支持 | 节点菜单以数据为准；初始化完成不代表异步测量结束 |
 | `exportButton`、`exportButtonName`、`exportFilename`、`exportFileextension`、`exportScale` | 支持 | 支持，超大画布限制实际导出比例 |

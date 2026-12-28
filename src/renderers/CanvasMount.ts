@@ -1,30 +1,34 @@
 import type OrgChart = require('../orgchart');
 import type { Mutation, NodeOperations, RuntimeChart } from '../core/ChartState';
 import { createTriggeredEvent, getDocument, getState, getWindow, isElementNode, isHtmlElement, setState } from '../core/Elements';
-import { changeSelection, graphMoveEvent, nodeDropEvent, nodeEvent } from '../core/NodeRef';
+import { changeGraphSelection, changeSelection, graphMoveEvent, nodeDropEvent, nodeEvent } from '../core/NodeRef';
 import { type ChartWindow, type ResolvedOptions } from '../core/Options';
-import { editingControl, graphSelection } from '../interactions/Clipboard';
+import { editingControl } from '../interactions/Clipboard';
+import { graphSelection, markSelection } from './SelectionProjection';
 import { resolveDrop } from '../interactions/DragDrop';
 import { markCard } from '../interactions/Navigation';
 import { wheelScale } from '../interactions/Viewport';
 import { allowsDrop, dropSnapshots } from '../models/DropPolicy';
 import { graphRelations, graphVertex } from '../models/GraphData';
 import { canvasData, missingId, snapshotOf, type CanvasRecord, type CanvasRow } from '../models/Hierarchy';
-import { compactColumns, familyColumns, usesCompactLayout } from '../models/LayoutRules';
+import { compactColumns, familyColumns, compactRule } from '../models/LayoutRules';
+import { startGraphWorker } from '../layout/GraphWorker';
 import { childrenOfNode, findDataLocation, isFamilySource, treeVisibility, type TreeViewport } from '../models/TreeData';
 import type { createTreeModel } from '../core/TreeAdapter';
 import { drawCanvasScene } from './CanvasConnections';
 import { exportCanvas, type ExportRegion, vectorChart } from './CanvasExport';
 import { canvasCenter, canvasEdgeAt, canvasHit, canvasMarquee, type CanvasHit } from './CanvasHitTest';
 import { bindCanvasInteraction } from './CanvasInteraction';
-import { CanvasScene, layoutCanvas, startTreeWorker, type CanvasBox, type CanvasNode } from './CanvasLayout';
-import { CanvasAvatarCache, type CanvasFace } from './CanvasPaint';
+import { LayoutScene, computeLayout, type LayoutBox, type LayoutNode } from '../layout/LayoutEngine';
+import { startFamilyWorker, startTreeWorker } from '../layout/TreeWorker';
+import { WorkerScheduler } from '../layout/WorkerScheduler';
+import { CanvasAvatarCache } from './CanvasPaint';
 import { CanvasRenderer, type CanvasLibrary, type LayerSize } from './CanvasRenderer';
 import { CanvasCards, CanvasProjection, clampValue, type CanvasPoint } from './CanvasView';
-import { cardStyle } from './CardStyle';
+import { type CardFace, describeCard, describeTemplate } from './Drawing';
 import { animateChart } from './ChartNavigation';
 import { setSideArrow } from './DOMFamily';
-import { graphLayout, type GraphRect, type GraphVertex } from './GraphGeometry';
+import { graphLayout, type GraphRect, type GraphVertex } from '../layout/GraphGeometry';
 import { moveTree, moveGraph } from '../core/Commands';
 
 import { canvasEngine, htmlRenderer } from '../services/Dependencies';
@@ -50,7 +54,7 @@ export function canvasTemplate(options: ResolvedOptions, root: OrgChart.NodeData
   const template = options.nodeTemplate;
   if (!template) return;
   const parser = getDocument().createElement('template');
-  type Face = CanvasFace;
+  type Face = CardFace;
   const cache = new Map<OrgChart.NodeData, { level: number; parentId: unknown; face: Face }>();
   function parse(html: string): Face | undefined {
     const face: Face = {};
@@ -77,8 +81,7 @@ export function canvasTemplate(options: ResolvedOptions, root: OrgChart.NodeData
     const parentId = parent?.[options.nodeId];
     const cached = cache.get(node);
     if (cached && cached.level === level && cached.parentId === parentId) return cached.face;
-    const html = template({ ...node, level, parentId });
-    if (typeof html !== 'string') throw new TypeError('nodeTemplate must return a string');
+    const { html } = describeTemplate({ ...node, level, parentId }, template);
     const native = options.createNode || options.canvasTemplateMode === 'html' ? undefined : parse(html);
     if (!native && options.canvasTemplateMode === 'native') {
       throw new TypeError(`Unsupported native Canvas nodeTemplate at ${node[options.nodeId] ?? node[options.nodeTitle]}`);
@@ -112,12 +115,7 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
   const grid = parseFloat(css('grid-step', '20'));
   const indent = gutter;
   let row = height + 2 * gutter, column = width + (horizontal ? 2 : 4) * gutter, levelGap = row + grid;
-  function compactAt(node: OrgChart.NodeData, level: number, inherited: boolean, parent?: OrgChart.NodeData) {
-    if (!node.children?.length) return false;
-    const enabled = inherited || !!node.compact || options.compact === true ||
-      (typeof options.compact === 'function' && options.compact({ ...node, level, parentId: parent?.[options.nodeId] }));
-    return usesCompactLayout(node, options, level, enabled);
-  }
+  let compactAt = compactRule(options);
   function layoutOnPath(path: OrgChart.NodeData[]) {
     let compact = false, vertical = false;
     return path.map((node, i) => {
@@ -129,8 +127,8 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
   const groupsView = model.groupsView;
   const visibility = groupsView?.visibility ?? initial?.visibility ?? treeVisibility();
   const { hiddenPeers, filtered, filterPeers, path: isolated } = visibility;
-  type Box = CanvasBox;
-  const scene = new CanvasScene(graph ? 'graph' : family ? 'family' : 'tree',
+  type Box = LayoutBox;
+  const scene = new LayoutScene(graph ? 'graph' : family ? 'family' : 'tree',
     { width, height, row, column, indent, gutter, grid, levelGap });
   const { members, leafGroups, center, legendItems } = scene;
   const legendFont = `12px ${style.fontFamily}`;
@@ -145,15 +143,19 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
     }
   }
   measureLegend();
-  function visibleLayout(previous?: Box) {
-    return layoutCanvas(scene, {
-      include: chart.included && (node => !!chart.included?.has(String(node[options.nodeId]))),
+  function visibleLayout(previous?: Box, positionedSpan?: number) {
+    const result = computeLayout(scene, {
+      include: chart.interaction.included && (node => !!chart.interaction.included?.has(String(node[options.nodeId]))),
       root, graph, layoutGraph, family, groupsView, options, visibility, compactAt, isClosed, childrenOfNode,
-      isFamilySource, compactColumns, familyColumns,
-      setBlocked: blocked => view.classList.toggle('graph-placement-blocked', blocked)
+      isFamilySource, compactColumns, familyColumns, positionedSpan
     }, previous);
+    if (graph) {
+      chart.interaction.placementBlocked = scene.blocked;
+      view.classList.toggle('graph-placement-blocked', scene.blocked);
+    }
+    return result;
   }
-  const background = options.workerLayout && !graph && !family && !initial && !chart.included &&
+  const background = options.workerLayout && !initial && !chart.interaction.included &&
     !filtered.size && !isolated.length && !options.canvasAutoSize;
   let layout: Box = background ? { node: root, width: column, height, x: 0, y: 0, level: 1,
     children: [], vertical: false, compact: false, closed: true } : visibleLayout();
@@ -162,20 +164,17 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
     if (options.minimap) chart.scheduleMinimapUpdate(true);
   });
   const { engine, camera } = renderer;
+  const scheduler = new WorkerScheduler(getWindow(), renderer.signal);
+  let flushLayout: (() => void) | undefined;
   const viewport = engine.zoomLayer;
   type Hit = CanvasHit;
   let hovered: Hit | undefined;
-  let selected = initial?.selected;
-  const multi = new Set<OrgChart.NodeData>();
+  const state = chart.interaction;
+  const multi = state.graphNodes;
   function selectedIds() {
-    const items = multi.size ? [...multi] : selected ? [selected] : [];
+    flushLayout?.();
+    const items = multi.size ? [...multi] : state.selected ? [state.selected] : [];
     return items.filter(node => members.has(node)).map(node => String(node[options.nodeId]));
-  }
-  function selectIds(ids: string[]) {
-    if (!graph) return;
-    multi.clear();
-    for (const id of ids) multi.add(graphVertex(graph, id).data);
-    layer.forceUpdate();
   }
   function hitPath(hit: Hit) {
     const path = [hit.node];
@@ -246,12 +245,14 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
     }
     layer.forceUpdate();
   }
-  const findCenter = (node: CanvasNode, path?: CanvasNode[]) => canvasCenter(scene, node, layout, 0, 0, path);
+  const findCenter = (node: LayoutNode, path?: LayoutNode[]) => canvasCenter(scene, node, layout, 0, 0, path);
 
-  function capture(container: DOMRect): TreeViewport {
-    const point = selected && findCenter(selected);
+  function capture(): TreeViewport {
+    flushLayout?.();
+    const container = chart.chartContainer!.getBoundingClientRect();
+    const point = state.selected && findCenter(state.selected);
     const anchor = project(point?.x ?? members.get(layout.node)?.x ?? center(layout), point?.y ?? height / 2);
-    return { visibility, selected, anchorSelection: !!point, ...camera.capture(container, anchor) };
+    return { visibility, selected: state.selected, anchorSelection: !!point, ...camera.capture(container, anchor) };
   }
 
   function syncTextLayer() {
@@ -269,7 +270,7 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
     const nextWidth = Math.max(faceWidth, w - 2 * gutter), nextHeight = Math.max(faceHeight, h - 2 * gutter);
     if (nextWidth === faceWidth && nextHeight === faceHeight) return;
     const middle = hitAt(camera.logical(view.clientWidth / 2, view.clientHeight / 2));
-    const anchorNode = selected && cards.isVisible(selected) ? selected : middle?.node ?? selected;
+    const anchorNode = state.selected && cards.isVisible(state.selected) ? state.selected : middle?.node ?? state.selected;
     const point = anchorNode && findCenter(anchorNode);
     const previous = point ? project(point.x, point.y) : project(center(layout), height / 2);
     faceWidth = nextWidth;
@@ -315,7 +316,7 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
           !event.ctrlKey && !event.metaKey) changeSelection(chart, node);
       }, { signal });
       return card;
-    }, point.x, point.y, viewport.scaleX, selected === node, multi.has(node));
+    }, point.x, point.y, viewport.scaleX, state.selected === node, multi.has(node));
   }
 
   const layer = renderer.attachLayer(extent(), (ctx, bounds) => {
@@ -330,14 +331,14 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
 
   function paint(ctx: CanvasRenderingContext2D, scale: number, interactive: boolean, overview = false,
     jobs?: Promise<void>[], stage?: HTMLElement, clip?: CanvasPoint & LayerSize) {
-    if (!options.visibleLevel || chart.included?.size === 0) return;
+    if (!options.visibleLevel || chart.interaction.included?.size === 0) return;
     renderer.paint(ctx, scene, layout, {
       scale, interactive, overview, clip, jobs, faceWidth, faceHeight, lineHeight, fontFamily: style.fontFamily,
       legendFont, upright: direction === 't2b', avatars, css, connector: options.connectorStyle
     }, (paintCard, labels, node, x, y, level, parentBox) => {
         const id = node[options.nodeId];
         const key = String(id);
-        if (chart.included && !chart.included.has(key)) return;
+        if (chart.interaction.included && !chart.interaction.included.has(key)) return;
         const parent = graph ? !!graph.byId.get(key)?.children.size : !!node.children?.length;
         const active = interactive && hovered?.node === node;
         const face = labels ? template?.(node, level, parentBox?.node) : undefined;
@@ -357,14 +358,13 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
           }
           return;
         }
-        const colors = !overview && !brief && options.nodeStyle ? cardStyle(options.nodeStyle(snapshotOf(node))) : undefined;
-        const nativeFace = labels ? brief ? { title: face?.title ?? String(node[options.nodeTitle] ?? '') } : face ?? {
-          title: String(node[options.nodeTitle] ?? ''),
-          content: options.nodeContent === undefined ? undefined : String(node[options.nodeContent] ?? '')
-        } : undefined;
-        const accent = chart.picked?.has(key) ? colors?.selectedColor ?? '#2563eb' :
-          chart.matches?.has(key) ? colors?.matchColor ?? '#d97706' : undefined;
-        paintCard(x, y, node === root, parent, selected === node || multi.has(node), active,
+        const description = labels || (!overview && options.nodeStyle)
+          ? describeCard(node, options, face, !overview && !brief) : undefined;
+        const colors = description?.colors;
+        const nativeFace = labels ? brief ? { title: description?.title } : face ?? description : undefined;
+        const accent = chart.interaction.picked?.has(key) ? colors?.selectedColor ?? '#2563eb' :
+          chart.interaction.matches?.has(key) ? colors?.matchColor ?? '#d97706' : undefined;
+        paintCard(x, y, node === root, parent, state.selected === node || multi.has(node), active,
           accent ? { ...colors, backgroundColor: accent, color: '#fff', contentColor: '#fff' } : colors, nativeFace);
     });
     if (interactive && hovered) positionOverlay(controls, hovered, gutter);
@@ -393,10 +393,12 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
   }
   function configure(next: ResolvedOptions) {
     options = next;
+    compactAt = compactRule(options);
     renderer.configure(next);
     setScale(1);
   }
   function exportSize() {
+    flushLayout?.();
     const size = extent();
     for (const note of chart.getTextBoxes()) {
       size.width = Math.max(size.width, note.x + note.width);
@@ -410,21 +412,19 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
       const point = project(x, y);
       return { x: point.x + grid * 3, y: point.y + grid * 3 };
     };
-    if (options.visibleLevel && chart.included?.size !== 0) drawCanvasScene(output.pen(offset), scene, layout, {
+    if (options.visibleLevel && chart.interaction.included?.size !== 0) drawCanvasScene(output.pen(offset), scene, layout, {
       left: 0, top: 0, right: layout.width, bottom: layout.height, scale: 1, labels: true, legendFont,
       connector: options.connectorStyle, line: css('line-color', '#3a695e'), text: '#18364f'
     }, (node, x, y, level, parent) => {
       const p = offset(x, y + height / 2);
       const face = template?.(node, level, parent?.node);
-      output.card({ x: p.x - width / 2, y: p.y - height / 2, width, height },
-        face?.title ?? String(node[options.nodeTitle] ?? ''),
-        face?.content ?? (options.nodeContent ? String(node[options.nodeContent] ?? '') : undefined),
-        options.nodeStyle?.(snapshotOf(node)));
+      output.card({ x: p.x - width / 2, y: p.y - height / 2, width, height }, describeCard(node, options, face));
     });
-    for (const note of chart.getTextBoxes()) output.card({ ...note, x: note.x + grid * 3, y: note.y + grid * 3 }, note.text, undefined);
+    for (const note of chart.getTextBoxes()) output.card({ ...note, x: note.x + grid * 3, y: note.y + grid * 3 }, { title: note.text });
     return output.serialize();
   }
   function snapshot(_token: string, region?: ExportRegion) {
+    flushLayout?.();
     return exportCanvas({
       region, view, size: extent(), notes: chart.getTextBoxes(), padding: 3 * grid, exportScale: options.exportScale,
       background: css('paper-color', '#fff'), avatars, signal: renderer.signal,
@@ -433,17 +433,19 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
     });
   }
   function reset(fit = false) {
+    flushLayout?.();
     hover();
     camera.reset(fit, center(layout), grid * 3 + gutter, options);
   }
   if (initial && chart.chartContainer) {
     const container = chart.chartContainer.getBoundingClientRect();
-    const point = initial.anchorSelection && selected ? findCenter(selected) : undefined;
+    const point = initial.anchorSelection && state.selected ? findCenter(state.selected) : undefined;
     const anchor = project(point?.x ?? members.get(layout.node)?.x ?? center(layout), point?.y ?? height / 2);
     camera.restore(container, anchor, initial);
   } else reset();
   function hitAt(point: CanvasPoint) {
-    if (!options.visibleLevel || chart.included?.size === 0) return;
+    flushLayout?.();
+    if (!options.visibleLevel || chart.interaction.included?.size === 0) return;
     return canvasHit(scene, layout, point, viewport.scaleX >= 0.5);
   }
   function pointerPoint(event: MouseEvent) {
@@ -494,10 +496,12 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
     return;
   }
   bindCanvasInteraction({
-    view, controls, signal: renderer.signal, graph, scene, get options() { return options; }, multi, layer,
+    view, controls, signal: renderer.signal, graph, scene, get options() { return options; }, multi,
     editingControl, markerColor: css('line-color', '#287654'), get familyCount() { return family?.length ?? 0; },
-    layout: () => layout, textLayer: () => chart.textLayer, selected: () => selected,
-    select: node => changeSelection(chart, node), selectIds, graphSelection, graphVertex, isElementNode,
+    layout: () => layout, textLayer: () => chart.textLayer, selected: () => state.selected,
+    select: node => changeSelection(chart, node), selectIds: ids => changeGraphSelection(chart, ids),
+    graphSelection: root => graphSelection(chart, root),
+    markSelection: (item, selected) => markSelection(chart, item, selected), graphVertex, isElementNode,
     pointerPoint, hitAt, project, hover, redraw, positionOverlay, destination,
     commitMove: (origins, dx, dy) => moveGraph(chart, origins, dx, dy),
     notifyMove: (type, vertex, x, y, blocked) => graphMoveEvent(chart, view, type, vertex, x, y, blocked),
@@ -528,6 +532,7 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
   }
 
   function stateById(id: OrgChart.Id, relation: OrgChart.Relation | 'self') {
+    flushLayout?.();
     if (graph) {
       const v = graph.byId.get(String(id));
       if (!v) return { exist: false, visible: false };
@@ -577,6 +582,7 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
   }
 
   function setRelatedHidden(id: OrgChart.Id, relation: 'parent' | 'siblings', hidden: boolean, direction?: 'left' | 'right') {
+    flushLayout?.();
     if (graph) throw new Error('Graph mode supports toggling reports only');
     const path = locate(id);
     const node = path[path.length - 1], parent = path[path.length - 2];
@@ -619,6 +625,7 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
       const v = graphVertex(graph, id);
       if (v.children.size && v.collapsed !== hidden) {
         v.collapsed = hidden;
+        if (deferLayout('visibility')) return;
         const previous = project(center(layout), 0);
         layout = visibleLayout();
         redraw(previous);
@@ -631,6 +638,7 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
     const { closed, compact } = layoutOnPath(path)[path.length - 1];
     if (closed === hidden) return;
     setClosed(node, hidden, compact);
+    if (deferLayout('visibility')) return;
     const previous = project(center(layout), 0);
     layout = visibleLayout();
     redraw(previous);
@@ -640,47 +648,42 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
   let pendingTree = false;
   function applyChanges({ source, changes }: OrgChart.ChangeSet) {
     if (renderer.signal.aborted) return;
+    const deferred = !!flushLayout;
+    if (deferred) {
+      scheduler.invalidate();
+      flushLayout = undefined;
+    }
     if (changes.some(change => change.kind === 'replace' || source !== 'edit' && !change.fields)) {
       const previous = project(center(layout), 0);
-      const id = source === 'edit' ? undefined : selected?.[options.nodeId];
-      selected = undefined;
       if (graph) {
         layoutGraph = graphLayout(graph, options.edgeTypes);
         measureLegend();
-        multi.clear();
       }
       root = graph ? graph.order[0]?.data ?? {} : model.root();
-      if (id != null) {
-        if (graph) selected = graph.byId.get(String(id))?.data;
-        else {
-          try {
-            const path = locate(String(id));
-            selected = path[path.length - 1];
-          } catch (error) {
-            if (!(error instanceof RangeError)) throw error;
-            selected = undefined;
-          }
-        }
-      }
       isolated.length = 0;
       filtered.clear();
       pendingTree = false;
-      layout = visibleLayout(!graph && !family && !chart.included && !isolated.length && !filtered.size ? layout : undefined);
+      if (!graph && deferLayout('edit')) return;
+      layout = visibleLayout(!graph && !family && !chart.interaction.included && !isolated.length && !filtered.size ? layout : undefined);
       redraw(previous, center(layout), 0, false);
       return;
     }
     if (graph) {
-      if (changes.some(change => change.fields?.includes('graphPosition'))) {
+      if (deferred || changes.some(change => change.fields?.includes('graphPosition'))) {
         const previous = project(center(layout), 0);
         layout = visibleLayout();
         redraw(previous, center(layout), 0, false);
       } else if (changes.some(change => change.kind === 'fields')) layer.forceUpdate();
       return;
     }
-    if (!pendingTree) return;
+    if (!pendingTree && !deferred) return;
     pendingTree = false;
+    if ((deferred || changes.some(change => change.kind !== 'fields')) && deferLayout('edit')) {
+      reuseLayout = true;
+      return;
+    }
     const previous = project(center(layout), 0);
-    const incremental = reuseLayout && !isolated.length;
+    const incremental = !deferred && reuseLayout && !isolated.length;
     layout = visibleLayout(incremental ? layout : undefined);
     reuseLayout = true;
     if (incremental && !hovered && !template && !options.createNode && viewport.scaleX >= 0.5 &&
@@ -702,8 +705,7 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
       visibility.transfer(node, copy);
     }
     root = model.root();
-    if (selected) selected = copies.get(selected) ?? selected;
-    if (newRoot || removed || chart.included || filtered.size || isolated.length || family || typeof options.compact === 'function') reuseLayout = false;
+    if (newRoot || removed || chart.interaction.included || filtered.size || isolated.length || family || typeof options.compact === 'function') reuseLayout = false;
     if (removed && !groupsView && isolated.includes(removed)) {
       const index = isolated.indexOf(removed);
       if (index > 0) {
@@ -719,11 +721,11 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
         if (findDataLocation(removed, parent) || !childrenOfNode(parent).some(peer => hiddenPeers.has(peer))) filtered.delete(parent);
       }
     }
-    if (removed && selected && findDataLocation(removed, selected)) selected = undefined;
     pendingTree = true;
   }
 
   function toggle(control: Element) {
+    flushLayout?.();
     if (!hovered) return;
     const { node, closed, parent, x: hitX } = hovered;
     const previous = project(hitX, 0);
@@ -741,10 +743,11 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
       if (relation === 'parent' && parent && hiding) isolate(hitPath(hovered));
       else if (relation !== 'children' && layout.node === node && !hiding) revealParent();
     }
-    layout = visibleLayout();
-    // Keep the selected parent under the pointer when its subtree changes width.
-    const point = findCenter(node);
-    redraw(previous, point?.x);
+    if (relation !== 'children' || !deferLayout('visibility', node, hitX)) {
+      layout = visibleLayout();
+      const point = findCenter(node);
+      redraw(previous, point?.x);
+    }
     view.dispatchEvent(nodeEvent(chart, (hiding ? 'hide-' : 'show-') + relation + '.orgchart', node, { node, data: snapshotOf(node) }));
   }
   controls.addEventListener('click', event => {
@@ -762,22 +765,58 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
     options.initCompleted?.(view);
     view.dispatchEvent(createTriggeredEvent('init.orgchart'));
   }
+  function deferLayout(reason: 'visibility' | 'edit' | 'filter', anchor?: LayoutNode, anchorX?: number) {
+    if (!options.workerLayout || pending || options.canvasAutoSize || isolated.length || filtered.size ||
+      chart.interaction.included?.size === 0) {
+      if (flushLayout) {
+        scheduler.invalidate();
+        flushLayout = undefined;
+      }
+      return false;
+    }
+    const included = chart.interaction.included;
+    const include = included && ((node: LayoutNode) => included.has(String(node[options.nodeId])));
+    const current = () => flushLayout === flush && !renderer.signal.aborted;
+    const finish = (box?: Box, error?: unknown, synchronous = false) => {
+      if (!current()) return;
+      flushLayout = undefined;
+      const previous = project(anchorX ?? center(layout), 0);
+      layout = box ?? visibleLayout();
+      redraw(previous, anchor ? findCenter(anchor)?.x : center(layout));
+      view.dispatchEvent(createTriggeredEvent('layout.orgchart', { worker: !!box, stale: false, reason, synchronous, error }));
+    };
+    // Synchronous geometry consumers must never observe the preceding revision.
+    const flush = () => {
+      scheduler.invalidate();
+      finish(undefined, undefined, true);
+    };
+    flushLayout = flush;
+    if (layoutGraph) startGraphWorker(scheduler, layoutGraph.ranks, width, current, (span, error) =>
+      finish(span !== undefined && current() ? visibleLayout(undefined, span) : undefined, error));
+    else if (family) startFamilyWorker(scheduler, scene, family, compactAt, isClosed, options.verticalLevel, current, finish, include);
+    else startTreeWorker(scheduler, scene.metrics, root, compactAt, isClosed, options.verticalLevel, finish, include);
+    return true;
+  }
   if (background) {
     const placeholder = layout;
-    const stop = startTreeWorker(getWindow(), scene.metrics, root, compactAt, isClosed, options.verticalLevel,
-      (result, error) => {
-        if (renderer.signal.aborted) return;
-        const stale = layout !== placeholder;
-        if (!stale) {
-          const previous = project(center(layout), 0);
-          layout = result ?? visibleLayout();
-          redraw(previous);
-        }
-        pending = false;
-        view.dispatchEvent(createTriggeredEvent('layout.orgchart', { worker: !!result && !stale, stale, error }));
-        initialized();
-      });
-    renderer.signal.addEventListener('abort', stop, { once: true });
+    const current = () => layout === placeholder;
+    const finish = (result?: Box, error?: unknown) => {
+      if (renderer.signal.aborted) return;
+      const stale = !current();
+      if (!stale) {
+        const previous = project(center(layout), 0);
+        layout = result ?? visibleLayout();
+        redraw(previous);
+      }
+      pending = false;
+      view.dispatchEvent(createTriggeredEvent('layout.orgchart', { worker: !!result && !stale, stale, error }));
+      initialized();
+    };
+    if (layoutGraph) startGraphWorker(scheduler, layoutGraph.ranks, width, current, (span, error) => {
+      finish(span !== undefined && current() ? visibleLayout(undefined, span) : undefined, error);
+    });
+    else if (family) startFamilyWorker(scheduler, scene, family, compactAt, isClosed, options.verticalLevel, current, finish);
+    else startTreeWorker(scheduler, scene.metrics, root, compactAt, isClosed, options.verticalLevel, finish);
   }
   renderer.ready(() => { ready = true; initialized(); });
   const validatePatch = template && ((id: OrgChart.Id, draft: OrgChart.NodeData) => {
@@ -845,7 +884,7 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
       return canvasData(root, options.nodeId, true, rows) ? rows : missingId;
     }
   };
-  return { nodes, applyChanges, reset, capture, setScale, configure, snapshot, refresh, exportSize, vector,
+  return { applyChanges, reset, capture, setScale, configure, refresh, exportSize, vector,
     stageMutation(change: Mutation) {
       if (change.kind === 'transfer') return refresh(change.copies, change.removed, change.newRoot);
       if (change.kind === 'invalidate') return invalidateCard(change.node);
@@ -861,27 +900,41 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
     },
     refreshMarks(reflow: boolean) {
       if (reflow) {
+        if (deferLayout('filter')) return;
         const previous = project(center(layout), 0);
         layout = visibleLayout();
         redraw(previous);
       } else layer.forceUpdate();
     },
-    hitId(event: PointerEvent) {
-      const value = hitAt(pointerPoint(event))?.node[options.nodeId];
-      return typeof value === 'number' || typeof value === 'string' ? value : undefined;
-    },
-    inside(rect: DOMRect) {
-      const bounds = view.getBoundingClientRect();
-      if (viewport.scaleX < 0.5 || !options.visibleLevel || chart.included?.size === 0) return [];
-      return canvasMarquee(scene, layout,
-        camera.logical(Math.max(rect.left - bounds.left, 0), Math.max(rect.top - bounds.top, 0)),
-        camera.logical(Math.min(rect.right - bounds.left, bounds.width), Math.min(rect.bottom - bounds.top, bounds.height)),
-        options.nodeId);
+    nodes,
+    browser: {
+      snapshot, menuTarget, captureMenu: true, renderOverview,
+      requireElements(operation: 'tree' | 'relations') {
+        throw new Error(operation === 'tree' ? 'This operation requires DOM nodes. Edit the tree and call init({ data }) instead.'
+          : 'Canvas has no per-node elements. Use getHierarchy() or getFlatDatasource() instead.');
+      },
+      observeOverview: () => undefined,
+      bindClipboardPointer() {},
+      syncAccessibility() {},
+      hitId(event: PointerEvent) {
+        const value = hitAt(pointerPoint(event))?.node[options.nodeId];
+        return typeof value === 'number' || typeof value === 'string' ? value : undefined;
+      },
+      inside(rect: DOMRect) {
+        flushLayout?.();
+        const bounds = view.getBoundingClientRect();
+        if (viewport.scaleX < 0.5 || !options.visibleLevel || chart.interaction.included?.size === 0) return [];
+        return canvasMarquee(scene, layout,
+          camera.logical(Math.max(rect.left - bounds.left, 0), Math.max(rect.top - bounds.top, 0)),
+          camera.logical(Math.min(rect.right - bounds.left, bounds.width), Math.min(rect.bottom - bounds.top, bounds.height)),
+          options.nodeId);
+      }
     },
     panBy(dx: number, dy: number) {
       viewport.set({ x: viewport.x + dx, y: viewport.y + dy, scale: viewport.scaleX });
     },
     centerNode(node: OrgChart.NodeData, path?: OrgChart.NodeData[], duration = 0) {
+      flushLayout?.();
       if (!options.visibleLevel || !view.clientWidth || !view.clientHeight) return false;
       const point = findCenter(node, path);
       if (!point) return false;
@@ -889,25 +942,23 @@ export function mountCanvasTree(chart: RuntimeChart, view: HTMLDivElement, model
       const local = camera.local(project(point.x, point.y));
       const { x, y, scaleX } = viewport;
       const dx = view.clientWidth / 2 - local.x, dy = view.clientHeight / 2 - local.y;
-      chart.stopAnimation = animateChart(view, duration, t => viewport.set({ x: x + t * dx, y: y + t * dy, scale: scaleX }));
+      chart.interaction.stopAnimation = animateChart(view, duration, t => viewport.set({ x: x + t * dx, y: y + t * dy, scale: scaleX }));
       return true;
     },
     syncTextLayer, invalidateCard,
     graphRect(vertex: GraphVertex): GraphRect | undefined {
+      flushLayout?.();
       const box = members.get(vertex.data);
       return box && [box.x - width / 2, box.y, box.x + width / 2, box.y + height];
     },
-    clipboardIds(_selection: Set<HTMLElement>, explicit: boolean) {
+    clipboardIds(explicit?: string[]) {
       if (explicit) throw new TypeError('Canvas clipboard operations use the current card selection');
       return selectedIds();
     },
-    selectIds, captureMenu: true,
+    projectGraphSelection: () => layer.forceUpdate(),
     overviewScale: (scale: number) => scale, minimapViewport: camera.minimapViewport,
-    multiIds: () => Array.from(multi, node => String(node[options.nodeId])),
-    menuTarget, minimapBounds: camera.minimapBounds, renderOverview, moveFromMinimap,
-    selection: () => selected,
-    select(data?: OrgChart.NodeData) {
-      selected = data;
+    minimapBounds: camera.minimapBounds, moveFromMinimap,
+    projectSelection() {
       layer.forceUpdate();
     },
     destroy: () => renderer.destroy(cards, avatars) };

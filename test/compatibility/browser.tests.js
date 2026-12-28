@@ -133,6 +133,306 @@ describe('orgchart browser option compatibility', function () {
     }
   });
 
+  it('imports legacy graph marks incrementally and retains selection without DOM scans across mounts', async function () {
+    const build = await require('esbuild').build({
+      stdin: { contents: "import Chart from 'orgchart'; window.EditChart = Chart;", resolveDir: repositoryRoot },
+      bundle: true, platform: 'browser', write: false
+    });
+    await page.addScriptTag({ content: build.outputFiles[0].text });
+    const results = await page.evaluate(() => {
+      const chart = new window.EditChart(document.getElementById('chart-container'), {
+        nodeId: 'key', graphClipboard: true,
+        data: { nodes: [{ key: 0, name: 'A' }, { key: 1, name: 'B' }], edges: [{ from: 0, to: 1 }] }
+      });
+      const [a, b] = chart.chart.querySelectorAll('.graph-stage > .node');
+      const results = [];
+      const root = chart.chart;
+      const original = root.querySelectorAll;
+      root.querySelectorAll = function (selector) {
+        if (selector.includes('selected')) throw new Error('Selection cannot depend on scanning marked nodes');
+        return original.call(this, selector);
+      };
+      a.classList.add('selected');
+      b.classList.add('selected');
+      results.push(chart.getSelectedIds());
+      b.classList.remove('selected');
+      results.push(chart.getSelectedIds());
+      chart.setOptions('renderer', 'canvas');
+      results.push(chart.getSelectedIds());
+      chart.setOptions('renderer', 'dom');
+      results.push(chart.getSelectedIds());
+      chart.clearSelection();
+      results.push(chart.getSelectedIds());
+      chart.destroy();
+      return results;
+    });
+    chai.expect(results).to.deep.equal([['0', '1'], ['0'], ['0'], ['0'], []]);
+  });
+
+  it('exports routed graph strokes independently of live attributes and ignores retired selection inputs', async function () {
+    const build = await require('esbuild').build({
+      stdin: { contents: "import Chart from 'orgchart'; window.EditChart = Chart;", resolveDir: repositoryRoot },
+      bundle: true, platform: 'browser', write: false
+    });
+    await page.addScriptTag({ content: build.outputFiles[0].text });
+    const result = await page.evaluate(async () => {
+      const chart = new window.EditChart(document.getElementById('chart-container'), {
+        graphClipboard: true, nodeId: 'key',
+        data: { nodes: [{ key: 0, name: 'A' }, { key: 1, name: 'B' }], edges: [{ from: 0, to: 1 }] }
+      });
+      const card = chart.chart.querySelector('.graph-stage > .node');
+      const line = chart.chart.querySelector('.graph-lines path');
+      const route = line.getAttribute('d');
+      line.removeAttribute('d');
+      line.setAttribute('stroke-dasharray', '99 99');
+      const exported = new DOMParser().parseFromString(chart.exportSVG(), 'image/svg+xml').querySelector('path');
+      const intact = !!route && exported?.getAttribute('d') === route && exported.getAttribute('stroke-dasharray') !== '99 99';
+      chart.selectNode(0);
+      chart.setOptions('renderer', 'canvas');
+      chart.clearSelection();
+      card.classList.add('selected');
+      await Promise.resolve();
+      const canvas = chart.getSelectedIds();
+      chart.setOptions('renderer', 'dom');
+      const dom = chart.getSelectedIds();
+      chart.destroy();
+      return { intact, canvas, dom };
+    });
+    chai.expect(result).to.deep.equal({ intact: true, canvas: [], dom: [] });
+  });
+
+  it('keeps Graph connectors at 1px on selection, Canvas paint and SVG export', async function () {
+    const build = await require('esbuild').build({
+      stdin: { contents: "import Chart from 'orgchart'; window.EditChart = Chart;", resolveDir: repositoryRoot },
+      bundle: true, platform: 'browser', write: false
+    });
+    await page.addScriptTag({ content: build.outputFiles[0].text });
+    const result = await page.evaluate(async () => {
+      const chart = new window.EditChart(document.getElementById('chart-container'), {
+        connectorStyle: { color: '#3571ab' },
+        data: { nodes: [{ id: 0, name: 'A' }, { id: 1, name: 'B' }], edges: [{ from: 0, to: 1 }] }
+      });
+      const width = () => getComputedStyle(chart.chart.querySelector('.graph-lines path')).strokeWidth;
+      const exported = () => new DOMParser().parseFromString(chart.exportSVG(), 'image/svg+xml')
+        .querySelector('path').getAttribute('stroke-width');
+      const normal = width();
+      chart.selectNode(0);
+      const selected = width(), svg = exported();
+      const proto = CanvasRenderingContext2D.prototype;
+      const stroke = proto.stroke;
+      const paints = new Set();
+      proto.stroke = function (...args) {
+        if (this.strokeStyle === '#3571ab') paints.add(this.lineWidth);
+        return stroke.apply(this, args);
+      };
+      try {
+        chart.setOptions('renderer', 'canvas');
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return { normal, selected, svg, canvas: [...paints], canvasSvg: exported() };
+      } finally {
+        proto.stroke = stroke;
+        chart.destroy();
+      }
+    });
+    chai.expect(result).to.deep.equal({ normal: '1px', selected: '1px', svg: '1', canvas: [1], canvasSvg: '1' });
+  });
+
+  it('exports matching badge text, status dots and curves in both renderers', async function () {
+    const build = await require('esbuild').build({
+      stdin: { contents: "import Chart from 'orgchart'; window.EditChart = Chart;", resolveDir: repositoryRoot },
+      bundle: true, platform: 'browser', write: false
+    });
+    await page.addScriptTag({ content: build.outputFiles[0].text });
+    const results = await page.evaluate(() => ['dom', 'canvas'].map(renderer => {
+      const chart = new window.EditChart(document.getElementById('chart-container'), {
+        renderer, data: { id: 0, name: 'Root', children: [{ id: 1, name: 'Child' }] },
+        nodeStyle: node => node.id === 0 ? { badge: 'R&D', statusColor: '#123456' } : {},
+        connectorStyle: { route: 'bezier' }
+      });
+      const xml = new DOMParser().parseFromString(chart.exportSVG(), 'image/svg+xml');
+      const result = {
+        labels: [...xml.querySelectorAll('text')].map(el => el.textContent).sort(),
+        colors: [...xml.querySelectorAll('circle')].map(el => el.getAttribute('fill')),
+        curve: !!xml.querySelector('path[d*="C"]')
+      };
+      chart.destroy();
+      return result;
+    }));
+    chai.expect(results).to.deep.equal(Array(2).fill({
+      labels: ['Child', 'R&D', 'Root'], colors: ['#123456'], curve: true
+    }));
+  });
+
+  it('runs dynamic layouts in workers and resolves immediate geometry reads without stale replies', async function () {
+    const build = await require('esbuild').build({
+      stdin: { contents: "import Chart from 'orgchart'; window.EditChart = Chart;", resolveDir: repositoryRoot },
+      bundle: true, platform: 'browser', write: false, minify: true
+    });
+    await page.addScriptTag({ content: build.outputFiles[0].text });
+    const cases = await page.evaluate(async () => {
+      const host = document.getElementById('chart-container');
+      const cases = [];
+      for (const kind of ['tree', 'family', 'graph']) {
+        const root = { id: 0, name: 'Root' }, a = { id: 1, name: 'Alpha' }, b = { id: 2, name: 'Beta' };
+        const data = kind === 'tree' ? { ...root, children: [a, b] } :
+          kind === 'family' ? [[{ ...root, children: [[a], [b]] }]] :
+            { nodes: [root, a, b], edges: [{ from: 0, to: 1 }, { from: 0, to: 2 }] };
+        let ready;
+        const initialized = new Promise(resolve => { ready = resolve; });
+        const chart = new window.EditChart(host, { renderer: 'canvas', data, workerLayout: true, initCompleted: ready });
+        await initialized;
+        const results = [];
+        const run = async action => {
+          const done = new Promise(resolve => host.addEventListener('layout.orgchart', e => resolve(e.detail), { once: true }));
+          action();
+          const detail = await done;
+          const xml = new DOMParser().parseFromString(chart.exportSVG(), 'image/svg+xml');
+          results.push([detail.reason, detail.worker, [...xml.querySelectorAll('text')].map(el => el.textContent).sort()]);
+        };
+        await run(() => chart.hideChildren(0));
+        await run(() => chart.showChildren(0));
+        await run(() => chart.filterNodes('Beta'));
+        await run(() => chart.clearFilter());
+        if (kind !== 'graph') await run(() => chart.removeNodes(1));
+        chart.hideChildren(0);
+        chart.showChildren(0);
+        const centered = chart.centerNode(2);
+        cases.push({ results, centered });
+        chart.destroy();
+      }
+      return cases;
+    });
+    cases.forEach(({ results, centered }, i) => {
+      const expected = [
+        ['visibility', true, ['Root']], ['visibility', true, ['Alpha', 'Beta', 'Root']],
+        ['filter', true, ['Beta', 'Root']], ['filter', true, ['Alpha', 'Beta', 'Root']]
+      ];
+      if (i !== 2) expected.push(['edit', true, ['Beta', 'Root']]);
+      chai.expect(results).to.deep.equal(expected);
+      chai.expect(centered).to.equal(true);
+    });
+  });
+
+  it('matches synchronous graph geometry in a worker without cloning business fields', async function () {
+    const build = await require('esbuild').build({
+      stdin: { contents: "import Chart from 'orgchart'; window.EditChart = Chart;", resolveDir: repositoryRoot },
+      bundle: true, platform: 'browser', write: false, minify: true
+    });
+    await page.addScriptTag({ content: build.outputFiles[0].text });
+    const results = await page.evaluate(async () => {
+      const host = document.getElementById('chart-container');
+      const results = [];
+      for (const workerLayout of [false, true]) {
+        let ready, detail;
+        const initialized = new Promise(resolve => { ready = resolve; });
+        if (workerLayout) host.addEventListener('layout.orgchart', event => { detail = event.detail; }, { once: true });
+        const chart = new window.EditChart(host, {
+          renderer: 'canvas', workerLayout, initCompleted: ready, nodeId: 'key',
+          data: { nodes: [0, 1, 2, 3].map(key => ({ key, name: `N${key}`, format: () => key })),
+            edges: [{ from: 0, to: 1 }, { from: 1, to: 3 }, { from: 2, to: 3 }, { from: 0, to: 3 }] }
+        });
+        await initialized;
+        results.push({ worker: detail?.worker, svg: chart.exportSVG(), center: chart.centerNode(3) });
+        chart.destroy();
+      }
+      return results;
+    });
+    chai.expect(results[1].worker).to.equal(true);
+    chai.expect(results[1].svg).to.equal(results[0].svg);
+    chai.expect(results[1].center).to.equal(true);
+  });
+
+  it('matches synchronous family geometry in a real worker and after a blocked worker', async function () {
+    const build = await require('esbuild').build({
+      stdin: { contents: "import Chart from 'orgchart'; window.EditChart = Chart;", resolveDir: repositoryRoot },
+      bundle: true, platform: 'browser', write: false, minify: true
+    });
+    await page.addScriptTag({ content: build.outputFiles[0].text });
+    const results = await page.evaluate(async () => {
+      const host = document.getElementById('chart-container');
+      const results = [];
+      for (const mode of ['sync', 'worker', 'blocked']) {
+        if (mode === 'blocked') window.Worker = class { constructor() { throw new Error('blocked'); } };
+        let detail, ready;
+        const initialized = new Promise(resolve => { ready = resolve; });
+        host.addEventListener('layout.orgchart', event => { detail = event.detail; }, { once: true });
+        const chart = new window.EditChart(host, {
+          renderer: 'canvas', workerLayout: mode !== 'sync', initCompleted: ready, nodeId: 'key',
+          verticalLevel: 2,
+          data: [[{ key: 0, children: [[{ key: 1, outsider: true }, { key: 2 }], [{ key: 3 }]] },
+            { key: 4, children: [[{ key: 5 }]] }]]
+        });
+        await initialized;
+        results.push({ svg: chart.exportSVG(), worker: detail?.worker, error: detail?.error?.message, center: chart.centerNode(2) });
+        chart.destroy();
+      }
+      return results;
+    });
+    chai.expect(results[1].worker).to.equal(true);
+    chai.expect(results[2].worker).to.equal(false);
+    chai.expect(results[2].error).to.equal('blocked');
+    for (const result of results) {
+      chai.expect(result.svg).to.equal(results[0].svg);
+      chai.expect(result.center).to.equal(true);
+    }
+  });
+
+  it('cancels superseded layouts and reports unreadable worker results only once', async function () {
+    const build = await require('esbuild').build({
+      entryPoints: [path.join(repositoryRoot, 'src/layout/WorkerScheduler.ts')],
+      bundle: true, globalName: 'schedulerTest', platform: 'browser', write: false
+    });
+    await page.addScriptTag({ content: build.outputFiles[0].text });
+    const result = await page.evaluate(() => {
+      const jobs = [], errors = [];
+      let stopped = 0;
+      const controller = new AbortController();
+      class FakeWorker {
+        postMessage() { jobs.push(this); }
+        terminate() { stopped++; }
+      }
+      const scheduler = new window.schedulerTest.WorkerScheduler({
+        Worker: FakeWorker, URL, Blob, setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window)
+      }, controller.signal);
+      const submit = () => scheduler.run('', {}, (_, error) => errors.push(error));
+      submit();
+      submit();
+      jobs[0].onmessage({ data: 'stale' });
+      jobs[1].onmessageerror();
+      jobs[1].onmessage({ data: 'duplicate' });
+      submit();
+      controller.abort();
+      jobs[2].onmessage({ data: 'aborted' });
+      return { errors, stopped };
+    });
+    chai.expect(result).to.deep.equal({ errors: ['Cannot deserialize layout result'], stopped: 3 });
+  });
+
+  it('prunes selected descendants once per batch across renderer switches', async function () {
+    const build = await require('esbuild').build({
+      stdin: { contents: "import Chart from 'orgchart'; window.EditChart = Chart;", resolveDir: repositoryRoot },
+      bundle: true, platform: 'browser', write: false
+    });
+    await page.addScriptTag({ content: build.outputFiles[0].text });
+    const results = await page.evaluate(() => ['dom', 'canvas'].map(renderer => {
+      const chart = new window.EditChart(document.getElementById('chart-container'), {
+        renderer, nodeId: 'key', data: { key: 0, children: [{ key: 1, children: [{ key: 2 }] }, { key: 3 }] }
+      });
+      chart.selectNodes([0, 2, 3]);
+      chart.setOptions('renderer', renderer === 'dom' ? 'canvas' : 'dom');
+      const events = [];
+      chart.chart.addEventListener('multiselectionchange.orgchart', event => events.push(event.detail.ids));
+      chart.batch(() => {
+        chart.removeNodes(1);
+        chart.removeNodes(3);
+      });
+      const selected = chart.getSelectedIds();
+      chart.destroy();
+      return { events, selected };
+    }));
+    chai.expect(results).to.deep.equal(Array(2).fill({ events: [[0]], selected: [0] }));
+  });
+
   it('wraps non-root nodes and individual family members identically across engines', async function () {
     const build = await require('esbuild').build({
       stdin: { contents: "import Chart from 'orgchart'; window.EditChart = Chart;", resolveDir: repositoryRoot },
@@ -556,7 +856,7 @@ describe('orgchart browser option compatibility', function () {
     const edges = () => page.$$eval('#workspace path[data-from]', list => list.map(path =>
       [path.dataset.from, path.dataset.to, path.dataset.kind, path.getAttribute('stroke-dasharray')]).sort());
     await connect('direct', 1, 2, async () => {
-      chai.expect(await page.$eval('.builder-guide', path => getComputedStyle(path).strokeWidth)).to.equal('2px');
+      chai.expect(await page.$eval('.builder-guide', path => getComputedStyle(path).strokeWidth)).to.equal('1px');
       chai.expect(await page.$eval('.builder-guide', path => path.getAttribute('stroke-dasharray'))).to.equal('4 3');
       chai.expect(await page.$eval('.builder-guide', path => {
         const url = getComputedStyle(path).markerEnd.match(/#([^"]+)"\)$/);
@@ -617,9 +917,11 @@ describe('orgchart browser option compatibility', function () {
       const hit = '.graph-hit[data-edge="builder-1:builder-2"]';
       chai.expect(await page.$eval(hit, el => getComputedStyle(el).strokeOpacity)).to.equal('0');
       await hoverLine();
-      const [color, opacity] = await page.$eval(hit, el => [getComputedStyle(el).stroke, Number(getComputedStyle(el).strokeOpacity)]);
+      chai.expect(await page.$eval(hit, el => getComputedStyle(el).strokeOpacity)).to.equal('0');
+      const [color, width] = await page.$eval('#workspace .builder-hover-line', el =>
+        [getComputedStyle(el).stroke, getComputedStyle(el).strokeWidth]);
       chai.expect(color).to.equal(dot);
-      chai.expect(opacity).to.be.greaterThan(0).and.lessThan(1);
+      chai.expect(width).to.equal('1px');
       accents.add(dot);
     }
     chai.expect(accents.size).to.equal(3);
@@ -629,7 +931,7 @@ describe('orgchart browser option compatibility', function () {
     };
     await clickLine(2);
     const selectedLine = await page.waitForSelector('#workspace .builder-selected-line');
-    chai.expect(await selectedLine.evaluate(path => getComputedStyle(path).strokeWidth)).to.equal('1.5px');
+    chai.expect(await selectedLine.evaluate(path => getComputedStyle(path).strokeWidth)).to.equal('1px');
     chai.expect(await selectedLine.evaluate(path => path.dataset.from)).to.equal('builder-2');
     chai.expect(await page.$('#line-actions:popover-open')).to.equal(null);
     await clickLine(1, 2);

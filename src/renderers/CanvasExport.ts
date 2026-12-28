@@ -2,6 +2,7 @@ import { type CanvasPoint } from './CanvasView';
 import { type LayerSize } from './CanvasRenderer';
 import { CanvasAvatarCache } from './CanvasPaint';
 import { type ConnectionPen } from './CanvasConnections';
+import { type CardDescription, defaultConnectorWidth, describeSurface, drawParts } from './Drawing';
 
 export type CanvasHtmlRenderer = (chart: HTMLElement, options: { x?: number; y?: number; width: number; height: number; scale: number; useCORS: boolean; backgroundColor?: null; onclone(doc: Document): void }) => Promise<HTMLCanvasElement>;
 export type ExportRegion = CanvasPoint & LayerSize;
@@ -113,22 +114,32 @@ export function vectorChart(doc: Document, size: LayerSize, style: import('../or
   }
   const line = style?.color ?? '#3a695e';
   function path(d: string, dash = style?.dashed ? '6 4' : 'none') {
-    if (d) element('path', { d, fill: 'none', stroke: line, 'stroke-width': style?.width ?? 2, 'stroke-dasharray': dash }, paths);
+    if (d) element('path', { d, fill: 'none', stroke: line, 'stroke-width': style?.width ?? defaultConnectorWidth, 'stroke-dasharray': dash }, paths);
   }
-  function card(rect: ExportRegion, title: string, content: string | undefined, colors?: import('../orgchart').NodeStyle) {
+  function card(rect: ExportRegion, description: Partial<CardDescription> & { title: string }) {
+    const { content, colors } = description;
     const { x, y, width, height } = rect;
     const group = element('svg', { x, y, width, height, overflow: 'hidden' });
-    element('rect', { width, height, rx: colors?.borderRadius ?? 0, fill: colors?.backgroundColor ?? '#eef6f4',
-      stroke: colors?.borderColor ?? line, 'stroke-width': colors?.borderWidth ?? 1 }, group);
-    const align = colors?.textAlign;
-    const lines = content === undefined ? [title] : [title, content];
-    lines.forEach((text, index) => {
-      element('text', { x: align === 'left' ? 4 : align === 'right' ? width - 4 : width / 2,
-        y: height * (index + 0.5) / lines.length, 'dominant-baseline': 'central',
+    const surface = describeSurface(colors);
+    element('rect', { width, height, rx: surface.radius ?? 0, fill: surface.fill ?? '#eef6f4',
+      stroke: surface.stroke ?? line, 'stroke-width': surface.width ?? 1 }, group);
+    // Structural SVG excludes external images and interactive controls.
+    drawParts({ ...description, avatar: undefined }, colors, width, height, content === undefined ? height : height / 2,
+      false, value => value.length * 6, part => {
+      if (part.kind === 'badge') {
+        element('rect', { x: part.x, y: part.y, width: part.width, height: part.height, fill: part.fill ?? line }, group);
+        element('text', { x: part.x + part.width / 2, y: part.y + part.height / 2, 'dominant-baseline': 'central',
+          'text-anchor': 'middle', 'font-size': 10, fill: part.color ?? '#fff' }, group).textContent = part.value;
+      }
+      if (part.kind === 'status') element('circle', { cx: part.x, cy: part.y, r: part.radius, fill: part.color }, group);
+      if (part.kind !== 'text') return;
+      const { align } = part;
+      element('text', { x: part.x + (align === 'left' ? 4 : align === 'right' ? -4 : 0),
+        y: part.y, 'dominant-baseline': 'central',
         'text-anchor': align === 'left' ? 'start' : align === 'right' ? 'end' : 'middle',
         'font-family': colors?.fontFamily ?? 'sans-serif', 'font-size': colors?.fontSize ?? 12,
-        'font-weight': colors?.fontWeight ?? (index ? 'normal' : 'bold'),
-        fill: (index ? colors?.contentColor : colors?.color) ?? '#18364f' }, group).textContent = text;
+        'font-weight': colors?.fontWeight ?? (part.role === 'content' ? 'normal' : 'bold'),
+        fill: part.color ?? '#18364f' }, group).textContent = part.value;
     });
   }
   function pen(project: (x: number, y: number) => CanvasPoint): ConnectionPen {

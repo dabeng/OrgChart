@@ -76,6 +76,21 @@ describe('orgchart -- integration tests', function () {
     });
 
     describe('datasource isolation', function () {
+      it('projects accessible selection from records rather than stale presentation classes', function () {
+        oc = new OrgChart(container, {
+          enhancedInteractions: true, nodeId: 'key',
+          data: { key: 0, name: 'Root', children: [{ key: 1, name: 'Child' }] }
+        });
+        const [root, child] = oc.chart.querySelectorAll('.node');
+        oc.selectNode(0);
+        root.classList.remove('focused');
+        child.classList.add('focused', 'selected');
+        oc.searchNodes('Root');
+        root.getAttribute('aria-selected').should.equal('true');
+        child.getAttribute('aria-selected').should.equal('false');
+        oc.getSelectedIds().should.deep.equal([0]);
+      });
+
       it('updates only a compact branch and preserves focus, selection and viewport', function () {
         const created = [];
         oc = new OrgChart(container, {

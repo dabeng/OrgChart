@@ -14,7 +14,26 @@ export function cardStyle(colors: OrgChart.NodeStyle | undefined) {
   return colors;
 }
 
+export function describeSurface(colors?: OrgChart.NodeStyle, active = false, selected = false) {
+  return {
+    kind: 'surface' as const,
+    fill: selected ? colors?.selectedColor : active ? colors?.hoverColor : colors?.backgroundColor,
+    radius: colors?.borderRadius, stroke: colors?.borderColor,
+    width: colors?.borderWidth ?? (colors?.borderColor ? 1 : undefined),
+    shadow: colors?.shadowColor, blur: colors?.shadowBlur ?? (active ? 8 : 3), offset: active ? 4 : 2
+  };
+}
+
+export function decorations(colors?: OrgChart.NodeStyle, office?: string) {
+  const value = colors?.badge || office;
+  return {
+    status: colors?.statusColor ? { kind: 'status' as const, color: colors.statusColor } : undefined,
+    badge: value ? { kind: 'badge' as const, value, fill: colors?.badgeColor, color: colors?.badgeTextColor } : undefined
+  };
+}
+
 export function styleCard(node: HTMLElement, colors: OrgChart.NodeStyle | undefined) {
+  const surface = describeSurface(colors);
   for (const [key, value] of Object.entries({
     hover: colors?.hoverColor, selected: colors?.selectedColor, match: colors?.matchColor
   })) node.style.setProperty(`--oc-custom-${key}`, value ?? '');
@@ -22,13 +41,13 @@ export function styleCard(node: HTMLElement, colors: OrgChart.NodeStyle | undefi
     face.style.fontFamily = colors?.fontFamily ?? '';
     face.style.fontWeight = String(colors?.fontWeight ?? '');
     face.style.fontSize = colors?.fontSize ? `${colors.fontSize}px` : '';
-    face.style.borderRadius = colors?.borderRadius !== undefined ? `${colors.borderRadius}px` : '';
-    face.style.outline = colors?.borderWidth || colors?.borderColor ?
-      `${colors.borderWidth ?? 1}px solid ${colors.borderColor ?? 'var(--oc-line-color)'}` : '';
+    face.style.borderRadius = surface.radius !== undefined ? `${surface.radius}px` : '';
+    face.style.outline = surface.width || surface.stroke ?
+      `${surface.width}px solid ${surface.stroke ?? 'var(--oc-line-color)'}` : '';
     face.style.boxShadow = colors?.shadowBlur !== undefined || colors?.shadowColor ?
-      `0 2px ${colors.shadowBlur ?? 3}px ${colors.shadowColor ?? 'rgba(0,0,0,.2)'}` : '';
-    face.classList.toggle('oc-card-background', !!colors?.backgroundColor);
-    face.style.setProperty('--oc-card-background', colors?.backgroundColor ?? '');
+      `0 ${surface.offset}px ${surface.blur}px ${surface.shadow ?? 'rgba(0,0,0,.2)'}` : '';
+    face.classList.toggle('oc-card-background', !!surface.fill);
+    face.style.setProperty('--oc-card-background', surface.fill ?? '');
     face.style.setProperty('--oc-node-color', colors?.color ?? '');
     face.style.setProperty('--oc-node-content-color', colors?.contentColor ?? '');
     if (colors?.textAlign || face.style.getPropertyValue('--oc-card-align')) {
@@ -40,18 +59,19 @@ export function styleCard(node: HTMLElement, colors: OrgChart.NodeStyle | undefi
     face.querySelectorAll(':scope > .oc-card-badge, :scope > .oc-card-status').forEach(el => el.remove());
     face.style.setProperty('--oc-avatar-size', colors?.avatarSize === undefined ? '' : `${colors.avatarSize}px`);
     face.style.setProperty('--oc-avatar-radius', colors?.avatarRadius === undefined ? '' : `${colors.avatarRadius}px`);
-    if (colors?.statusColor) {
+    const parts = decorations(colors);
+    if (parts.status) {
       const dot = node.ownerDocument.createElement('span');
       dot.className = 'oc-card-status';
-      dot.style.backgroundColor = colors.statusColor;
+      dot.style.backgroundColor = parts.status.color;
       face.prepend(dot);
     }
-    if (colors?.badge) {
+    if (parts.badge) {
       const badge = node.ownerDocument.createElement('span');
       badge.className = 'oc-card-badge';
-      badge.textContent = colors.badge;
-      if (colors.badgeColor) badge.style.backgroundColor = colors.badgeColor;
-      if (colors.badgeTextColor) badge.style.color = colors.badgeTextColor;
+      badge.textContent = parts.badge.value;
+      if (parts.badge.fill) badge.style.backgroundColor = parts.badge.fill;
+      if (parts.badge.color) badge.style.color = parts.badge.color;
       face.prepend(badge);
     }
   }

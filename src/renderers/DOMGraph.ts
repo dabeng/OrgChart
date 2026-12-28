@@ -1,14 +1,16 @@
 import { type RuntimeChart } from '../core/ChartState';
 import { moveGraph } from '../core/Commands';
 import { getWindow, isElementNode } from '../core/Elements';
-import { changeSelection, graphMoveEvent } from '../core/NodeRef';
-import { clipboardItem, editingControl, graphSelection } from '../interactions/Clipboard';
+import { changeGraphSelection, changeSelection, graphMoveEvent } from '../core/NodeRef';
+import { editingControl } from '../interactions/Clipboard';
+import { clipboardItem, graphSelection, markSelection } from './SelectionProjection';
 import { clampValue } from './CanvasView';
+import { defaultConnectorWidth, graphRoutePath, legendStroke, verticalSegments, type GraphStroke, type DrawingSink } from './Drawing';
 import {
-  graphDash, graphLayout, graphSegments, placeGraph, positionGraphRanks, simplifyGraphRoute,
-  type GraphHop, type GraphModel, type GraphPoint, type GraphRect, type GraphSegment,
+  graphLayout, placeGraph, positionGraphRanks, simplifyGraphRoute,
+  type GraphHop, type GraphModel, type GraphPoint, type GraphRect,
   type GraphSlot, type GraphVertex, visibleGraph
-} from './GraphGeometry';
+} from '../layout/GraphGeometry';
 
 export function setGraphCollapsed(chart: RuntimeChart, node: HTMLElement, collapsed: boolean) {
   const graph = chart.graph;
@@ -18,25 +20,20 @@ export function setGraphCollapsed(chart: RuntimeChart, node: HTMLElement, collap
   graph.refresh?.();
 }
 
-function graphRoutePath(route: GraphPoint[], verticals: GraphSegment[]) {
-  let d = `M ${route[0].join(' ')}`;
-  for (const [a, b] of graphSegments(route)) {
-    if (a[0] === b[0]) { d += ` V ${b[1]}`; continue; }
-    const sign = Math.sign(b[0] - a[0]);
-    const cuts = new Set<number>();
-    for (const [c, e] of verticals) {
-      if ((c[0] - a[0]) * sign > 4 && (b[0] - c[0]) * sign > 4 &&
-        a[1] > Math.min(c[1], e[1]) && a[1] < Math.max(c[1], e[1])) cuts.add(c[0]);
-    }
-    let last = a[0];
-    for (const x of [...cuts].sort((a, b) => sign * (a - b))) {
-      if ((x - last) * sign > 3) d += ` H ${x - sign * 3}`;
-      d += ` M ${x + sign * 3} ${a[1]}`;
-      last = x + sign * 3;
-    }
-    d += ` H ${b[0]}`;
+const strokes = new WeakMap<GraphModel, GraphStroke[]>();
+
+export function streamGraphStrokes(graph: GraphModel, included: ReadonlySet<string> | undefined, emit: DrawingSink<'graph-stroke'>) {
+  const drawing = strokes.get(graph);
+  if (!drawing) throw new Error('Graph drawing is not mounted');
+  for (const stroke of drawing) {
+    if (stroke.path && (!included || (included.has(stroke.from) && included.has(stroke.to)))) emit(stroke);
   }
-  return d;
+}
+
+function projectStroke(entry: { path: SVGPathElement; stroke: GraphStroke }, path: string) {
+  entry.stroke.path = path;
+  if (!path) entry.path.removeAttribute('d');
+  else if (entry.path.getAttribute('d') !== path) entry.path.setAttribute('d', path);
 }
 
 export function renderGraph(chart: RuntimeChart, el: HTMLElement, graph: GraphModel) {
@@ -65,19 +62,25 @@ export function renderGraph(chart: RuntimeChart, el: HTMLElement, graph: GraphMo
     toggle.addEventListener('click', () => setGraphCollapsed(chart, card, !v.collapsed));
     toggles.set(v, toggle);
   }
-  const paths: { from: GraphVertex; to: GraphVertex; path: SVGPathElement; hops: GraphHop[];
+  const paths: { from: GraphVertex; to: GraphVertex; path: SVGPathElement; hops: GraphHop[]; stroke: GraphStroke;
     route?: GraphPoint[]; basePath?: string; crossedPath?: string }[] = [];
   for (const { from, to, edge, hops } of routes) {
     const path = svg.appendChild(doc.createElementNS(svgNS, 'path'));
-    path.setAttribute('data-from', String(from.data[chart.options.nodeId]));
-    path.setAttribute('data-to', String(to.data[chart.options.nodeId]));
+    const stroke: GraphStroke = { kind: 'graph-stroke', path: '',
+      from: String(from.data[chart.options.nodeId]), to: String(to.data[chart.options.nodeId]) };
+    path.setAttribute('data-from', stroke.from);
+    path.setAttribute('data-to', stroke.to);
+    path.setAttribute('stroke-width', String(chart.options.connectorStyle?.width ?? defaultConnectorWidth));
     if (chart.options.contextMenu) path.style.pointerEvents = 'visibleStroke';
     if (edge.kind !== undefined) {
       path.setAttribute('data-kind', edge.kind);
-      if (legend.get(edge.kind)?.dashed) path.setAttribute('stroke-dasharray', graphDash.join(' '));
+      const dash = legendStroke(!!legend.get(edge.kind)?.dashed);
+      if (dash.length) stroke.dash = dash.join(' ');
     }
-    paths.push({ from, to, path, hops });
+    if (stroke.dash) path.setAttribute('stroke-dasharray', stroke.dash);
+    paths.push({ from, to, path, hops, stroke });
   }
+  strokes.set(graph, paths.map(entry => entry.stroke));
   if (legend.size) {
     const list = el.appendChild(doc.createElement('ul'));
     list.className = 'graph-legend';
@@ -85,16 +88,15 @@ export function renderGraph(chart: RuntimeChart, el: HTMLElement, graph: GraphMo
       const item = list.appendChild(doc.createElement('li'));
       const swatch = item.appendChild(doc.createElement('span'));
       swatch.setAttribute('aria-hidden', 'true');
-      swatch.style.borderTopStyle = dashed ? 'dashed' : 'solid';
+      swatch.style.borderTopStyle = legendStroke(dashed).length ? 'dashed' : 'solid';
       item.appendChild(doc.createTextNode(label));
     }
   }
   // DOM/tab order follows visual order; the original graph and its edge order stay intact.
   for (const row of ranks) for (const s of row) if (s.vertex) stage.appendChild(cards.get(s.vertex)!);
   let visible = new Set<GraphVertex>();
-  let active: GraphVertex | undefined;
   const highlight = (v?: GraphVertex) => {
-    active = v;
+    chart.interaction.focus = v?.data;
     for (const [peer, card] of cards) {
       card.classList.toggle('graph-muted', !!v && peer !== v && !v.parents.has(peer) && !v.children.has(peer));
       card.classList.toggle('graph-selected', peer === v);
@@ -103,7 +105,6 @@ export function renderGraph(chart: RuntimeChart, el: HTMLElement, graph: GraphMo
     for (const { from, to, path } of paths) {
       const related = v === from || v === to;
       path.setAttribute('opacity', !v || related ? '1' : '0.2');
-      path.setAttribute('stroke-width', v && related ? '3' : '2');
     }
   };
   const vertexAt = (target: EventTarget | null) => {
@@ -129,8 +130,6 @@ export function renderGraph(chart: RuntimeChart, el: HTMLElement, graph: GraphMo
   const baseRects = new Map<GraphVertex, GraphRect>();
   let baseWidth = 0, baseHeight = 0;
   const shownPaths = () => paths.filter(entry => entry.hops[0].shown);
-  const verticals = (routes: GraphPoint[][]) => routes.flatMap(route =>
-    graphSegments(route).filter(([a, b]) => a[0] === b[0]));
   type Move = { point: GraphPoint; pointer: number; started: boolean; blocked: boolean;
     origins: Map<GraphVertex, GraphPoint>; boxes: Map<HTMLElement, GraphPoint>;
     dx: number; dy: number; minX: number; minY: number; maxX: number; maxY: number };
@@ -151,11 +150,11 @@ export function renderGraph(chart: RuntimeChart, el: HTMLElement, graph: GraphMo
       if (card.offsetTop !== t) card.style.top = `${t}px`;
       width = Math.max(width, r); height = Math.max(height, b);
     }
-    const upright = verticals([...routes.values()]);
+    const upright = verticalSegments([...routes.values()]);
     for (const [entry, route] of routes) {
       const crossed = graphRoutePath(route, upright);
       const d = route === entry.route && crossed === entry.crossedPath ? entry.basePath! : crossed;
-      if (entry.path.getAttribute('d') !== d) entry.path.setAttribute('d', d);
+      projectStroke(entry, d);
       for (const [x, y] of route) {
         // Leave space for strokes on a route outside the last row/column.
         if (x >= width) width = x + 2;
@@ -253,47 +252,36 @@ export function renderGraph(chart: RuntimeChart, el: HTMLElement, graph: GraphMo
       const shown = visible.has(from) && visible.has(to) && !from.collapsed;
       for (const h of hops) h.shown = shown;
     }
-    const trackY = (h: GraphHop) => tops[h.a.rank] + heights[h.a.rank] + 16 + h.track * 8;
+    const tracks = new Map<typeof paths[number], GraphPoint[]>();
     for (const entry of paths) {
-      const { path, hops } = entry;
-      if (!hops[0].shown) { path.removeAttribute('d'); continue; }
+      const { hops } = entry;
+      if (!hops[0].shown) { projectStroke(entry, ''); continue; }
       const first = hops[0];
       const start: GraphPoint = [first.start, tops[first.a.rank] + first.a.height];
       const points = [start];
-      let d = `M ${start.join(' ')}`;
       for (const h of hops) {
-        const y = trackY(h), sign = Math.sign(h.end - h.start);
-        if (movable) points.push([h.start, y], [h.end, y], [h.end, tops[h.b.rank]]);
-        d += ` V ${y}`;
-        if (sign) {
-          const cuts = new Set<number>();
-          for (const other of gaps[h.a.rank]) {
-            if (other === h || !other.shown) continue;
-            const otherY = trackY(other);
-            const x = y < otherY ? other.start : other.end;
-            if ((x - h.start) * sign > 4 && (h.end - x) * sign > 4) cuts.add(x);
-          }
-          // Interrupt the horizontal stroke at a crossing; never imply a junction.
-          let last = h.start;
-          for (const x of [...cuts].sort((a, b) => sign * (a - b))) {
-            if ((x - last) * sign > 3) d += ` H ${x - sign * 3}`;
-            d += ` M ${x + sign * 3} ${y}`;
-            last = x + sign * 3;
-          }
-          d += ` H ${h.end}`;
-        }
-        d += ` V ${tops[h.b.rank]}`;
+        const y = tops[h.a.rank] + heights[h.a.rank] + 16 + h.track * 8;
+        points.push([h.start, y]);
+        if (h.start !== h.end) points.push([h.end, y]);
+        points.push([h.end, tops[h.b.rank]]);
       }
-      path.setAttribute('d', d);
+      tracks.set(entry, points);
+    }
+    const crossings = verticalSegments([...tracks.values()]);
+    for (const [entry, points] of tracks) {
+      const { path } = entry;
+      const d = graphRoutePath(points, crossings);
+      projectStroke(entry, d);
       path.setAttribute('stroke', color);
       path.setAttribute('fill', 'none');
       if (movable) { entry.route = simplifyGraphRoute(points); entry.basePath = d; }
     }
     if (movable) {
-      const shown = shownPaths(), upright = verticals(shown.map(entry => entry.route!));
+      const shown = shownPaths(), upright = verticalSegments(shown.map(entry => entry.route!));
       for (const entry of shown) entry.crossedPath = graphRoutePath(entry.route!, upright);
       const restored = !(move?.started || [...baseRects.keys()].some(v => v.data.graphPosition)) ||
         applyPositions(move?.started ? move : undefined);
+      chart.interaction.placementBlocked = !restored;
       el.classList.toggle('graph-placement-blocked', !restored);
     }
   };
@@ -309,8 +297,9 @@ export function renderGraph(chart: RuntimeChart, el: HTMLElement, graph: GraphMo
         button.setAttribute('aria-label', `${v.collapsed ? 'Expand' : 'Collapse'} reports: ${v.data[chart.options.nodeTitle] ?? v.data[chart.options.nodeId]}`);
       }
     }
-    const selection = chart.rendererView?.selection();
-    graph.highlight?.(active ?? (selection && graph.byId.get(String(selection[chart.options.nodeId]))));
+    const selection = chart.interaction.selection();
+    const focused = chart.interaction.focus ?? selection;
+    graph.highlight?.(focused && graph.byId.get(String(focused[chart.options.nodeId])));
     draw();
     chart.scheduleMinimapUpdate(true);
   };
@@ -351,7 +340,8 @@ export function renderGraph(chart: RuntimeChart, el: HTMLElement, graph: GraphMo
         event.target.closest(`${editingControl}, [data-no-graph-drag], .oc-text-resize`)) return;
       const item = event.target.closest<HTMLElement>(clipboardItem);
       if (!item || item.closest('.orgchart') !== el || (chart.disposeClipboard && (event.ctrlKey || event.metaKey))) return;
-      const items = item.classList.contains('selected') ? graphSelection(el) : [item];
+      const selection = graphSelection(chart, el);
+      const items = selection.includes(item) ? selection : [item];
       if (items.length < 2 && !vertexAt(item)) return;
       const origins = new Map<GraphVertex, GraphPoint>(), boxes = new Map<HTMLElement, GraphPoint>();
       let minX = -Infinity, minY = -Infinity, maxX = Infinity, maxY = Infinity;
@@ -396,7 +386,8 @@ export function renderGraph(chart: RuntimeChart, el: HTMLElement, graph: GraphMo
       move = undefined;
       if (!current.started) {
         if (commit && current.origins.size + current.boxes.size > 1 && isElementNode(event.target)) {
-          for (const member of graphSelection(el)) member.classList.remove('selected');
+          for (const member of graphSelection(chart, el)) markSelection(chart, member, false);
+          changeGraphSelection(chart, []);
           event.target.closest<HTMLElement>(clipboardItem)?.focus({ preventScroll: true });
         }
         return;
@@ -435,6 +426,7 @@ export function renderGraph(chart: RuntimeChart, el: HTMLElement, graph: GraphMo
     for (const card of cards.values()) observer.observe(card);
   }
   graph.dispose = () => {
+    strokes.delete(graph);
     listeners.abort();
     observer?.disconnect();
     if (frame !== undefined) win.cancelAnimationFrame(frame);

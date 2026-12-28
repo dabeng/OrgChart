@@ -4,13 +4,12 @@ import { createTriggeredEvent, getState, getWindow } from './Elements';
 import { refreshMarks } from '../interactions/Navigation';
 import { graphRelations, graphVertex } from '../models/GraphData';
 import { snapshotOf } from '../models/Hierarchy';
-import { renderedNode } from '../renderers/DOMNodes';
-import { type GraphVertex } from '../renderers/GraphGeometry';
+import { type GraphVertex } from '../layout/GraphGeometry';
 
 export function resolveRecord(chart: RuntimeChart, id: OrgChart.Id) {
   if (!chart.rendererView) throw new Error('Node access requires an initialized chart');
   if (chart.graph) return graphVertex(chart.graph, id).data;
-  const model = chart.tree ?? chart.domFamily;
+  const model = chart.tree;
   if (!model) throw new Error('Node access requires a tree or graph');
   const path = model.locate(id);
   return path[path.length - 1];
@@ -56,17 +55,30 @@ export function graphMoveEvent(chart: RuntimeChart, target: HTMLElement, name: s
   target.dispatchEvent(Object.assign(event, { ref: eventRef(chart, vertex.data) }));
 }
 
+export function changeGraphSelection(chart: RuntimeChart, ids: string[]) {
+  const graph = chart.graph;
+  if (!graph || !chart.rendererView) return;
+  const previous = chart.interaction.replaceGraph(ids.map(id => graphVertex(graph, id).data));
+  chart.rendererView.projectGraphSelection(previous);
+}
+
 export function changeSelection(chart: RuntimeChart, data?: OrgChart.NodeData) {
   const view = chart.rendererView;
-  if ((!chart.tree && !chart.domFamily && !chart.graph) || !view || !chart.chart) throw new Error('Selection requires an initialized chart');
-  if (chart.picked?.size) {
-    chart.picked.clear();
+  if ((!chart.tree && !chart.graph) || !view || !chart.chart) throw new Error('Selection requires an initialized chart');
+  if (chart.interaction.picked?.size) {
+    chart.interaction.picked.clear();
     refreshMarks(chart, false);
     chart.chart.dispatchEvent(createTriggeredEvent('multiselectionchange.orgchart', { ids: [] }));
   }
-  const previous = view.selection();
+  const previous = chart.interaction.selection();
   if (previous === data) return;
-  view.select(data);
+  chart.interaction.select(data);
+  try {
+    view.projectSelection(previous);
+  } catch (error) {
+    chart.interaction.select(previous);
+    throw error;
+  }
   chart.chart.dispatchEvent(nodeEvent(chart, 'selectionchange.orgchart', data, {
     data: data ? snapshotOf(data) : null,
     previous: previous ? snapshotOf(previous) : null
@@ -76,7 +88,7 @@ export function changeSelection(chart: RuntimeChart, data?: OrgChart.NodeData) {
 export function relatedData(chart: RuntimeChart, id: OrgChart.Id, relation: OrgChart.Relation) {
   if (chart.graph) return graphRelations(graphVertex(chart.graph, id), relation).map(peer => snapshotOf(peer.data));
   if (chart.tree) return chart.tree.related(id, relation).map(snapshotOf);
-  const node = renderedNode(chart, id);
+  const node = chart.rendererView?.browser.cardForId?.(id);
   if (!node) throw new RangeError(`Node ID not found: ${id}`);
   const elements = relation === 'parent' ? chart.getParents(node) : chart.getRelatedNodes(node, relation);
   return elements.map(el => snapshotOf(getState(el, 'sourceData')));

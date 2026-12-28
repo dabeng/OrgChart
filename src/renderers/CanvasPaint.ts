@@ -1,4 +1,5 @@
 import { type CanvasPoint } from './CanvasView';
+import { type CardFace, describeSurface, drawParts, overviewCard } from './Drawing';
 
 interface CanvasAvatar {
   image: HTMLImageElement;
@@ -58,14 +59,6 @@ export class CanvasAvatarCache {
     this.visible.clear();
     this.entries.clear();
   }
-}
-
-export interface CanvasFace {
-  title?: string;
-  content?: string;
-  office?: string;
-  avatar?: string;
-  html?: string;
 }
 
 interface CanvasPaintFrame {
@@ -128,25 +121,29 @@ export function canvasCardPainter(ctx: CanvasRenderingContext2D, frame: CanvasPa
   }
 
   function paintCard(x: number, y: number, root: boolean, parent: boolean, selected: boolean, active: boolean,
-    colors: import('../orgchart').NodeStyle | undefined, face: CanvasFace | undefined) {
-    ctx.fillStyle = frame.overview ? line : selected ? colors?.selectedColor ?? focus : active ? colors?.hoverColor ?? highlight :
-      colors?.backgroundColor ?? (root ? head : parent ? branch : paper);
+    colors: import('../orgchart').NodeStyle | undefined, face: CardFace | undefined) {
+    const surface = describeSurface(colors, active, selected);
+    ctx.fillStyle = frame.overview ? line : surface.fill ?? (selected ? focus : active ? highlight : root ? head : parent ? branch : paper);
     if (!face) {
-      ctx.fillRect(x - width / 2, y, width, height);
+      if (frame.overview) {
+        const card = overviewCard(x - width / 2, y, width, height, line);
+        ctx.fillStyle = card.color;
+        ctx.fillRect(card.x, card.y, card.width, card.height);
+      } else ctx.fillRect(x - width / 2, y, width, height);
       return;
     }
     ctx.save();
-    ctx.shadowColor = colors?.shadowColor ?? shadow;
-    ctx.shadowBlur = (colors?.shadowBlur ?? (active ? 8 : 3)) * base.a;
-    ctx.shadowOffsetY = (active ? 4 : 2) * base.d;
-    if (colors?.borderRadius || colors?.borderColor || colors?.borderWidth) {
+    ctx.shadowColor = surface.shadow ?? shadow;
+    ctx.shadowBlur = surface.blur * base.a;
+    ctx.shadowOffsetY = surface.offset * base.d;
+    if (surface.radius || surface.stroke || surface.width) {
       ctx.beginPath();
-      ctx.roundRect(x - width / 2, y, width, height, colors.borderRadius ?? 0);
+      ctx.roundRect(x - width / 2, y, width, height, surface.radius ?? 0);
       ctx.fill();
-      if ((colors.borderWidth ?? (colors.borderColor ? 1 : 0)) > 0) {
+      if (surface.width && surface.width > 0) {
         ctx.shadowColor = 'transparent';
-        ctx.strokeStyle = colors.borderColor ?? line;
-        ctx.lineWidth = colors.borderWidth ?? 1;
+        ctx.strokeStyle = surface.stroke ?? line;
+        ctx.lineWidth = surface.width;
         ctx.setLineDash([]);
         ctx.stroke();
       }
@@ -160,47 +157,39 @@ export function canvasCardPainter(ctx: CanvasRenderingContext2D, frame: CanvasPa
     }
     ctx.fillStyle = colors?.color ?? (root ? headText : text);
     ctx.font = `${colors?.fontWeight ?? 'bold'} ${colors?.fontSize ?? 12}px ${colors?.fontFamily ?? fontFamily}`;
-    const badge = colors?.badge || face.office;
-    const badgeWidth = badge ? Math.min(faceWidth * 0.4, ctx.measureText(badge).width + 8) : 0;
-    const titleY = y + (face.content === undefined ? faceHeight : lineHeight) / 2;
-    const size = Math.min(lineHeight, colors?.avatarSize ?? lineHeight * 0.9);
-    const inset = face.avatar ? size + 4 : 0;
-    if (face.avatar) avatarAt(face.avatar, x - faceWidth / 2 + (parent ? 16 : 0) + inset / 2, titleY, size, colors?.avatarRadius);
-    const rightInset = badgeWidth + (colors?.statusColor ? 12 : 0);
-    const titleWidth = faceWidth - (parent ? 16 : 0) - rightInset - inset;
-    if (colors?.textAlign) ctx.textAlign = colors.textAlign;
-    const offset = ctx.textAlign === 'left' ? -1 : ctx.textAlign === 'right' ? 1 : 0;
-    ctx.fillText(face.title ?? '', x + (parent ? 7 : 0) + (inset - rightInset + offset * titleWidth) / 2, titleY, titleWidth);
-    ctx.textAlign = 'center';
-    if (colors?.statusColor) {
-      ctx.save();
-      ctx.fillStyle = colors.statusColor;
-      ctx.beginPath();
-      ctx.arc(x + faceWidth / 2 - badgeWidth - 6, titleY, 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-    if (parent) {
-      for (let i = -1; i <= 1; i++) ctx.fillRect(x - faceWidth / 2 + 4, titleY - 1 + i * 4, 8, 2);
-    }
-    if (badge) {
-      ctx.save();
-      ctx.font = `10px ${fontFamily}`;
-      ctx.fillStyle = colors?.badgeColor ?? line;
-      const badgeY = colors?.badge ? titleY - lineHeight / 2 : y;
-      ctx.fillRect(x + faceWidth / 2 - badgeWidth, badgeY, badgeWidth, lineHeight);
-      ctx.fillStyle = colors?.badgeTextColor ?? paper;
-      ctx.fillText(badge, x + (faceWidth - badgeWidth) / 2, badgeY + lineHeight / 2, badgeWidth - 4);
-      ctx.restore();
-    }
-    if (face.content !== undefined) {
-      ctx.save();
-      ctx.font = `${colors?.fontWeight ?? 'normal'} ${colors?.fontSize ?? 11}px ${colors?.fontFamily ?? fontFamily}`;
-      ctx.fillStyle = colors?.contentColor ?? (root ? headContent : contentText);
-      ctx.textAlign = colors?.textAlign ?? 'center';
-      ctx.fillText(face.content, x + offset * faceWidth / 2, y + lineHeight * 1.5, faceWidth);
-      ctx.restore();
-    }
+    drawParts(face, colors, faceWidth, faceHeight, lineHeight, parent, value => ctx.measureText(value).width, part => {
+      const left = x - faceWidth / 2 + part.x, top = y + part.y;
+      switch (part.kind) {
+        case 'image': return avatarAt(part.src, left, top, part.size, part.radius);
+        case 'text':
+          if (part.role === 'content') {
+            ctx.font = `${colors?.fontWeight ?? 'normal'} ${colors?.fontSize ?? 11}px ${colors?.fontFamily ?? fontFamily}`;
+            ctx.fillStyle = part.color ?? (root ? headContent : contentText);
+          }
+          ctx.textAlign = part.align;
+          ctx.fillText(part.value, left, top, part.width);
+          ctx.textAlign = 'center';
+          break;
+        case 'status':
+          ctx.save();
+          ctx.fillStyle = part.color;
+          ctx.beginPath();
+          ctx.arc(left, top, part.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          break;
+        case 'parent':
+          for (let i = -1; i <= 1; i++) ctx.fillRect(left, top - 1 + i * 4, 8, 2);
+          break;
+        case 'badge':
+          ctx.font = `10px ${fontFamily}`;
+          ctx.fillStyle = part.fill ?? line;
+          ctx.fillRect(left, top, part.width, part.height);
+          ctx.fillStyle = part.color ?? paper;
+          ctx.fillText(part.value, left + part.width / 2, top + part.height / 2, part.width - 4);
+          break;
+      }
+    });
     ctx.restore();
   }
   return { paintCard, line, text };

@@ -2,6 +2,50 @@ import type OrgChart = require('../orgchart');
 import { type RuntimeChart } from '../core/ChartState';
 import { type ResolvedOptions } from '../core/Options';
 import { familyColumns } from '../models/LayoutRules';
+import { findAll, getState } from '../core/Elements';
+import { isFamilySource } from '../models/TreeData';
+
+export function applyFamilyVisibility(chart: RuntimeChart) {
+  const rows = chart.tree?.family, view = chart.tree?.groupsView;
+  if (!chart.chart || !rows || !view) return;
+  const { path, hiddenPeers } = view.visibility;
+  for (const el of findAll(chart.chart, '.family-filtered')) el.classList.remove('hidden', 'family-filtered');
+  for (const el of findAll(chart.chart, '.family-isolated')) el.classList.remove('isAncestorsCollapsed', 'family-isolated');
+  function hide(el?: Element | null) {
+    if (el && !el.classList.contains('hidden')) el.classList.add('hidden', 'family-filtered');
+  }
+  function visit(groups: OrgChart.NodeData[][], depth: number) {
+    const owner = path[depth];
+    for (const group of groups) {
+      for (const member of group) {
+        const card = chart.nodeIndex.get(member);
+        const wrapper = card?.closest('.hierarchy');
+        if (hiddenPeers.has(member) || (owner && !group.includes(owner))) {
+          hide(wrapper);
+          continue;
+        }
+        if (owner && depth < path.length - 1) {
+          if (member !== owner && group.length !== 2) hide(wrapper);
+          else hide(card);
+          if (member !== owner) {
+            if (wrapper) for (const layer of findAll(wrapper, ':scope > .nodes')) {
+              if (getState(layer, 'parentData') === member) hide(layer);
+            }
+            continue;
+          }
+        } else if (owner) wrapper?.classList.add('isAncestorsCollapsed', 'family-isolated');
+        if (member.children?.length && isFamilySource(member.children)) visit(member.children, depth + 1);
+      }
+    }
+  }
+  visit(rows, 0);
+  for (const layer of findAll(chart.chart, '.nodes.family-stack, .nodes.compact-family')) {
+    const children = getState(layer, 'parentData')?.children;
+    if (children && isFamilySource(children)) placeFamilyGroups(chart, layer, children);
+  }
+  chart.refreshNodeControls();
+  chart.scheduleMinimapUpdate(true);
+}
 
 // A couple shares one hierarchy element, while larger families have one per partner.
 export function placeFamilyGroups(chart: RuntimeChart, layer: HTMLElement, groups: OrgChart.NodeData[][]) {

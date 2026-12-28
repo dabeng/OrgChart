@@ -1,7 +1,6 @@
 import { type CanvasHit } from './CanvasHitTest';
-import { type GraphModel, type GraphVertex, type GraphPoint } from './GraphGeometry';
-import { CanvasScene, type CanvasNode, type CanvasBox } from './CanvasLayout';
-import { type CanvasLayer } from './CanvasRenderer';
+import { type GraphModel, type GraphVertex, type GraphPoint } from '../layout/GraphGeometry';
+import { LayoutScene, type LayoutNode, type LayoutBox } from '../layout/LayoutEngine';
 import { type CanvasPoint, clampValue } from './CanvasView';
 
 interface CanvasDrop {
@@ -18,18 +17,18 @@ interface CanvasInteractionInput {
   signal: AbortSignal;
   graph?: GraphModel;
   familyCount: number;
-  scene: CanvasScene;
+  scene: LayoutScene;
   options: Pick<import('../orgchart').Options, 'graphClipboard' | 'graphDraggable' | 'draggable' | 'sortableSiblings'> & { nodeId: string };
-  multi: Set<CanvasNode>;
-  layer: CanvasLayer;
+  multi: ReadonlySet<LayoutNode>;
   editingControl: string;
   markerColor: string;
-  layout(): CanvasBox;
+  layout(): LayoutBox;
   textLayer(): HTMLElement | undefined;
-  selected(): CanvasNode | undefined;
-  select(node?: CanvasNode): void;
+  selected(): LayoutNode | undefined;
+  select(node?: LayoutNode): void;
   selectIds(ids: string[]): void;
   graphSelection(root: HTMLElement): HTMLElement[];
+  markSelection(item: HTMLElement, selected: boolean): void;
   graphVertex(graph: GraphModel, id: string): GraphVertex;
   notifyMove(type: string, vertex: GraphVertex, x: number, y: number, blocked: boolean): void;
   isElementNode(value: EventTarget | null): value is Element;
@@ -40,11 +39,11 @@ interface CanvasInteractionInput {
   redraw(previous: CanvasPoint, anchorX: number): void;
   positionOverlay(element: HTMLElement, hit: CanvasHit, inset: number): void;
   destination(source: CanvasHit, event: PointerEvent): CanvasDrop | undefined;
-  drop(source: CanvasHit, drop: CanvasDrop, startLayout: CanvasBox): void;
+  drop(source: CanvasHit, drop: CanvasDrop, startLayout: LayoutBox): void;
 }
 
 export function bindCanvasInteraction(input: CanvasInteractionInput) {
-  const { view, controls, signal, graph, scene, options, multi, layer, editingControl, select, selectIds,
+  const { view, controls, signal, graph, scene, options, multi, editingControl, select, selectIds,
     graphSelection, graphVertex, isElementNode, pointerPoint, hitAt, project, hover, redraw, positionOverlay, destination } = input;
   const { members } = scene;
   function on<K extends keyof HTMLElementEventMap>(type: K, listener: (event: HTMLElementEventMap[K]) => void,
@@ -64,7 +63,7 @@ export function bindCanvasInteraction(input: CanvasInteractionInput) {
         if (!boxes.has(box)) {
           selectIds([]);
           select();
-          for (const item of boxes) item.classList.remove('selected');
+          for (const item of boxes) input.markSelection(item, false);
         }
         return;
       }
@@ -72,24 +71,25 @@ export function bindCanvasInteraction(input: CanvasInteractionInput) {
       if ((box || hit) && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();
         event.stopImmediatePropagation();
+        const next = new Set(multi);
         const selected = input.selected();
         if (selected) {
-          multi.add(selected);
+          next.add(selected);
           select();
         }
         if (box && !boxes.delete(box)) boxes.add(box);
-        if (box && !boxes.has(box)) box.classList.remove('selected');
-        for (const item of boxes) item.classList.add('selected');
-        if (hit && !multi.delete(hit.node)) multi.add(hit.node);
-        layer.forceUpdate();
+        if (box && !boxes.has(box)) input.markSelection(box, false);
+        for (const item of boxes) input.markSelection(item, true);
+        if (hit && !next.delete(hit.node)) next.add(hit.node);
+        selectIds(Array.from(next, node => String(node[options.nodeId])));
       } else if (!hit || !multi.has(hit.node) || !options.graphDraggable) {
         selectIds([]);
-        for (const item of boxes) item.classList.remove('selected');
+        for (const item of boxes) input.markSelection(item, false);
       }
     }, true);
     on('keydown', event => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
-        for (const item of graphSelection(view)) item.classList.remove('selected');
+        for (const item of graphSelection(view)) input.markSelection(item, false);
         selectIds([]);
         select();
       }
@@ -100,7 +100,7 @@ export function bindCanvasInteraction(input: CanvasInteractionInput) {
     type Drag = { id: number; vertex?: GraphVertex; start: { x: number; y: number };
       origins: Map<GraphVertex, GraphPoint>; boxes: Map<HTMLElement, GraphPoint>;
       minX: number; minY: number; maxX: number; maxY: number;
-      layout: CanvasBox; dx: number; dy: number; moved: boolean; blocked: boolean };
+      layout: LayoutBox; dx: number; dy: number; moved: boolean; blocked: boolean };
     let drag: Drag | undefined, frame: number | undefined;
     function notify(type: string, current: Drag) {
       for (const [vertex, [x, y]] of current.origins) {
@@ -187,7 +187,7 @@ export function bindCanvasInteraction(input: CanvasInteractionInput) {
       if (!current.moved) {
         if (commit) {
           selectIds([]);
-          for (const box of current.boxes.keys()) box.classList.remove('selected');
+          for (const box of current.boxes.keys()) input.markSelection(box, false);
           select(current.vertex?.data);
         }
         return;
@@ -219,7 +219,7 @@ export function bindCanvasInteraction(input: CanvasInteractionInput) {
     Object.assign(marker.style, { position: 'absolute', pointerEvents: 'none', display: 'none',
       boxSizing: 'border-box', zIndex: '2', color: input.markerColor });
     view.appendChild(marker);
-    let drag: { source: CanvasHit; layout: CanvasBox; id: number; x: number; y: number; moved: boolean } | undefined;
+    let drag: { source: CanvasHit; layout: LayoutBox; id: number; x: number; y: number; moved: boolean } | undefined;
     function cancel() {
       marker.style.display = 'none';
       if (drag && view.hasPointerCapture(drag.id)) view.releasePointerCapture(drag.id);

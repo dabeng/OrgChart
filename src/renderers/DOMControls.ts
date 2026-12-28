@@ -10,19 +10,19 @@ import { type Branches, type NodeAction } from '../core/Options';
 import { usesCompactLayout } from '../models/LayoutRules';
 import { cloneDatasource } from '../models/TreeData';
 import { requireTree } from '../core/TreeAdapter';
-import { setSideArrow } from '../renderers/DOMFamily';
-import { domNodes, renderedNode } from '../renderers/DOMNodes';
+import { applyFamilyVisibility, setSideArrow } from './DOMFamily';
+import { renderedNode } from './DOMNodes';
 
 export function toggleDomFamily(chart: RuntimeChart, target: HTMLElement | OrgChart.Id, relation: 'parent' | 'siblings',
   hide: boolean, direction?: 'left' | 'right') {
-  const view = chart.domFamily?.groupsView;
+  const view = chart.tree?.groupsView;
   const card = renderedNode(chart, target);
   if (!view || !card || card.closest('.hidden')) return;
   view.change(getState(card, 'sourceData'), relation, hide, direction);
-  view.apply(chart);
+  applyFamilyVisibility(chart);
 }
 
-export const visibilityMethods = {
+export const controlMethods = {
   hideParentEnd: function (event: NodeAction) {
     const nativeEvent = event.originalEvent || event;
     const animatedNodeElement = getElement(event.animatedNode || nativeEvent.animatedNode || nativeEvent.target);
@@ -36,9 +36,6 @@ export const visibilityMethods = {
     }
   },
   // recursively hide the ancestor node and sibling nodes of the specified node
-  hideParent: function (nodeEl: HTMLElement | OrgChart.Id) {
-    return (this.rendererView?.nodes ?? domNodes).hideParent.call(this, nodeEl);
-  },
   showParentEnd: function (event: NodeAction) {
     const nativeEvent = event.originalEvent || event;
     const animatedNodeElement = getElement(event.animatedNode || nativeEvent.animatedNode || nativeEvent.target);
@@ -50,9 +47,6 @@ export const visibilityMethods = {
     this.refreshNodeControls(nodeElement);
   },
   // show the parent node of the specified node
-  showParent: function (nodeEl: HTMLElement | OrgChart.Id) {
-    return (this.rendererView?.nodes ?? domNodes).showParent.call(this, nodeEl);
-  },
   stopAjax: function (nodeLevelEl: Element) {
     const nodeLevelElement = getElement(nodeLevelEl);
     let chartElement;
@@ -94,9 +88,6 @@ export const visibilityMethods = {
     this.refreshNodeControls(nodeElement);
   },
   // recursively hide the descendant nodes of the specified node
-  hideChildren: function (nodeEl: HTMLElement | OrgChart.Id) {
-    return (this.rendererView?.nodes ?? domNodes).hideChildren.call(this, nodeEl);
-  },
   //
   showChildrenEnd: function (event: NodeAction) {
     const nativeEvent = event.originalEvent || event;
@@ -111,9 +102,6 @@ export const visibilityMethods = {
     this.refreshNodeControls(nodeElement);
   },
   // show the children nodes of the specified node
-  showChildren: function (nodeEl: HTMLElement | OrgChart.Id) {
-    return (this.rendererView?.nodes ?? domNodes).showChildren.call(this, nodeEl);
-  },
   //
   hideSiblingsEnd: function (event: NodeAction) {
     const orgChart = this;
@@ -183,9 +171,6 @@ export const visibilityMethods = {
     }
   },
   // hide the sibling nodes of the specified node
-  hideSiblings: function (nodeEl: HTMLElement | OrgChart.Id, direction?: 'left' | 'right') {
-    return (this.rendererView?.nodes ?? domNodes).hideSiblings.call(this, nodeEl, direction);
-  },
   //
   showSiblingsEnd: function (event: NodeAction) {
     const nativeEvent = event.originalEvent || event;
@@ -209,9 +194,6 @@ export const visibilityMethods = {
     }
   },
   // show the sibling nodes of the specified node
-  showSiblings: function (nodeEl: HTMLElement | OrgChart.Id, direction?: 'left' | 'right') {
-    return (this.rendererView?.nodes ?? domNodes).showSiblings.call(this, nodeEl, direction);
-  },
   // start up loading status for requesting new nodes
   startLoading: function (edgeEl: HTMLElement) {
     const edgeElement = getElement(edgeEl);
@@ -436,9 +418,11 @@ export const visibilityMethods = {
       return childEl.classList && childEl.classList.contains('rightEdge');
     }) || null;
 
-    const groups = this.domFamily?.groupsView;
+    const groups = this.tree?.groupsView;
     if (opts.toggleSiblingsResp && groups) {
       const member = getState(nodeElement, 'sourceData');
+      // Canvas positions the shared controls using a layout snapshot, not a family member.
+      if (this.nodeIndex.get(member) !== nodeElement) return;
       if (leftEdgeElement) setSideArrow(leftEdgeElement, true, groups.sideVisible(member, true), opts.icons);
       if (rightEdgeElement) setSideArrow(rightEdgeElement, false, groups.sideVisible(member, false), opts.icons);
     } else if (opts.toggleSiblingsResp && (typeof opts.ajaxURL === 'undefined' || (siblingsContainerElement && getState(siblingsContainerElement, 'siblingsLoaded')))) {
@@ -594,7 +578,7 @@ export const visibilityMethods = {
     }
 
     const data = getState(nodeElement, 'sourceData');
-    if ((this.tree || this.domFamily) && data && this.nodeIndex.get(data) === nodeElement) {
+    if (this.tree && data && this.nodeIndex.get(data) === nodeElement) {
       changeSelection(this, data);
     } else {
       findAll(chartElement, '.focused').forEach(el => el.classList.remove('focused'));
@@ -736,10 +720,12 @@ export const visibilityMethods = {
     const edgeElement = getElement(event.edge || nativeEvent.target);
     const opts = this.options;
     const siblingsState = this.getNodeState(nodeElement, 'siblings');
-    const groups = this.domFamily?.groupsView;
+    const groups = this.tree?.groupsView;
     if (opts.toggleSiblingsResp && groups && edgeElement) {
+      const member = getState(nodeElement, 'sourceData');
+      if (this.nodeIndex.get(member) !== nodeElement) return;
       const left = edgeElement.classList.contains('leftEdge');
-      const visible = groups.sideVisible(getState(nodeElement, 'sourceData'), left);
+      const visible = groups.sideVisible(member, left);
       if (visible === undefined) return;
       const direction = left ? 'left' : 'right';
       if (visible) {
@@ -811,7 +797,7 @@ export const visibilityMethods = {
     }
 
     compactNodeEl.classList.remove('looseMode');
-    (this.tree ?? this.domFamily)?.recordCollapse(compactNodeEl, true);
+    this.tree?.recordCollapse(compactNodeEl, true);
     const familyContainer = getChildNodesContainer(compactNodeEl);
     if (familyContainer && familyContainer.classList.contains('compact-family')) {
       familyContainer.classList.add('hidden');
@@ -820,7 +806,7 @@ export const visibilityMethods = {
       familyContainer ? findAll(familyContainer, '.looseMode') : []
     );
     nestedLooseModeElements.forEach((nestedLooseModeEl) => {
-      (this.tree ?? this.domFamily)?.recordCollapse(nestedLooseModeEl, true);
+      this.tree?.recordCollapse(nestedLooseModeEl, true);
       const nestedBackToCompactSymbolElement = childrenOf(nestedLooseModeEl).find(function (childEl) {
         return childEl.classList && childEl.classList.contains('backToCompactSymbol');
       }) || null;
@@ -866,7 +852,7 @@ export const visibilityMethods = {
     }
 
     compactNodeEl.classList.add('looseMode');
-    (this.tree ?? this.domFamily)?.recordCollapse(compactNodeEl, false);
+    this.tree?.recordCollapse(compactNodeEl, false);
     const familyContainer = getChildNodesContainer(compactNodeEl);
     if (familyContainer && familyContainer.classList.contains('compact-family')) {
       familyContainer.classList.remove('hidden');
@@ -924,7 +910,7 @@ export const visibilityMethods = {
     const nativeEvent = event.originalEvent || event;
     const toggleBtnEl = event.toggleButton || getElement(nativeEvent.target);
     const descendantWrapperElement = toggleBtnEl && toggleBtnEl.parentElement
-      ? this.domFamily ? getChildNodesContainer(toggleBtnEl.parentElement) : toggleBtnEl.parentElement.nextElementSibling : null;
+      ? this.tree?.family ? getChildNodesContainer(toggleBtnEl.parentElement) : toggleBtnEl.parentElement.nextElementSibling : null;
     let descendantNodeElements;
     let childNodeElements;
 
@@ -940,7 +926,7 @@ export const visibilityMethods = {
     toggleBtnEl.classList.toggle(this.options.icons.collapsed);
     toggleBtnEl.classList.toggle(this.options.icons.expanded);
     const expanding = descendantWrapperElement.classList.contains('hidden') || descendantNodeElements[0]?.classList.contains('slide-up');
-    if (toggleBtnEl.parentElement) (this.tree ?? this.domFamily)?.recordCollapse(toggleBtnEl.parentElement, !expanding);
+    if (toggleBtnEl.parentElement) this.tree?.recordCollapse(toggleBtnEl.parentElement, !expanding);
     if (expanding) {
       descendantWrapperElement.classList.remove('hidden');
       this.repaint(childNodeElements[0]);

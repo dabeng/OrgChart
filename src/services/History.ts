@@ -1,6 +1,6 @@
 import type { RuntimeChart } from '../core/ChartState';
 import type OrgChart = require('../orgchart');
-import { applyPatch, inversePatch, notifyChanges, publishChanges, type Change } from '../core/Changes';
+import { applyPatch, inversePatch, notifyChanges, projectChanges, publishChanges, type Change } from '../core/Changes';
 import { resolveRecord } from '../core/NodeRef';
 import { applyTreeDelta, captureTreeEdit, patchInTree, roots, type TreeAction, type TreeDelta } from './TreeHistory';
 import { applyGraphDelta, graphDelta, type GraphDelta } from './GraphHistory';
@@ -64,10 +64,10 @@ export function commitGraph(chart: RuntimeChart, data: OrgChart.GraphData) {
   // Placement is known only after measuring the new cards. Do not record or
   // notify a blocked paste, and keep the current engine and its listeners.
   replaceGraph(chart, data);
-  chart.rendererView.applyChanges(detail);
-  if (chart.chart.classList.contains('graph-placement-blocked')) {
+  projectChanges(chart, detail);
+  if (chart.interaction.placementBlocked) {
     replaceGraph(chart, before);
-    chart.rendererView.applyChanges(detail);
+    projectChanges(chart, detail);
     return false;
   }
   if (chart.edits && !chart.edits.busy && chart.graph) {
@@ -150,7 +150,7 @@ function replayStructure(chart: RuntimeChart, commands: Command[]) {
   if (graph && chart.graph) {
     replaceGraph(chart, graph);
   } else {
-    const model = chart.tree ?? chart.domFamily;
+    const model = chart.tree;
     if (!model) throw new TypeError('Expected a tree during replay');
     model.restore(tree as Branches);
   }

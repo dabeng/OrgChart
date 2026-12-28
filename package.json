@@ -31,6 +31,8 @@
   "scripts": {
     "test": "gulp test",
     "test:types": "gulp type-tests",
+    "test:package": "gulp compile && gulp css && node scripts/check-package.mjs",
+    "benchmark": "gulp addAssets && node scripts/benchmark.mjs",
     "compile": "gulp compile",
     "unit-tests": "gulp unit-tests",
     "integration-tests": "gulp integration-tests",

@@ -1,3 +1,4 @@
+import { applyFamilyVisibility } from './DOMFamily';
 import type OrgChart = require('../orgchart');
 import { type ActiveChart } from '../core/ChartState';
 import { childrenOf, findAll, getChildNodesContainer, getDocument, getState, setState } from '../core/Elements';
@@ -11,7 +12,7 @@ import { prepareNodeData } from '../core/TreeAdapter';
 export function projectMove(chart: ActiveChart, node: OrgChart.NodeData, target: OrgChart.NodeData, position?: OrgChart.SiblingPosition) {
   const family = chart.tree?.family;
   if (family) {
-    const selected = chart.rendererView?.selection();
+    const selected = chart.interaction.selection();
     const layer = chart.chart.querySelector<HTMLElement>(':scope > .nodes');
     if (!layer) throw new Error('Missing family chart layer');
     prepareNodeData(family, true);
@@ -19,7 +20,7 @@ export function projectMove(chart: ActiveChart, node: OrgChart.NodeData, target:
     chart.nodeIndex = new WeakMap();
     chart.buildHierarchy(layer, family);
     if (selected) chart.nodeIndex.get(selected)?.classList.add('focused');
-    chart.tree?.groupsView?.apply(chart);
+    applyFamilyVisibility(chart);
     return;
   }
   const card = chart.nodeIndex.get(node), zone = chart.nodeIndex.get(target);
@@ -58,7 +59,7 @@ export function projectStructure(chart: ActiveChart, card: HTMLElement, action: 
   const parent = chart.getParent(card);
   const parentData = parent && getState(parent, 'sourceData');
   if (position && Array.isArray(inserted)) return insertSiblings(chart, card, inserted, position);
-  if (chart.domFamily || chart.options.compact || chart.chart.querySelector('.node.compact')) {
+  if (chart.tree?.family || chart.options.compact || chart.chart.querySelector('.node.compact')) {
     if (action === 'children') return rebuildFromData(chart, node);
     if (action === 'remove') return rebuildFromData(chart, null, null, parentData);
     if (inserted && !Array.isArray(inserted)) return rebuildFromData(chart, inserted, parent ? null : chart.datasource);
@@ -176,8 +177,6 @@ export function rebuildFromData(orgChart: ActiveChart, expandedData?: DataBranch
     const hierarchy = nodeElement.closest('.hierarchy');
     expansionStates.set(getState(nodeElement, 'sourceData'), {
       visible: orgChart.getNodeState(nodeElement).visible,
-      focused: nodeElement.classList.contains('focused'),
-      selected: nodeElement.classList.contains('selected'),
       controls: nodeElement.classList.contains('controls-active'),
       hidden: nodeElement.classList.contains('hidden'),
       hierarchyHidden: hierarchy && hierarchy.classList.contains('hidden'),
@@ -260,8 +259,8 @@ export function rebuildFromData(orgChart: ActiveChart, expandedData?: DataBranch
     const state = expansionStates.get(nodeData);
     const expanded = nodeData === expandedData || (state && state.expanded);
     if (state) {
-      nodeElement.classList.toggle('focused', state.focused);
-      nodeElement.classList.toggle('selected', state.selected);
+      if (orgChart.interaction.selected === nodeData) nodeElement.classList.add('focused');
+      if (orgChart.interaction.graphNodes.has(nodeData)) nodeElement.classList.add('selected');
       nodeElement.classList.toggle('hidden', state.hidden);
       const hierarchy = nodeElement.closest('.hierarchy');
       if (hierarchy) {

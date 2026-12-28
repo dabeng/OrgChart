@@ -1,34 +1,29 @@
 import type OrgChart = require('../orgchart');
 import { type RuntimeChart } from './ChartState';
 import {
-  createTriggeredEvent, findAll, getDocument, getState, getWindow, isElementNode, isHtmlElement,
-  isListDatasource, setState
+  createTriggeredEvent, findAll, getDocument, getState, getWindow, setState
 } from './Elements';
-import { changeSelection, nodeEvent } from './NodeRef';
-import { mergeChartOptions, nativeOf, type TransitionCancel } from './Options';
+import { changeGraphSelection, nodeEvent } from './NodeRef';
+import { mergeChartOptions, type TransitionCancel } from './Options';
 import { bindClipboard } from '../interactions/Clipboard';
 import { bindContextMenu } from '../interactions/ContextMenu';
 import { setupNavigation } from '../interactions/Navigation';
 import { graphVertex, makeGraph } from '../models/GraphData';
 import { snapshotOf } from '../models/Hierarchy';
-import { cloneDatasource, familyRows, isFamilySource, isPlainObject, normalizeDatasource } from '../models/TreeData';
-import { createTreeModel, prepareNodeData } from './TreeAdapter';
-import { canvasLibrary, canvasTemplate, mountCanvasTree } from '../renderers/CanvasMount';
+import { isFamilySource } from '../models/TreeData';
+import { createTreeModel } from './TreeAdapter';
+import { rendererFactory } from '../renderers/RendererFactory';
 import { clampValue } from '../renderers/CanvasView';
-import { renderGraph } from '../renderers/DOMGraph';
-import { domRenderer, restoreDomViewport } from '../renderers/DOMRenderer';
 import { replay } from '../services/History';
+import { releaseNotes } from '../renderers/SelectionProjection';
 
 function releaseChart(orgChart: RuntimeChart) {
-  orgChart.disposeNavigation?.();
-  orgChart.stopAnimation?.();
-  orgChart.disposeNavigation = orgChart.stopAnimation = undefined;
+  orgChart.interaction.detach();
   const loads = orgChart.childLoads;
   orgChart.childLoads = undefined;
   loads?.forEach(load => load.controller.abort());
   orgChart.rendererView?.destroy();
   orgChart.rendererView = undefined;
-  orgChart.canvasTree = undefined;
   orgChart.disposeContextMenu?.();
   orgChart.disposeClipboard?.();
   orgChart.disposeClipboard = undefined;
@@ -78,74 +73,44 @@ export const lifecycleMethods = {
     if (typeof options.history === 'number' && (!Number.isSafeInteger(options.history) || options.history < 1)) {
       throw new RangeError('history must be a boolean or a positive integer');
     }
-    if (options.renderer !== 'dom' && options.renderer !== 'canvas') throw new RangeError('renderer must be dom or canvas');
+    const factory = rendererFactory(options.renderer);
     const graph = makeGraph(options.data, options);
-    const normalizedData = options.renderer === 'canvas' && isListDatasource(options.data)
-      ? this.buildJsonDS(options.data.firstElementChild) : normalizeDatasource(options.data, options.nodeId);
-    const ui = options.renderer === 'canvas' ? canvasLibrary() : undefined;
-    const previous = this.tree ?? this.domFamily;
+    const normalizedData = factory.normalize(this, options);
+    const previous = this.tree;
     const switching = (graph ? this.graph : previous) && normalizedData === this.datasource && options.renderer !== this.options.renderer
       && options.visibleLevel === this.options.visibleLevel && options.nodeId === this.options.nodeId;
     const states = switching ? previous?.collapsed : undefined;
     const viewport = switching && this.chartContainer
-      ? this.rendererView?.capture(this.chartContainer.getBoundingClientRect()) : undefined;
+      ? this.rendererView?.capture() : undefined;
     if (viewport) viewport.scale = clampValue(viewport.scale, options.zoomoutLimit, options.zoominLimit);
-    const family = ui && Array.isArray(normalizedData) && isFamilySource(normalizedData)
-      ? familyRows(cloneDatasource(normalizedData, states, viewport), 1, undefined, options.nodeId) : undefined;
     const clipboardEnabled = graph && (options.graphClipboard ?? options.graphDraggable === true);
     const multiIds = switching && clipboardEnabled && this.chart
-      ? this.rendererView?.multiIds() ?? [] : [];
+      ? this.interaction.graphIds(this.options.nodeId) : [];
     if (switching && graph && this.graph) {
       for (const [id, vertex] of graph.byId) vertex.collapsed = graphVertex(this.graph, id).collapsed;
       if (viewport?.selected) viewport.selected = graph.byId.get(String(viewport.selected[options.nodeId]))?.data;
     }
-    if (ui && !graph && !family && !isPlainObject(normalizedData)) {
-      throw new TypeError('Canvas requires a tree, grouped family rows or graph data');
-    }
-    if (ui) {
-      if (!['t2b', 'b2t', 'l2r', 'r2l'].includes(options.direction)) throw new RangeError('Invalid Canvas direction');
-      if (options.canvasAutoSize && !getWindow().ResizeObserver) throw new Error('canvasAutoSize requires ResizeObserver');
-      if (options.canvasTemplateMode !== undefined && !['auto', 'native', 'html'].includes(options.canvasTemplateMode)) {
-        throw new TypeError('Expected auto, native or html for canvasTemplateMode');
-      }
-      if (options.canvasTemplateMode === 'native' && options.createNode) throw new TypeError('createNode requires HTML cards');
-      const unsupported = (['graphDraggable', 'graphClipboard', 'edgeTypes'] as const)
-        .filter(key => options[key] && !graph);
-      if (unsupported.length) throw new TypeError('Unsupported Canvas options: ' + unsupported.join(', '));
-    }
-    const template = !ui ? undefined : graph ? graph.order.length ? canvasTemplate(options, graph.order[0].data) : undefined :
-      family ? canvasTemplate(options, family[0][0]) :
-      ui && isPlainObject(normalizedData) ? canvasTemplate(options, normalizedData) : undefined;
-    // Canvas reads the caller's tree directly. The DOM builder annotates its own copy.
-    const reuseOwned = !ui && !this.canvasTree && normalizedData === this.datasource;
-    const data = graph?.data ?? family ?? (ui || reuseOwned ? normalizedData : cloneDatasource(normalizedData, states, viewport));
-    // A UL is converted into owned records below, even when the element itself was reused.
-    const borrowed = !reuseOwned && data === normalizedData && isPlainObject(data);
+    const host = factory.prepare(this, { options, normalizedData, graph, states, viewport });
+    const { data, borrowed } = host;
     options.data = data;
     this.opts = options;
     this.options = options;
     // build the org-chart
     const chartContainerElement = this.chartContainer;
-    let chartElement;
-    let rootElement;
-    let rootNodesContainerElement;
-    let rootHierarchyElement;
-
     if (!options.history) this.edits = undefined;
     else if (!this.edits || (!this.edits.busy && normalizedData !== this.datasource && !switching)) {
       this.edits = { past: [], future: [], busy: false };
     }
     releaseChart(this);
     if (!switching) {
-      this.included = this.matches = undefined;
-      this.picked = undefined;
+      releaseNotes(this);
+      this.interaction.reset();
     }
     this.graph = graph;
     const rows = Array.isArray(data) && isFamilySource(data) && data[0]?.length ? data : undefined;
     this.tree = !graph && (rows || !Array.isArray(data))
       ? createTreeModel(this, states, rows, viewport?.visibility, borrowed) : undefined;
-    this.domFamily = !ui && rows ? this.tree : undefined;
-    chartElement = getDocument().createElement('div');
+    const chartElement = getDocument().createElement('div');
     chartElement.className = 'orgchart' + (this.options.chartClass !== '' ? ' ' + this.options.chartClass : '') + (this.options.direction !== 't2b' ? ' ' + this.options.direction : '');
     setState(chartElement, 'options', this.options);
     if (connector?.color) chartElement.style.setProperty('--oc-line-color', connector.color);
@@ -156,92 +121,17 @@ export const lifecycleMethods = {
     this.touchHandled = false;
     this.touchMoved = false;
     this.touchTargetNode = null;
-    if (ui && (this.tree || graph) && chartContainerElement && !isListDatasource(data)) {
-      this.exportButtonElement?.remove();
-      this.exportButtonElement = null;
-      if (Array.isArray(data) || graph || !this.tree) {
-        this.datasource = data;
-        setState(chartElement, 'datasource', data);
-      } else this.tree.replaceRoot(data);
-      chartElement.classList.add('orgchart-canvas');
-      Object.assign(chartElement.style, { display: 'block', width: '100%', height: '100%', minHeight: '0',
-        padding: '0', margin: '0', overflow: 'hidden', position: 'relative',
-        transform: options.direction === 't2b' ? '' : 'none', touchAction: 'none' });
-      chartContainerElement.appendChild(chartElement);
-      this.canvasTree = mountCanvasTree(this, chartElement, this.tree ?? createTreeModel(this), options, ui, viewport, template);
-      this.rendererView = this.canvasTree;
-      if (this.textLayer) {
-        chartElement.append(this.textLayer);
-        this.rendererView.syncTextLayer();
-      }
-      if (clipboardEnabled) {
-        bindClipboard(this, chartElement, chartContainerElement);
-        this.rendererView.selectIds(multiIds);
-      } else this.clipboard = undefined;
-      if (options.contextMenu) bindContextMenu(this, chartElement, chartContainerElement, options.contextMenu);
-      if (options.minimap) this.attachMinimap();
-      if (options.exportButton) this.attachExportButton();
-      setupNavigation(this);
-      return this;
-    }
-    this.rendererView = domRenderer(this, chartElement);
-    if (!graph) this.bindNodeEvents(chartElement);
-    if (!graph && (this.options.draggable || this.options.sortableSiblings)) {
-      this.bindDragDrop(chartElement);
-    }
-    chartElement.addEventListener('click', event => {
-      const nativeEvent = nativeOf(event);
-      const clickTargetElement = isElementNode(nativeEvent.target) ? nativeEvent.target : null;
-
-      if (!clickTargetElement || !(typeof clickTargetElement.closest === 'function' && clickTargetElement.closest('.node'))) {
-        if (this.chart !== chartElement) return;
-        if (this.tree || this.domFamily || this.graph) changeSelection(this);
-        else findAll(chartElement, '.node.focused').forEach(el => el.classList.remove('focused'));
-        const activeElement = getDocument().activeElement;
-        if (isHtmlElement(activeElement) && chartElement.contains(activeElement) && activeElement.closest('.node')) {
-          activeElement.blur();
-        }
-      }
-    });
-    if (typeof getWindow().MutationObserver !== 'undefined') {
-      this.triggerInitEvent();
-    }
-    const isListElementData = isListDatasource(data);
-    const datasource = isListElementData ? this.buildJsonDS(data.firstElementChild) : data;
-    if (!graph) prepareNodeData(datasource);
-    this.datasource = datasource;
-    setState(chartElement, 'datasource', datasource);
-    this.options.data = datasource;
-    this.opts.data = datasource;
-    if (!graph) {
-      rootNodesContainerElement = getDocument().createElement('ul');
-      rootNodesContainerElement.className = 'nodes';
-      chartElement.appendChild(rootNodesContainerElement);
-      if (!isListElementData && Array.isArray(datasource)) {
-        rootElement = rootNodesContainerElement;
-      } else {
-        rootHierarchyElement = getDocument().createElement('li');
-        rootHierarchyElement.className = 'hierarchy';
-        rootNodesContainerElement.appendChild(rootHierarchyElement);
-        rootElement = rootHierarchyElement;
-      }
-      this.buildHierarchy(rootElement, datasource);
-    }
-
-    if (chartContainerElement) {
-      chartContainerElement.appendChild(chartElement);
-    }
-    if (graph) renderGraph(this, chartElement, graph);
+    this.interaction.select(viewport?.selected);
+    this.rendererView = host.mount(chartElement);
     if (this.textLayer) {
-      this.rendererView.syncTextLayer();
       chartElement.append(this.textLayer);
+      this.rendererView.syncTextLayer();
     }
-    if (graph && chartContainerElement && clipboardEnabled) {
+    if (chartContainerElement && clipboardEnabled) {
       bindClipboard(this, chartElement, chartContainerElement);
-      this.rendererView.selectIds(multiIds);
+      changeGraphSelection(this, multiIds);
     } else this.clipboard = undefined;
     if (chartContainerElement && options.contextMenu) bindContextMenu(this, chartElement, chartContainerElement, options.contextMenu);
-
     // append the export button
     if (this.options.exportButton) {
       if (!this.exportButtonElement || !this.exportButtonElement.parentElement) {
@@ -254,38 +144,26 @@ export const lifecycleMethods = {
       this.exportButtonElement = null;
     }
 
-    if (this.options.pan) {
-      this.bindPan();
-    }
-
-    if (this.options.zoom) {
-      this.bindZoom();
-    }
-
-    if (viewport) restoreDomViewport(this, viewport);
+    host.restore();
     setupNavigation(this);
-    if (this.options.minimap) {
-      this.attachMinimap();
-    }
-
+    if (options.minimap) this.attachMinimap();
     return this;
   },
   resetView: function (fit = false) {
-    this.stopAnimation?.();
+    this.interaction.stopAnimation?.();
     if (!this.rendererView) throw new Error('resetView requires an initialized chart');
     this.rendererView.reset(fit);
   },
   resetCanvasView: function (fit = false) {
-    if (!this.canvasTree) throw new Error('resetCanvasView requires the canvas renderer');
+    if (!this.rendererView || this.options.renderer !== 'canvas') throw new Error('resetCanvasView requires the canvas renderer');
     this.resetView(fit);
   },
   destroy: function (): RuntimeChart {
     releaseChart(this);
+    releaseNotes(this);
     this.edits = undefined;
-    this.included = this.matches = undefined;
-    this.picked = undefined;
+    this.interaction.reset();
     this.tree = undefined;
-    this.domFamily = undefined;
     this.textLayer = undefined;
     this.clipboard = undefined;
     if (this.exportButtonElement) {

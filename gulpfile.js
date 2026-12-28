@@ -22,7 +22,7 @@ const runMocha = (files) => new Promise(function (resolve, reject) {
 });
 const paths = {
   src: 'src',
-  srcTS: 'src/**/*.ts',
+  srcTS: 'src/**/*.{ts,mts,mjs}',
   srcHTML: 'src/**/*.html',
   srcSCSS: 'src/scss/**/*.scss',
   compiledCSS: 'dist/css/orgchart.css',

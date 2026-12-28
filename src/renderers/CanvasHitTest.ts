@@ -1,11 +1,11 @@
-import { type CanvasNode, type CanvasBox, CanvasScene } from './CanvasLayout';
+import { type LayoutNode, type LayoutBox, LayoutScene } from '../layout/LayoutEngine';
 import { type CanvasPoint, clampValue } from './CanvasView';
 import { type NavigationId } from './ChartNavigation';
-import { graphSegments } from './GraphGeometry';
+import { graphSegments } from '../layout/GraphGeometry';
 
-export interface CanvasHit { node: CanvasNode; parent?: CanvasBox; level: number; x: number; y: number; closed: boolean; compact?: boolean }
+export interface CanvasHit { node: LayoutNode; parent?: LayoutBox; level: number; x: number; y: number; closed: boolean; compact?: boolean }
 
-export function canvasCenter(scene: CanvasScene, node: CanvasNode, box: CanvasBox, x = 0, y = 0, path?: CanvasNode[]): CanvasPoint | undefined {
+export function canvasCenter(scene: LayoutScene, node: LayoutNode, box: LayoutBox, x = 0, y = 0, path?: LayoutNode[]): CanvasPoint | undefined {
   const { members, center } = scene;
   const { height, column, row, indent, levelGap } = scene.metrics;
   if (scene.kind !== 'tree') {
@@ -33,17 +33,17 @@ export function canvasCenter(scene: CanvasScene, node: CanvasNode, box: CanvasBo
   return;
 }
 
-export function canvasMarquee(scene: CanvasScene, layout: CanvasBox, a: CanvasPoint, b: CanvasPoint, nodeId: string) {
+export function canvasMarquee(scene: LayoutScene, layout: LayoutBox, a: CanvasPoint, b: CanvasPoint, nodeId: string) {
   const left = Math.min(a.x, b.x), right = Math.max(a.x, b.x);
   const top = Math.min(a.y, b.y), bottom = Math.max(a.y, b.y);
   const { column, height, levelGap, row, indent } = scene.metrics;
   const ids: NavigationId[] = [];
-  function add(node: CanvasNode, x: number, y: number) {
+  function add(node: LayoutNode, x: number, y: number) {
     const id = node[nodeId];
     if (x >= left && x <= right && y >= top && y <= bottom &&
       (typeof id === 'number' || typeof id === 'string')) ids.push(id);
   }
-  function visit(box: CanvasBox, x: number, y: number) {
+  function visit(box: LayoutBox, x: number, y: number) {
     if (x > right || y > bottom || x + box.width < left || y + box.height < top) return;
     add(box.node, x + scene.center(box), y + height / 2);
     for (const child of box.children) visit(child, x + child.x, y + child.y);
@@ -67,7 +67,7 @@ export function canvasMarquee(scene: CanvasScene, layout: CanvasBox, a: CanvasPo
   return ids;
 }
 
-export function canvasHit(scene: CanvasScene, layout: CanvasBox, point: CanvasPoint, labels: boolean): CanvasHit | undefined {
+export function canvasHit(scene: LayoutScene, layout: LayoutBox, point: CanvasPoint, labels: boolean): CanvasHit | undefined {
   const { members, center } = scene;
   const { width, height, gutter, column, row, indent, levelGap } = scene.metrics;
   const contains = (x: number, y: number) => Math.abs(point.x - x) <= width / 2 + gutter &&
@@ -127,7 +127,7 @@ export function canvasHit(scene: CanvasScene, layout: CanvasBox, point: CanvasPo
   }
 }
 
-export function canvasEdgeAt(scene: CanvasScene, point: CanvasPoint, distance: number) {
+export function canvasEdgeAt(scene: LayoutScene, point: CanvasPoint, distance: number) {
   let nearest: import('../orgchart').GraphEdge | undefined;
   for (const [points, edge] of scene.graphTargets) {
     for (const [[x, y], [endX, endY]] of graphSegments(points)) {

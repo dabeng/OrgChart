@@ -1,8 +1,9 @@
 import { type CanvasPoint, type CanvasTransform, CanvasViewport, CanvasProjection, CanvasCards } from './CanvasView';
-import { CanvasScene, type CanvasBox, type CanvasNode } from './CanvasLayout';
+import { LayoutScene, type LayoutBox, type LayoutNode } from '../layout/LayoutEngine';
 import { CanvasAvatarCache, canvasCardPainter } from './CanvasPaint';
-import { graphDash } from './GraphGeometry';
+import { graphDash } from '../layout/GraphGeometry';
 import { drawCanvasScene } from './CanvasConnections';
+import { defaultConnectorWidth } from './Drawing';
 
 // Keep the browser adapter local: Leafer's full display types conflict under strict TS.
 export type LayerSize = { width: number; height: number };
@@ -64,14 +65,14 @@ export class CanvasRenderer {
     return layer;
   }
 
-  paint(ctx: CanvasRenderingContext2D, scene: CanvasScene, layout: CanvasBox, frame: {
+  paint(ctx: CanvasRenderingContext2D, scene: LayoutScene, layout: LayoutBox, frame: {
     connector?: import('../orgchart').ConnectorStyle;
     scale: number; interactive: boolean; overview: boolean; clip?: CanvasPoint & LayerSize;
     faceWidth: number; faceHeight: number; lineHeight: number; fontFamily: string; legendFont: string;
     upright: boolean; jobs?: Promise<void>[]; avatars: CanvasAvatarCache;
     css(name: string, fallback: string): string;
-  }, card: (paint: ReturnType<typeof canvasCardPainter>['paintCard'], labels: boolean, node: CanvasNode,
-    x: number, y: number, level: number, parent?: CanvasBox) => void) {
+  }, card: (paint: ReturnType<typeof canvasCardPainter>['paintCard'], labels: boolean, node: LayoutNode,
+    x: number, y: number, level: number, parent?: LayoutBox) => void) {
     const { scale, interactive, overview, clip, fontFamily, legendFont } = frame;
     const { grid, gutter, width, height } = scene.metrics;
     const { project, unproject, axes } = this.projection;
@@ -102,7 +103,7 @@ export class CanvasRenderer {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.strokeStyle = frame.connector?.color ?? line;
-      ctx.lineWidth = frame.connector?.width ?? 2;
+      ctx.lineWidth = frame.connector?.width ?? defaultConnectorWidth;
       if (frame.connector?.dashed) ctx.setLineDash(graphDash);
       drawCanvasScene(ctx, scene, layout, { connector: frame.connector, left, right, top, bottom, scale, labels, line, text, legendFont },
         (node, x, y, level, parent) => {
@@ -143,7 +144,7 @@ export class CanvasRenderer {
     Object.assign(config.zoom, { disabled: !next.zoom, min: next.zoomoutLimit, max: next.zoominLimit });
   }
 
-  destroy(cards: CanvasCards<CanvasNode>, avatars: CanvasAvatarCache) {
+  destroy(cards: CanvasCards<LayoutNode>, avatars: CanvasAvatarCache) {
     if (this.signal.aborted) return;
     this.lifetime.abort();
     this.theme.disconnect();

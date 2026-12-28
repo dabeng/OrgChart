@@ -1,28 +1,31 @@
 import type OrgChart = require('../orgchart');
 import { type ActiveChart, type ChartRenderer, type RuntimeChart } from '../core/ChartState';
 import { projectMove, projectStructure, rebuildFromData } from './DOMRebuild';
-import { renderGraph } from './DOMGraph';
-import { findAll, getState, getWindow, isVisibleElement } from '../core/Elements';
+import { renderGraph, streamGraphStrokes } from './DOMGraph';
+import { applyFamilyVisibility } from './DOMFamily';
+import { findAll, getState, getWindow, isElementNode, isVisibleElement } from '../core/Elements';
+import { markCard } from '../interactions/Navigation';
+import { bindCardSelection } from '../interactions/Clipboard';
+import { graphSelection, observeLegacySelection } from './SelectionProjection';
 import { type ResolvedOptions } from '../core/Options';
 import { contextTarget } from '../interactions/ContextMenu';
 import { scaleDomChart } from '../interactions/Viewport';
-import { graphVertex } from '../models/GraphData';
-import { snapshotOf } from '../models/Hierarchy';
+import { drawEdge, describeCard } from './Drawing';
 import { childrenOfNode, isFamilySource, treeVisibility, type TreeViewport } from '../models/TreeData';
 import { boundedExportScale, type ExportRegion, vectorChart } from './CanvasExport';
-import { type CanvasNode } from './CanvasLayout';
+import { type LayoutNode } from '../layout/LayoutEngine';
 import { clampValue, type CanvasPoint } from './CanvasView';
 import { animateChart } from './ChartNavigation';
-import { domNodes, prepareDomCard } from './DOMNodes';
+import { domNodes, prepareDomCard, renderedNode } from './DOMNodes';
 import { applyChartTransform, cardRect, getChartTransform } from './DOMViewport';
 import { renderMinimapNodes } from '../services/Minimap';
 
 import { htmlRenderer } from '../services/Dependencies';
 // Transfer a card's center relative to the container, not the renderer-specific translation.
 function captureDomViewport(chart: RuntimeChart, container: DOMRect): TreeViewport | undefined {
-  const model = chart.tree ?? chart.domFamily;
+  const model = chart.tree;
   if (!chart.chart || (!model && !chart.graph)) return;
-  const selected = chart.chart.querySelector<HTMLElement>('.node.focused');
+  const selected = chart.interaction.selected && chart.nodeIndex.get(chart.interaction.selected);
   const visibility = treeVisibility();
   if (model?.groupsView && model.family) {
     const current = model.groupsView.visibility;
@@ -57,16 +60,16 @@ function captureDomViewport(chart: RuntimeChart, container: DOMRect): TreeViewpo
     visibility, scale: getChartTransform(chart.chart).scale,
     x: rect.left + rect.width / 2 - container.left,
     y: rect.top + rect.height / 2 - container.top,
-    selected: selected ? getState(selected, 'sourceData') : undefined,
+    selected: chart.interaction.selected,
     anchorSelection: anchor === selected
   };
 }
 
 export function restoreDomViewport(chart: RuntimeChart, state: TreeViewport) {
-  const model = chart.tree ?? chart.domFamily;
+  const model = chart.tree;
   if (!chart.chart || !chart.chartContainer || (!model && !chart.graph)) return;
   const { path, filtered, hiddenPeers } = state.visibility;
-  model?.groupsView?.apply(chart);
+  applyFamilyVisibility(chart);
   for (const parent of filtered) {
     const peers = childrenOfNode(parent);
     const first = peers.findIndex(peer => !hiddenPeers.has(peer));
@@ -87,7 +90,7 @@ export function restoreDomViewport(chart: RuntimeChart, state: TreeViewport) {
     chart.nodeIndex.get(path[i])?.closest('.hierarchy')?.classList.add('isAncestorsCollapsed');
   }
   const selected = state.selected && chart.nodeIndex.get(state.selected);
-  if (selected) chart.rendererView?.select(state.selected);
+  if (selected) chart.rendererView?.projectSelection();
   const root = chart.graph?.order[0]?.data ?? model?.groupsView?.top() ?? path[path.length - 1] ?? model?.root();
   const anchor = state.anchorSelection && selected ? selected : root && chart.nodeIndex.get(root);
   if (!anchor) return;
@@ -132,8 +135,62 @@ async function domSnapshot(sourceChartElement: HTMLElement, options: ResolvedOpt
 }
 
 export function domRenderer(chart: RuntimeChart, view: HTMLDivElement): ChartRenderer {
+  const stopSelection = observeLegacySelection(chart, view);
+  function refreshMarks(reflow: boolean) {
+    for (const node of findAll(view, '.node[id]')) markCard(chart, node, node.id);
+    const included = chart.interaction.included;
+    if (reflow) for (const edge of findAll(view, '.graph-lines path[data-from][data-to]')) {
+      edge.classList.toggle('oc-filtered', !!included && (!included.has(edge.dataset.from!) || !included.has(edge.dataset.to!)));
+    }
+    chart.scheduleMinimapUpdate(true);
+  }
   return {
     nodes: domNodes,
+    browser: {
+      cardForId: id => renderedNode(chart, id),
+      requireElements() {},
+      snapshot: (token, region) => domSnapshot(view, chart.options, token, region),
+      bindClipboardPointer: () => bindCardSelection(chart, view),
+      syncAccessibility: () => refreshMarks(true),
+      captureMenu: false,
+      menuTarget: (_, target) => contextTarget(chart, target),
+      observeOverview(refresh) {
+        if (typeof getWindow().MutationObserver === 'undefined') return;
+        const controls = '.edge, .toggleBtn, .backToCompactSymbol, .backToLooseSymbol';
+        const layoutClasses = (value: string | null) => (value || '').split(/\s+/).filter(name =>
+          name && !['controls-active', 'focused', 'allowedDrop', 'currentDropTarget'].includes(name)).sort().join(' ');
+        const observer = new (getWindow().MutationObserver)(mutations => {
+          if (mutations.some(mutation => {
+            if (mutation.type === 'childList') return [...mutation.addedNodes, ...mutation.removedNodes]
+              .some(node => !isElementNode(node) || !node.matches(controls));
+            return isElementNode(mutation.target) && !mutation.target.matches(controls) &&
+              layoutClasses(mutation.oldValue) !== layoutClasses(mutation.target.getAttribute('class'));
+          })) refresh();
+        });
+        observer.observe(view, { childList: true, subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ['class'] });
+        return observer;
+      },
+      renderOverview(content) {
+        renderMinimapNodes(view, content, view.getBoundingClientRect(), getChartTransform(view).scale || 1);
+      },
+      hitId(event) {
+        const node = isElementNode(event.target) && event.target.closest<HTMLElement>('.node[id]');
+        const id = node ? getState(node, 'sourceData')[chart.options.nodeId] : undefined;
+        return typeof id === 'string' || typeof id === 'number' ? id : undefined;
+      },
+      inside(rect) {
+        const ids: OrgChart.Id[] = [];
+        for (const el of findAll(view, '.node[id]')) {
+          const r = cardRect(el);
+          const id = getState(el, 'sourceData')[chart.options.nodeId];
+          const x = r.left + r.width / 2, y = r.top + r.height / 2;
+          if (r.width && r.height && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom &&
+            (typeof id === 'string' || typeof id === 'number')) ids.push(id);
+        }
+        return ids;
+      }
+    },
+    refreshMarks,
     stageMutation(change) {
       if (change.kind === 'fields') return prepareDomCard(chart, change.id, change.draft, change.patch);
       if (change.kind === 'move') return projectMove(chart as ActiveChart, change.node, change.target, change.position);
@@ -146,7 +203,6 @@ export function domRenderer(chart: RuntimeChart, view: HTMLDivElement): ChartRen
     },
     applyChanges({ source, changes }) {
       if (changes.some(change => change.kind === 'replace' || source !== 'edit' && !change.fields)) {
-        const selected = view.querySelector<HTMLElement>('.node.focused')?.id;
         if (chart.graph) {
           chart.graph.dispose?.();
           view.querySelectorAll(':scope > .graph-stage, :scope > .graph-legend').forEach(layer => layer.remove());
@@ -154,12 +210,11 @@ export function domRenderer(chart: RuntimeChart, view: HTMLDivElement): ChartRen
           renderGraph(chart, view, chart.graph);
           this.syncTextLayer();
         } else rebuildFromData(chart as ActiveChart);
-        if (selected && source !== 'edit') findAll(view, '.node').find(node => node.id === selected)?.classList.add('focused');
+        if (chart.interaction.selected) this.projectSelection();
         return;
       }
       if (chart.graph && changes.some(change => change.fields)) chart.graph.refresh?.();
     },
-    snapshot: (token, region) => domSnapshot(view, chart.options, token, region),
     exportSize: () => domExportSize(view, chart.options),
     vector() {
       const options = chart.options;
@@ -170,25 +225,29 @@ export function domRenderer(chart: RuntimeChart, view: HTMLDivElement): ChartRen
       const points = new Map<HTMLElement, CanvasPoint>();
       for (const el of findAll(view, '.node')) {
         if (!isVisibleElement(el) || el.classList.contains('oc-filtered')) continue;
-        const data: CanvasNode = getState(el, 'sourceData');
+        const data: LayoutNode = getState(el, 'sourceData');
         if (!data) continue;
         const r = cardRect(el);
         const width = r.width / scale, height = r.height / scale;
         const x = (r.left - bounds.left) / scale, y = (r.top - bounds.top) / scale;
         points.set(el, { x: x + width / 2, y: y + height / 2 });
-        output.card({ x, y, width, height }, String(data[options.nodeTitle] ?? ''),
-          options.nodeContent ? String(data[options.nodeContent] ?? '') : undefined, options.nodeStyle?.(snapshotOf(data)));
+        output.card({ x, y, width, height }, describeCard(data, options));
       }
       if (chart.graph) {
-        for (const path of view.querySelectorAll<SVGPathElement>('.graph-lines path')) {
-          if (!path.closest('.hidden, .oc-filtered')) output.path(path.getAttribute('d') ?? '', path.getAttribute('stroke-dasharray') ?? undefined);
-        }
+        streamGraphStrokes(chart.graph, chart.interaction.included, stroke => output.path(stroke.path, stroke.dash));
       } else for (const [node, p] of points) {
         const parent = chart.getParent(node);
         const a = parent && points.get(parent);
-        if (a) output.path(`M${a.x} ${a.y}V${(a.y + p.y) / 2}H${p.x}V${p.y}`);
+        if (a) {
+          const horizontal = options.direction === 'l2r' || options.direction === 'r2l';
+          const pen = output.pen((x, y) => horizontal ? { x: y, y: x } : { x, y });
+          const y1 = horizontal ? a.x : a.y, y2 = horizontal ? p.x : p.y;
+          drawEdge(pen, { kind: 'edge', style: options.connectorStyle, x1: horizontal ? a.y : a.x,
+            x2: horizontal ? p.y : p.x, y1, y2, split: (y1 + y2) / 2 });
+          pen.stroke();
+        }
       }
-      for (const note of chart.getTextBoxes()) output.card(note, note.text, undefined);
+      for (const note of chart.getTextBoxes()) output.card(note, { title: note.text });
       return output.serialize();
     },
     graphRect(vertex) {
@@ -196,19 +255,23 @@ export function domRenderer(chart: RuntimeChart, view: HTMLDivElement): ChartRen
       if (!card || card.classList.contains('hidden')) return;
       return [card.offsetLeft, card.offsetTop, card.offsetLeft + card.offsetWidth, card.offsetTop + card.offsetHeight];
     },
-    multiIds: () => findAll(view, '.graph-stage > .node.selected').map(node => node.id),
-    selectIds(ids) {
-      if (!chart.graph) return;
-      for (const node of findAll(view, '.graph-stage > .node.selected')) node.classList.remove('selected');
-      for (const id of ids) chart.nodeIndex.get(graphVertex(chart.graph, id).data)?.classList.add('selected');
+    projectGraphSelection(before) {
+      const nodes = chart.interaction.graphNodes;
+      for (const data of new Set([...before, ...nodes])) {
+        const card = chart.nodeIndex.get(data);
+        if (!card) continue;
+        card.classList.toggle('selected', nodes.has(data));
+        markCard(chart, card, card.id);
+      }
     },
-    clipboardIds: selection => Array.from(selection).filter(item => item.matches('.node')).map(item => item.id),
+    clipboardIds(explicit) {
+      if (explicit) return explicit;
+      return graphSelection(chart, view).filter(item => item.matches('.node')).map(item => item.id);
+    },
     syncTextLayer() {
       if (!chart.textLayer) return;
       for (const key of ['transform', 'transform-origin', 'z-index', 'width', 'height']) chart.textLayer.style.removeProperty(key);
     },
-    captureMenu: false,
-    menuTarget: (_, target) => contextTarget(chart, target),
     minimapBounds() {
       const { scale } = getChartTransform(view);
       const rect = view.getBoundingClientRect();
@@ -217,9 +280,6 @@ export function domRenderer(chart: RuntimeChart, view: HTMLDivElement): ChartRen
         height: scale && rect.height ? rect.height / scale : view.scrollHeight || view.offsetHeight || 1 };
     },
     overviewScale: () => 1,
-    renderOverview(content) {
-      renderMinimapNodes(view, content, view.getBoundingClientRect(), getChartTransform(view).scale || 1);
-    },
     minimapViewport(bounds, scale) {
       const rect = chart.chartContainer!.getBoundingClientRect();
       return {
@@ -256,24 +316,25 @@ export function domRenderer(chart: RuntimeChart, view: HTMLDivElement): ChartRen
       const transform = getChartTransform(view);
       const dx = bounds.left + (bounds.width - rect.width) / 2 - rect.left;
       const dy = bounds.top + (bounds.height - rect.height) / 2 - rect.top;
-      chart.stopAnimation = animateChart(view, duration, t => {
+      chart.interaction.stopAnimation = animateChart(view, duration, t => {
         applyChartTransform(view, transform, transform.scale, transform.translateX + dx * t, transform.translateY + dy * t);
         chart.scheduleMinimapUpdate();
       });
       return true;
     },
-    selection() {
-      const node = view.querySelector<HTMLElement>('.node.focused');
-      return node ? getState(node, 'sourceData') : undefined;
-    },
-    select(data) {
+    projectSelection(previous) {
+      const data = chart.interaction.selected;
       const node = data && chart.nodeIndex.get(data);
       if (data && !node) throw new Error('Selected node is not mounted');
-      findAll(view, '.node.focused').forEach(el => el.classList.remove('focused'));
+      const old = previous && chart.nodeIndex.get(previous);
+      // Legacy callers can paint focus without making a logical selection.
+      for (const card of findAll(view, '.node.focused')) card.classList.remove('focused');
+      if (old) markCard(chart, old, old.id);
       node?.classList.add('focused');
+      if (node) markCard(chart, node, node.id);
       chart.graph?.highlight?.(node ? chart.graph.byId.get(node.id) : undefined);
     },
-    capture: container => captureDomViewport(chart, container),
+    capture: () => captureDomViewport(chart, chart.chartContainer!.getBoundingClientRect()),
     setScale: (factor, anchor) => scaleDomChart(chart, view, factor, anchor),
     reset(fit) {
       const container = chart.chartContainer;
@@ -313,6 +374,7 @@ export function domRenderer(chart: RuntimeChart, view: HTMLDivElement): ChartRen
       if ('zoominLimit' in changes || 'zoomoutLimit' in changes) scaleDomChart(chart, view, 1);
     },
     destroy() {
+      stopSelection?.();
       chart.panEndHandler({ chart: view });
       chart.unbindPan();
       chart.unbindZoom();

@@ -15,9 +15,9 @@ import { graphRelations, graphVertex } from '../models/GraphData';
 import { snapshotOf } from '../models/Hierarchy';
 import { collectHierarchy } from './TreeAdapter';
 import { isPlainObject } from '../models/TreeData';
-import { domNodes, renderedNode } from '../renderers/DOMNodes';
 import { commitBatch } from '../services/History';
 import { publishChanges } from './Changes';
+import { forgetNote } from '../renderers/SelectionProjection';
 import { structure, updateFields } from './Commands';
 import type { Branches } from './Options';
 
@@ -35,6 +35,16 @@ function editTarget(chart: RuntimeChart, target: OrgChart.Id | HTMLElement) {
 }
 
 export const datasourceMethods = {
+  hideParent(node: HTMLElement | OrgChart.Id) { return this.nodeOperations.hideParent.call(this, node); },
+  showParent(node: HTMLElement | OrgChart.Id) { return this.nodeOperations.showParent.call(this, node); },
+  hideChildren(node: HTMLElement | OrgChart.Id) { return this.nodeOperations.hideChildren.call(this, node); },
+  showChildren(node: HTMLElement | OrgChart.Id) { return this.nodeOperations.showChildren.call(this, node); },
+  hideSiblings(node: HTMLElement | OrgChart.Id, direction?: 'left' | 'right') {
+    return this.nodeOperations.hideSiblings.call(this, node, direction);
+  },
+  showSiblings(node: HTMLElement | OrgChart.Id, direction?: 'left' | 'right') {
+    return this.nodeOperations.showSiblings.call(this, node, direction);
+  },
   addChildren(target: HTMLElement | OrgChart.Id, data: Branches) {
     structure(this, editTarget(this, target), 'children', data);
   },
@@ -55,10 +65,10 @@ export const datasourceMethods = {
     chooseNodes(this, ids, false);
   },
   getSelectedIds: function () {
-    const id = this.rendererView?.selection()?.[this.options.nodeId];
-    if (this.picked?.size) return [...this.picked.values()];
+    const id = this.interaction.selection()?.[this.options.nodeId];
+    if (this.interaction.picked?.size) return [...this.interaction.picked.values()];
     if (typeof id === 'string' || typeof id === 'number') return [id];
-    return this.rendererView?.multiIds() ?? [];
+    return this.rendererView ? this.interaction.graphIds(this.options.nodeId) : [];
   },
   batch: function (callback: () => void) {
     if (!this.rendererView) throw new Error('batch requires an initialized chart');
@@ -127,18 +137,18 @@ export const datasourceMethods = {
   },
   centerNode: function (id: OrgChart.Id, duration = 0) {
     if (!Number.isFinite(duration) || duration < 0) throw new RangeError('Expected a nonnegative duration in milliseconds');
-    this.stopAnimation?.();
+    this.interaction.stopAnimation?.();
     const view = this.rendererView;
-    const model = this.tree ?? this.domFamily;
+    const model = this.tree;
     if (!view || (!model && !this.graph)) throw new Error('centerNode requires an initialized chart');
     validateNodeId(id);
-    if (this.included && !this.included.has(String(id))) { resolveRecord(this, id); return false; }
+    if (this.interaction.included && !this.interaction.included.has(String(id))) { resolveRecord(this, id); return false; }
     if (this.graph) return view.centerNode(graphVertex(this.graph, id).data, undefined, duration);
     const path = model!.locate(id);
     return view.centerNode(path[path.length - 1], path, duration);
   },
   selectNode: function (id: OrgChart.Id) {
-    const model = this.tree ?? this.domFamily;
+    const model = this.tree;
     if (!model && !this.graph) throw new Error('Selection requires an initialized chart');
     validateNodeId(id);
     if (this.graph) {
@@ -156,7 +166,7 @@ export const datasourceMethods = {
   },
   getSelectedNode: function () {
     if (!this.rendererView) throw new Error('Selection requires an initialized chart');
-    const selected = this.rendererView.selection();
+    const selected = this.interaction.selection();
     return selected ? snapshotOf(selected) : null;
   },
   updateNode: function (id: OrgChart.Id, patch: OrgChart.NodePatch): HTMLElement | null {
@@ -179,10 +189,10 @@ export const datasourceMethods = {
       record = resolveRecord(this, id);
     } catch (error) {
       // The legacy DOM API returns null when no card matches the ID.
-      if (error instanceof RangeError && opts.renderer === 'dom') return null;
+      if (error instanceof RangeError && this.rendererView?.browser.cardForId) return null;
       throw error;
     }
-    const card = opts.renderer === 'dom' ? renderedNode(this, id) : null;
+    const card = this.rendererView?.browser.cardForId?.(id) ?? null;
     if (!keys.length) return card;
     const data = updateFields(this, id, record, patch);
     (card ?? chart).dispatchEvent(nodeEvent(this, 'update.orgchart', data,
@@ -261,6 +271,7 @@ export const datasourceMethods = {
   },
   removeTextBox: function (box: HTMLElement): void {
     if (!this.textLayer || box.parentElement !== this.textLayer) throw new Error('Text box does not belong to this chart');
+    forgetNote(this, box);
     box.remove();
     if (!this.textLayer.childElementCount) {
       this.textLayer.remove();
@@ -283,10 +294,10 @@ export const datasourceMethods = {
   getParents,
   getHierarchy: function (includeNodeData = false) {
     if (this.graph) return 'Error: graph data has no single hierarchy; use getGraph()';
-    return (this.rendererView?.nodes ?? domNodes).getHierarchy.call(this, includeNodeData);
+    return this.nodeOperations.getHierarchy.call(this, includeNodeData);
   },
   getFlatDatasource: function () {
-    const direct = this.rendererView?.nodes.flatRows;
+    const direct = this.nodeOperations.flatRows;
     if (direct) return direct();
     const hierarchy = this.getHierarchy(true);
     if (typeof hierarchy === 'string') {
@@ -324,8 +335,8 @@ export const datasourceMethods = {
   },
   // detect the exist/display state of related node
   getNodeState: function (nodeEl: HTMLElement | OrgChart.Id, relation?: OrgChart.Relation | 'self') {
-    const state = (this.rendererView?.nodes ?? domNodes).getNodeState.call(this, nodeEl, relation);
-    if (this.included && typeof nodeEl !== 'object' && !this.included.has(String(nodeEl))) return { ...state, visible: false };
+    const state = this.nodeOperations.getNodeState.call(this, nodeEl, relation);
+    if (this.interaction.included && typeof nodeEl !== 'object' && !this.interaction.included.has(String(nodeEl))) return { ...state, visible: false };
     return state;
   },
   getParent, getChildren, getSiblings,
@@ -343,7 +354,7 @@ function getRelatedNodes(this: RuntimeChart, nodeEl: HTMLElement | OrgChart.Id, 
     const records = relatedData(this, nodeEl, relation);
     return relation === 'parent' ? (records.length === 1 ? records[0] : null) : records;
   }
-  if (this.canvasTree) throw new Error('Canvas has no per-node elements. Use getHierarchy() or getFlatDatasource() instead.');
+  this.rendererView?.browser.requireElements('relations');
   const nodeElement = getElement(nodeEl);
   let nodesContainerEl;
   let childNodesContainerElement;

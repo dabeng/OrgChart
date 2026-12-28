@@ -1,15 +1,15 @@
 import type OrgChart = require('../orgchart');
 import type { methods } from './Controller';
 import type { HistoryState } from '../services/History';
+import type { InteractionState } from './InteractionState';
 import { type Branches, type DefaultOptions, type ResolvedOptions } from './Options';
 import { type GraphClipboard } from '../interactions/Clipboard';
 import { type CanvasRow } from '../models/Hierarchy';
 import { type TreeViewport } from '../models/TreeData';
 import type { createTreeModel } from './TreeAdapter';
 import { type ExportRegion } from '../renderers/CanvasExport';
-import { mountCanvasTree } from '../renderers/CanvasMount';
 import { type LayerSize } from '../renderers/CanvasRenderer';
-import { type GraphModel, type GraphRect, type GraphVertex } from '../renderers/GraphGeometry';
+import { type GraphModel, type GraphRect, type GraphVertex } from '../layout/GraphGeometry';
 
 // Method groups share one prototype at runtime; their receiver is the chart, not the group.
 export interface RuntimeChart extends ChartState, Omit<OrgChart, 'chart' | 'chartContainer'>, Omit<typeof methods, keyof OrgChart> {
@@ -31,48 +31,53 @@ export type Mutation =
   | { kind: 'transfer'; copies: Map<OrgChart.NodeData, OrgChart.NodeData>; removed?: OrgChart.NodeData; newRoot?: boolean }
   | { kind: 'invalidate'; node: OrgChart.NodeData };
 
+export interface BrowserBindings {
+  cardForId?(id: OrgChart.Id): HTMLElement | null;
+  requireElements(operation: 'relations' | 'tree'): void;
+  observeOverview(refresh: () => void): MutationObserver | undefined;
+  bindClipboardPointer(): void;
+  syncAccessibility(): void;
+  hitId(event: PointerEvent): OrgChart.Id | undefined;
+  inside(rect: DOMRect): OrgChart.Id[];
+  captureMenu: boolean;
+  menuTarget(event: MouseEvent, target: Element): OrgChart.ContextTarget | undefined;
+  renderOverview(content: HTMLElement, scale: number): void;
+  snapshot(token: string, region?: ExportRegion): Promise<{ canvas: HTMLCanvasElement; scale: number }>;
+}
+
 export interface ChartRenderer {
+  browser: BrowserBindings;
   nodes: NodeOperations;
   stageMutation(change: Mutation): void | ((record: OrgChart.NodeData) => void);
   applyChanges(changes: OrgChart.ChangeSet): void;
-  snapshot(token: string, region?: ExportRegion): Promise<{ canvas: HTMLCanvasElement; scale: number }>;
   exportSize(): LayerSize;
   vector(): string;
   graphRect(vertex: GraphVertex): GraphRect | undefined;
-  multiIds(): string[];
-  selectIds(ids: string[]): void;
-  clipboardIds(selection: Set<HTMLElement>, explicit: boolean): string[];
+  projectGraphSelection(previous: readonly OrgChart.NodeData[]): void;
+  clipboardIds(explicit?: string[]): string[];
+  refreshMarks(reflow: boolean): void;
   syncTextLayer(): void;
-  captureMenu: boolean;
-  menuTarget(event: MouseEvent, target: Element): OrgChart.ContextTarget | undefined;
   minimapBounds(): LayerSize & { left: number; top: number; scale: number };
-  renderOverview(content: HTMLElement, scale: number): void;
   moveFromMinimap(left: number, top: number, scale: number, width: number, height: number): void;
   overviewScale(scale: number): number;
   minimapViewport(bounds: ReturnType<ChartRenderer['minimapBounds']>, scale: number): LayerSize & { left: number; top: number };
   centerNode(data: OrgChart.NodeData, path?: OrgChart.NodeData[], duration?: number): boolean;
   panBy(dx: number, dy: number): void;
-  selection(): OrgChart.NodeData | undefined;
-  select(data?: OrgChart.NodeData): void;
-  capture(container: DOMRect): TreeViewport | undefined;
+  projectSelection(previous?: OrgChart.NodeData): void;
+  capture(): TreeViewport | undefined;
   setScale(multiplier: number, anchor?: { x: number; y: number }): void;
   reset(fit: boolean): void;
   configure(options: ResolvedOptions, changes: Partial<OrgChart.Options>): void;
   destroy(): void;
 }
 export interface ChartState {
+  readonly nodeOperations: NodeOperations;
   edits?: HistoryState;
   changes?: OrgChart.Change[];
-  matches?: Set<string>;
-  included?: Set<string>;
-  picked?: Map<string, OrgChart.Id>;
-  disposeNavigation?: () => void;
-  stopAnimation?: () => void;
+  interaction: InteractionState;
   childLoads?: Map<string, { controller: AbortController; promise: Promise<void> }>;
   rendererView?: ChartRenderer;
   tree?: ReturnType<typeof createTreeModel>;
-  domFamily?: ReturnType<typeof createTreeModel>;
-  canvasTree?: ReturnType<typeof mountCanvasTree>;
   graph?: GraphModel;
   textLayer?: HTMLDivElement;
   disposeContextMenu?: () => void;
