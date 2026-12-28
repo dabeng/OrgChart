@@ -64,6 +64,7 @@
       'exportButton': true,
       'exportFilename': 'MyOrgChart'
     });
+    window.demoChart = oc;
 
     const error = document.getElementById('export-error');
     oc.chartContainer.addEventListener('export-error.orgchart', event => {

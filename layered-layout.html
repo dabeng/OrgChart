@@ -22,7 +22,7 @@
   <div id="chart-container"></div>
   <script src="js/orgchart.js"></script>
   <script>
-    new OrgChart('#chart-container', {
+    window.demoChart = new OrgChart('#chart-container', {
       pan: true, zoom: true, graphDraggable: true,
       data: {
         nodes: ['A', 'B', 'C', 'X', 'Y', 'Z'].map(id => ({ id, name: id })),

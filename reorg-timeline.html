@@ -157,6 +157,11 @@
     baseline.addEventListener('change', updateReview);
     asOf.addEventListener('change', () => { updateReview(); showSnapshot(); });
     explorer.addEventListener('toggle', showSnapshot);
+    window.getDemoChart = () => {
+      explorer.open = true;
+      showSnapshot();
+      return chart;
+    };
     document.getElementById('print-review').addEventListener('click', () => window.print());
     updateReview();
   </script>

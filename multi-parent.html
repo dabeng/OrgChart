@@ -48,6 +48,7 @@
       ]
     };
     const chart = new OrgChart('#chart-container', { data, pan: true, graphDraggable: true });
+    window.demoChart = chart;
     const editor = document.getElementById('graph-data');
     const message = document.getElementById('message');
     editor.value = JSON.stringify(chart.getGraph(), null, 2);

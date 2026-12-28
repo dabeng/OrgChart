@@ -67,6 +67,7 @@
             && dragZone !== dropZone;
         }
       });
+      window.demoChart = oc;
 
       oc.chartContainer.addEventListener('nodedrop.orgchart', (event) => {
         const { draggedNode, dropZone } = event.detail;

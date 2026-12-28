@@ -34,6 +34,7 @@
       project: { label: 'Project delivery', lineStyle: 'dashed' }
     };
     const oc = new OrgChart('#chart-container', { data, edgeTypes, pan: true, graphDraggable: true });
+    window.demoChart = oc;
     const names = new Map(data.nodes.map(node => [node.id, node.name]));
     function showResponsibilities(id) {
       const reports = oc.getEdges({ to: id }).map(edge => `${names.get(edge.from)}: ${edgeTypes[edge.kind].label}`);
@@ -41,7 +42,7 @@
         `${names.get(id)} — ${reports.length ? reports.join('; ') : 'No manager in this chart'}.`;
     }
     for (const event of ['focusin', 'click']) {
-      oc.chart.addEventListener(event, e => {
+      oc.chartContainer.addEventListener(event, e => {
         const card = e.target.closest('.node');
         if (card) showResponsibilities(card.id);
       });

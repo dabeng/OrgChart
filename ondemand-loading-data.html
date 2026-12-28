@@ -134,6 +134,7 @@
         node.addEventListener('mouseleave', () => removeRequestButtons(node));
       }
     });
+    window.demoChart = oc;
 
     const chartElement = document.getElementById('chart-container');
     chartElement.addEventListener('click', async (event) => {
