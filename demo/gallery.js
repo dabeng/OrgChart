@@ -25,6 +25,7 @@
       const source = await response.text();
       if (signal.aborted) return;
       entry.code.textContent = source;
+      if (window.Prism && entry.code.className) window.Prism.highlightElement(entry.code);
       entry.block.hidden = false;
       entry.status.textContent = '';
     } catch (error) {
@@ -71,6 +72,10 @@
     const block = document.createElement('pre');
     block.hidden = true;
     const code = block.appendChild(document.createElement('code'));
+    const extension = url.pathname.split('.').pop().toLowerCase();
+    if (['html', 'css', 'js', 'mjs'].includes(extension)) {
+      code.className = `language-${extension === 'mjs' ? 'js' : extension}`;
+    }
     panel.append(status, block);
     files.set(file, { tab, panel, status, block, code });
     tabList.append(tab);

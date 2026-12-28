@@ -631,6 +631,7 @@ describe('Demo inventory', () => {
     });
     cy.get('#source-panels [role="tabpanel"]:visible code').should('contain.text', '<script')
       .find('script').should('not.exist');
+    cy.get('#source-panels code:visible .token.tag').should('contain.text', 'script');
     cy.get('#demo-preview').then($frame => {
       const frame = $frame[0], doc = frame.contentDocument;
       expect(frame.clientWidth).to.be.closeTo($frame.parent().width(), 2);
@@ -641,7 +642,8 @@ describe('Demo inventory', () => {
     });
     cy.contains('#source-tabs [role="tab"]', 'build-svg-chart.js').click()
       .should('have.attr', 'aria-selected', 'true');
-    cy.get('#source-panels [role="tabpanel"]:visible code').should('contain.text', 'function addCard');
+    cy.get('#source-panels [role="tabpanel"]:visible code').should('contain.text', 'function addCard')
+      .find('.token.function').should('contain.text', 'addCard');
     cy.get('#demo-preview').should('be.visible').its('0.contentDocument.body')
       .find('.demo-theme-picker select').should('have.value', 'blue');
   });
@@ -651,7 +653,8 @@ describe('Demo inventory', () => {
     cy.get('#demo-preview').its('0.contentDocument.body').find('.demo-notes a[download]').first()
       .should('have.prop', 'href').and('match', /\/review\/baseline\.json$/);
     cy.contains('#source-tabs [role="tab"]', 'booklet.css').click();
-    cy.get('#source-panels [role="tabpanel"]:visible code').should('contain.text', '.book-');
+    cy.get('#source-panels [role="tabpanel"]:visible code').should('contain.text', '.book-')
+      .find('.token.selector').should('contain.text', '.book-');
     cy.contains('#source-tabs [role="tab"]', 'snapshots.js').click();
     cy.get('#source-panels [role="tabpanel"]:visible code').should('contain.text', 'function trySample');
   });

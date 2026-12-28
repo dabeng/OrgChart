@@ -107,6 +107,7 @@ gulp.task('integration-tests', gulp.series('unit-tests', function () {
 }));
 
 const demoDependencies = [
+  'node_modules/prismjs/prism.js',
   'node_modules/leafer-ui/dist/web.min.js',
   'node_modules/@leafer-in/viewport/dist/viewport.min.js',
   'node_modules/html2canvas/dist/html2canvas.min.js',
