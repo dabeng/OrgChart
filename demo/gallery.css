@@ -86,21 +86,9 @@ button { font: inherit; }
   max-height: max(30rem, calc(100dvh - 13rem));
   overflow: auto;
   border-radius: 0 0 .4rem .4rem;
-  color-scheme: dark;
-  background: #272822;
-  color: #f8f8f2;
   font: .85rem/1.6 ui-monospace, Consolas, monospace;
 }
 #source-panels code { font: inherit; }
-#source-panels ::selection { background: #49483e; }
-#source-panels .token:is(.comment, .doctype, .prolog, .cdata) { color: #a6a28c; }
-#source-panels .token:is(.tag, .keyword, .operator, .important) { color: #f92672; }
-#source-panels .token:is(.attr-name, .selector, .function) { color: #a6e22e; }
-#source-panels .token:is(.string, .attr-value, .url, .char) { color: #e6db74; }
-#source-panels .token:is(.number, .boolean, .constant, .regex) { color: #ae81ff; }
-#source-panels .token:is(.property, .class-name, .builtin, .atrule) { color: #66d9ef; }
-#source-panels .token.parameter { color: #fd971f; }
-#source-panels .token.punctuation { color: #f8f8f2; }
 .source-status:empty { display: none; }
 
 @media (max-width: 48rem) {

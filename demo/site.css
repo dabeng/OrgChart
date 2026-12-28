@@ -4,6 +4,22 @@
 .site-header .brand span { color: #c7c7c7; }
 .site-header :focus-visible { outline-color: #fff; }
 
+/* Monokai for gallery sources and documentation examples. */
+pre {
+  color-scheme: dark;
+  background: #272822;
+  color: #f8f8f2;
+}
+pre ::selection { background: #49483e; }
+pre .token:is(.comment, .doctype, .prolog, .cdata) { color: #a6a28c; }
+pre .token:is(.tag, .keyword, .operator, .important) { color: #f92672; }
+pre .token:is(.attr-name, .selector, .function) { color: #a6e22e; }
+pre .token:is(.string, .attr-value, .url, .char) { color: #e6db74; }
+pre .token:is(.number, .boolean, .constant, .regex) { color: #ae81ff; }
+pre .token:is(.property, .class-name, .builtin, .atrule) { color: #66d9ef; }
+pre .token.parameter { color: #fd971f; }
+pre .token.punctuation { color: #f8f8f2; }
+
 .disclosure > summary {
   display: flex;
   align-items: baseline;

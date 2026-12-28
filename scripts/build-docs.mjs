@@ -2,6 +2,9 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import GithubSlugger from 'github-slugger';
 import { JSDOM } from 'jsdom';
 import MarkdownIt from 'markdown-it';
+import Prism from 'prismjs';
+import 'prismjs/components/prism-bash.js';
+import 'prismjs/components/prism-typescript.js';
 
 const root = new URL('../', import.meta.url);
 const repository = 'https://github.com/dabeng/OrgChart';
@@ -33,6 +36,13 @@ for (const locale of locales) {
   const demos = `${docs}../`;
   const source = await readFile(new URL(`docs/${locale.file}`, root), 'utf8');
   const content = JSDOM.fragment(markdown.render(source));
+  for (const code of content.querySelectorAll('pre > code')) {
+    // Unlabelled examples are installation commands or JavaScript snippets.
+    if (!code.className) {
+      code.className = /^\s*\$ /m.test(code.textContent) ? 'language-bash' : 'language-js';
+    }
+    Prism.highlightElement(code);
+  }
   const document = content.ownerDocument;
   const docsLink = content.querySelector(`a[href="${publishedDocs}${locale.dir}"]`);
   docsLink?.closest('p')?.remove();
