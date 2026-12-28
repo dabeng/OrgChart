@@ -22,16 +22,16 @@ OrgChart 是用來建立、瀏覽和維護組織架構、家譜與其他階層�
 
 ### 瀏覽與追蹤關係
 
-- **只展開目前需要的分支。** 支援[預設收合](https://dabeng.github.io/OrgChart/default-collapsed.html)及[展開至指定深度](https://dabeng.github.io/OrgChart/expand-to-given-depth.html)。樹狀圖可帶有轉場效果地展開或收合上級、下級或[單側同層](https://dabeng.github.io/OrgChart/toggle-sibs-resp.html)，支援滑鼠、觸控，也可[用鍵盤操作分支控制項](https://dabeng.github.io/OrgChart/keyboard-navigation.html)。
-- **在圖中找到成員，再追蹤相關脈絡。** 用滑鼠或觸控手勢[平移和縮放](https://dabeng.github.io/OrgChart/pan-zoom.html)，或用[縮圖](https://dabeng.github.io/OrgChart/minimap.html)導覽。應用程式可[將選取的卡片置中](https://dabeng.github.io/OrgChart/center-on-selected-node.html)、[篩選記錄](https://dabeng.github.io/OrgChart/filter-node.html)、[醒目標示關聯節點](https://dabeng.github.io/OrgChart/get-related-nodes.html)或[追蹤回報路徑](https://dabeng.github.io/OrgChart/report-path.html)。關係圖也可查詢所有直屬主管，並依類型篩選連線。
+- **依需要展開分支。** [設定初始展開深度](https://dabeng.github.io/OrgChart/expand-to-given-depth.html)，再用滑鼠、觸控或[鍵盤](https://dabeng.github.io/OrgChart/keyboard-navigation.html)顯示或隱藏上級、下級和同層節點。
+- **追蹤匯報關係。** [篩選記錄](https://dabeng.github.io/OrgChart/filter-node.html)、[醒目標示關聯節點](https://dabeng.github.io/OrgChart/get-related-nodes.html)，或[沿匯報路徑追溯至根節點](https://dabeng.github.io/OrgChart/report-path.html)。
+- **瀏覽大型圖表。** [平移和縮放](https://dabeng.github.io/OrgChart/pan-zoom.html)、用[縮圖](https://dabeng.github.io/OrgChart/minimap.html)導覽，或[切換 DOM 和 Canvas 繪製模式](https://dabeng.github.io/OrgChart/renderer-switch.html)。試試在[百萬節點 Canvas 範例](https://dabeng.github.io/OrgChart/1000000-nodes-canvas.html)中依 ID 尋找節點。
 
 ### 編輯、自訂與整合
 
-- **直接在樹狀圖上維護結構。** 可[新增上級、後代或同層節點，刪除分支](https://dabeng.github.io/OrgChart/edit-chart.html)，也可[就地更新卡片](https://dabeng.github.io/OrgChart/update-node.html)，不必重新展開已收合的分支。支援[拖曳子樹更換上級](https://dabeng.github.io/OrgChart/drag-drop.html)、[調整同層順序](https://dabeng.github.io/OrgChart/sort-siblings.html)及[在指定卡片前後插入同層節點](https://dabeng.github.io/OrgChart/insert-siblings.html)，也可[限制拖曳目標](https://dabeng.github.io/OrgChart/options-compact-drag.html)。拖曳更換上級與同層排序不適用於多主管關係圖。
-- **依業務資料設計卡片。** 可選擇節點識別碼、標題及內容欄位，用[自訂範本](https://dabeng.github.io/OrgChart/custom-template.html)顯示相片、徽章和操作，用[配色區分部門](https://dabeng.github.io/OrgChart/color-coded.html)，並[替換控制項圖示](https://dabeng.github.io/OrgChart/custom-icons.html)。也可透過[卡片建立時的回呼](https://dabeng.github.io/OrgChart/option-createNode.html)加入自己的互動。
-- **把圖嵌入自己的應用程式。** 使用瀏覽器原生繪製，不依賴 jQuery；支援 npm 安裝或直接載入獨立建置產物，內含 TypeScript 型別。同一頁可掛載多張圖，按需更新資料和選項、移除實例；透過初始化、展開收合、更新及拖放事件接入流程，例如[選取地點時連動地圖](https://dabeng.github.io/OrgChart/integrate-map.html)。
-- **建立與配置 SVG 組織圖。** 在[空白畫布](./demo/build-svg-chart.html)上新增卡片、連接上下級並整理版面。在已選取的節點或文字方塊上按右鍵，可剪下、複製或刪除整組。在未選取的項目上按右鍵會改為只選取該項，按住 Ctrl/⌘ 再按右鍵則加入選取範圍。在空白處按右鍵會清除選取範圍並停用剪下、複製和刪除。只有圖表剪貼簿內容有效時，空白處選單才顯示貼上。整組從按右鍵的位置貼上，超出畫布時只做必要的平移，以整張畫布為界。選單會避開可視區域邊界；捲動、平移、縮放、調整視窗大小或切換圖表時，選單自動關閉，保留按右鍵後的選取範圍。啟用 `graphClipboard: true` 後，按住 Ctrl/⌘ 點選即可同時選取節點與文字方塊。啟用 `graphDraggable: true` 後，拖曳任一已選取的節點或文字方塊即可整組移動，間距保持不變。用 Ctrl/⌘ + C、X、V 複製、剪下和貼上整組，保留相對位置。只有兩端都選取的連線才會隨整組貼上，並保留線型和標註。在連線上按右鍵可選取起點或終點節點，也可刪除連線及其所有標註。在未選取的連線上按右鍵只會選取該線。按住 Ctrl/⌘ 多選連線後，在其中任一條上按右鍵即可批次刪除。連線選單停用剪下和複製，不顯示貼上。框選不包含連線。[即時布線範例](https://dabeng.github.io/OrgChart/live-svg-routing.html)使用尚未發布的 `graphDraggable: true` 選項，拖曳卡片時連線會自動調整，匯報關係保持不變。
-- **編輯匯報關係線。** 在實驗性的[關係編輯與布線實驗台](https://dabeng.github.io/OrgChart/review/relationship-editor.html)中，可新增連線註記、批次設定樣式、比較版面和復原變更。應用程式也可[自訂連線選單](https://dabeng.github.io/OrgChart/docs/#custom-line-menu)。
+- **編輯樹狀結構。** [新增或刪除節點](https://dabeng.github.io/OrgChart/edit-chart.html)、[拖曳分支更換上級](https://dabeng.github.io/OrgChart/drag-drop.html)，或[調整同層節點順序](https://dabeng.github.io/OrgChart/sort-siblings.html)。
+- **自訂卡片。** 用[自訂範本](https://dabeng.github.io/OrgChart/custom-template.html)加入相片、徽章和操作按鈕，或用[不同顏色區分部門](https://dabeng.github.io/OrgChart/color-coded.html)。
+- **整合至應用程式。** 透過圖表事件更新其他檢視畫面，例如[在地圖上顯示選取的地點](https://dabeng.github.io/OrgChart/integrate-map.html)。
+- **建立 SVG 組織圖。** 在空白畫布上[排列卡片並連接上下級](https://dabeng.github.io/OrgChart/build-svg-chart.html)。用實驗性的[關係編輯器](https://dabeng.github.io/OrgChart/review/relationship-editor.html)標註連線、比較版面和復原變更。
 
 ### 分析與審查
 
