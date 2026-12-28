@@ -76,10 +76,10 @@ article p, article ul, article ol { margin-block: .8rem; }
 article img { max-width: 100%; vertical-align: middle; }
 .cover { display: block; width: 100%; height: auto; border: 1px solid var(--line); }
 article blockquote { margin-inline: 0; padding-inline: 1rem; border-inline-start: 3px solid var(--line); color: var(--muted); }
-article code, article pre { background: var(--wash); font-family: ui-monospace, Consolas, monospace; font-size: .875em; }
-article code { padding: .12em .25em; }
+article code, article pre { font-family: ui-monospace, Consolas, monospace; font-size: .875em; }
+article code { padding: .12em .25em; background: var(--wash); }
 article pre { overflow: auto; padding: 1rem; border-radius: .45rem; }
-article pre code { padding: 0; font-size: inherit; }
+article pre code { padding: 0; font-size: inherit; background: transparent; }
 .table-scroll { overflow-x: auto; }
 article table { border-collapse: collapse; width: 100%; font-size: .925rem; }
 article th, article td { border: 1px solid var(--line); padding: .5rem .75rem; text-align: start; vertical-align: top; }

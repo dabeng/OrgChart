@@ -47,18 +47,18 @@
 <p><code>history: true</code> 默认保留 30 步，<code>history: 10</code> 可限制为十步。结构历史只记录路径、移除的分支或图的节点、边及位置差异，不保存整图快照。删除大分支仍需保留该分支。切换引擎保留历史；直接替换数据、销毁图表（含移除整棵树）会清空记录。</p>
 <p>DOM 和 Canvas 共用编辑命令。撤销和重做结构变更时保留图表根元素和渲染器，不重新初始化图表。布局仍可能重新计算，节点卡片或图层可能被替换，请使用 ID 或 NodeRef。焦点、视口、折叠、文本框和未提交的编辑内容不属于数据历史。</p>
 <p>在容器上监听 <code>changeset.orgchart</code>，<code>detail.source</code> 为 <code>edit</code>、<code>undo</code> 或 <code>redo</code>，<code>detail.changes</code> 列出操作。同步批次在最外层结束时将已完成的编辑合并为一步，先将同一份变更交给渲染器，再通知一次监听器。回调抛错也会处理已完成的编辑。DOM 编辑保持同步，不会推迟每一次 DOM 写入。</p>
-<pre><code class="language-js">const controller = new AbortController();
-const onProgress = (done, total) =&gt; console.log(done, total);
-const svg = chart.exportSVG(); // 传入不带后缀的文件名还会下载
-await chart.exportTiles({
-  width: 2048, height: 2048, signal: controller.signal, onProgress,
-  async onTile({ canvas, x, y, index }) {
-    // saveTile 是业务侧保存函数；等待本块保存完再渲染下一块。
-    await saveTile(index, x, y, canvas.toDataURL('image/png'));
-  }
-});
-await chart.exportPages({ width: 794, height: 1123, margin: 32,
-  orientation: 'landscape', filename: 'organization', signal: controller.signal, onProgress });
+<pre class="language-js" tabindex="0"><code class="language-js"><span class="token keyword">const</span> controller <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">AbortController</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+<span class="token keyword">const</span> <span class="token function-variable function">onProgress</span> <span class="token operator">=</span> <span class="token punctuation">(</span><span class="token parameter">done<span class="token punctuation">,</span> total</span><span class="token punctuation">)</span> <span class="token operator">=&gt;</span> console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>done<span class="token punctuation">,</span> total<span class="token punctuation">)</span><span class="token punctuation">;</span>
+<span class="token keyword">const</span> svg <span class="token operator">=</span> chart<span class="token punctuation">.</span><span class="token function">exportSVG</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">;</span> <span class="token comment">// 传入不带后缀的文件名还会下载</span>
+<span class="token keyword">await</span> chart<span class="token punctuation">.</span><span class="token function">exportTiles</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+  <span class="token literal-property property">width</span><span class="token operator">:</span> <span class="token number">2048</span><span class="token punctuation">,</span> <span class="token literal-property property">height</span><span class="token operator">:</span> <span class="token number">2048</span><span class="token punctuation">,</span> <span class="token literal-property property">signal</span><span class="token operator">:</span> controller<span class="token punctuation">.</span>signal<span class="token punctuation">,</span> onProgress<span class="token punctuation">,</span>
+  <span class="token keyword">async</span> <span class="token function">onTile</span><span class="token punctuation">(</span><span class="token parameter"><span class="token punctuation">{</span> canvas<span class="token punctuation">,</span> x<span class="token punctuation">,</span> y<span class="token punctuation">,</span> index <span class="token punctuation">}</span></span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token comment">// saveTile 是业务侧保存函数；等待本块保存完再渲染下一块。</span>
+    <span class="token keyword">await</span> <span class="token function">saveTile</span><span class="token punctuation">(</span>index<span class="token punctuation">,</span> x<span class="token punctuation">,</span> y<span class="token punctuation">,</span> canvas<span class="token punctuation">.</span><span class="token function">toDataURL</span><span class="token punctuation">(</span><span class="token string">'image/png'</span><span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+<span class="token keyword">await</span> chart<span class="token punctuation">.</span><span class="token function">exportPages</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">width</span><span class="token operator">:</span> <span class="token number">794</span><span class="token punctuation">,</span> <span class="token literal-property property">height</span><span class="token operator">:</span> <span class="token number">1123</span><span class="token punctuation">,</span> <span class="token literal-property property">margin</span><span class="token operator">:</span> <span class="token number">32</span><span class="token punctuation">,</span>
+  <span class="token literal-property property">orientation</span><span class="token operator">:</span> <span class="token string">'landscape'</span><span class="token punctuation">,</span> <span class="token literal-property property">filename</span><span class="token operator">:</span> <span class="token string">'organization'</span><span class="token punctuation">,</span> <span class="token literal-property property">signal</span><span class="token operator">:</span> controller<span class="token punctuation">.</span>signal<span class="token punctuation">,</span> onProgress <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
 </code></pre>
 <p>图块和纸张尺寸为逻辑像素。图块按行输出，<code>index</code> 从 0 开始，<code>scale</code> 为实际倍率；单块仍受浏览器尺寸保护。<code>controller.abort()</code> 在图块间取消，Promise 以 <code>AbortError</code> 拒绝。PDF 使用 jsPDF，按几何边界分页，可能切开节点；DOM 与 HTML 卡片截图需要 html2canvas。SVG 以路径和文本表示结构，不复制任意 HTML、图片和交互控件；大型图表建议分块输出。</p>
 <p><code>nodeStyle</code> 可设置 <code>borderColor</code>、<code>borderWidth</code>、<code>borderRadius</code>、<code>shadowColor</code>、<code>shadowBlur</code>、<code>fontSize</code>、<code>fontFamily</code>、<code>fontWeight</code>、<code>hoverColor</code>、<code>selectedColor</code> 和 <code>matchColor</code>。<code>connectorStyle: { color: '#397b72', width: 2, dashed: true, route: 'orthogonal', radius: 6 }</code> 可调整连线，路径也可选 <code>straight</code> 或 <code>bezier</code>。</p>
@@ -143,12 +143,12 @@ await chart.exportPages({ width: 794, height: 1123, margin: 32,
 <h2 id="安装">安装</h2>
 <p>图表渲染、编辑和节点拖拽均为内置功能，无需额外的树处理库。只有导出图片或 PDF 时才需要加载 <code>html2canvas</code>，导出 PDF 还需加载 <code>jsPDF</code>。</p>
 <h3 id="bower">Bower</h3>
-<pre><code># From version 1.0.2 on, users can install orgchart and add it to bower.json dependencies
-$ bower install orgchart
+<pre class="language-bash" tabindex="0"><code class="language-bash"><span class="token comment"># From version 1.0.2 on, users can install orgchart and add it to bower.json dependencies</span>
+$ bower <span class="token function">install</span> orgchart
 </code></pre>
 <h3 id="npm">npm</h3>
-<pre><code># From version 1.0.4 on, users can install orgchart with npm
-$ npm install orgchart
+<pre class="language-bash" tabindex="0"><code class="language-bash"><span class="token comment"># From version 1.0.4 on, users can install orgchart with npm</span>
+$ <span class="token function">npm</span> <span class="token function">install</span> orgchart
 </code></pre>
 <p>在 CommonJS 环境中，<code>require('orgchart')</code>会直接导出 <code>OrgChart</code> 构造函数。</p>
 <p>浏览器打包项目可使用 <code>import OrgChart from 'orgchart'</code> 和 <code>import 'orgchart/style.css'</code>。浏览器 ESM 入口静态引入 Leafer 和视口插件，保证同步初始化 Canvas。Node ESM 复用 CommonJS，导入时不加载浏览器引擎。传统脚本仍使用 <code>window.OrgChart</code>。</p>
@@ -335,39 +335,39 @@ $ npm install orgchart
 <li><a href="https://dabeng.github.io/OrgChart/family-tree.html">我想构造族谱，家谱，宗谱的关系图 (家谱分组数组)</a></li>
 </ul>
 <p>我们使用如下的二维数组数据源来构建家谱。“outsider”代表外姓人。</p>
-<pre><code>var datascource = [
-  [
-    { 'id': '8', 'name': 'Lao Ye', 'title': 'Grandfather' },
-    { 
-      'id': '1', 'name': 'Lao Lao', 'title': 'Grandmother', 'outsider': true,
-      'children': [
-        [
-          { 'id': '2', 'name': 'Bo miao', 'title': 'Aunt' }
-        ],
-        [
-          { 'id': '3', 'name': 'Su Miao', 'title': 'Mother',
-            'children': [
-              [
+<pre class="language-js" tabindex="0"><code class="language-js"><span class="token keyword">var</span> datascource <span class="token operator">=</span> <span class="token punctuation">[</span>
+  <span class="token punctuation">[</span>
+    <span class="token punctuation">{</span> <span class="token string-property property">'id'</span><span class="token operator">:</span> <span class="token string">'8'</span><span class="token punctuation">,</span> <span class="token string-property property">'name'</span><span class="token operator">:</span> <span class="token string">'Lao Ye'</span><span class="token punctuation">,</span> <span class="token string-property property">'title'</span><span class="token operator">:</span> <span class="token string">'Grandfather'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token punctuation">{</span> 
+      <span class="token string-property property">'id'</span><span class="token operator">:</span> <span class="token string">'1'</span><span class="token punctuation">,</span> <span class="token string-property property">'name'</span><span class="token operator">:</span> <span class="token string">'Lao Lao'</span><span class="token punctuation">,</span> <span class="token string-property property">'title'</span><span class="token operator">:</span> <span class="token string">'Grandmother'</span><span class="token punctuation">,</span> <span class="token string-property property">'outsider'</span><span class="token operator">:</span> <span class="token boolean">true</span><span class="token punctuation">,</span>
+      <span class="token string-property property">'children'</span><span class="token operator">:</span> <span class="token punctuation">[</span>
+        <span class="token punctuation">[</span>
+          <span class="token punctuation">{</span> <span class="token string-property property">'id'</span><span class="token operator">:</span> <span class="token string">'2'</span><span class="token punctuation">,</span> <span class="token string-property property">'name'</span><span class="token operator">:</span> <span class="token string">'Bo miao'</span><span class="token punctuation">,</span> <span class="token string-property property">'title'</span><span class="token operator">:</span> <span class="token string">'Aunt'</span> <span class="token punctuation">}</span>
+        <span class="token punctuation">]</span><span class="token punctuation">,</span>
+        <span class="token punctuation">[</span>
+          <span class="token punctuation">{</span> <span class="token string-property property">'id'</span><span class="token operator">:</span> <span class="token string">'3'</span><span class="token punctuation">,</span> <span class="token string-property property">'name'</span><span class="token operator">:</span> <span class="token string">'Su Miao'</span><span class="token punctuation">,</span> <span class="token string-property property">'title'</span><span class="token operator">:</span> <span class="token string">'Mother'</span><span class="token punctuation">,</span>
+            <span class="token string-property property">'children'</span><span class="token operator">:</span> <span class="token punctuation">[</span>
+              <span class="token punctuation">[</span>
               
-                { 'id': '12', 'name': 'Pang Pang', 'title': 'Wife', 'outsider': true,
-                  'children': [
-                    [{ 'id': '7', 'name': 'Dan Dan', 'title': 'Daughter' }],
-                    [{ 'id': '6', 'name': 'Er Dan', 'title': 'Daughter' }],
-                  ]
-                },
-                { 'id': '5', 'name': 'Hei Hei', 'title': 'Me' },
-              ]
-            ]
-          },
-          { 'id': '9', 'name': 'Tie Hua', 'title': 'Father', 'outsider': true }
-        ],
-        [
-          { 'id': '10', 'name': 'Hong miao', 'title': 'Aunt' }
-        ]
-      ]
-    }
-  ]
-];
+                <span class="token punctuation">{</span> <span class="token string-property property">'id'</span><span class="token operator">:</span> <span class="token string">'12'</span><span class="token punctuation">,</span> <span class="token string-property property">'name'</span><span class="token operator">:</span> <span class="token string">'Pang Pang'</span><span class="token punctuation">,</span> <span class="token string-property property">'title'</span><span class="token operator">:</span> <span class="token string">'Wife'</span><span class="token punctuation">,</span> <span class="token string-property property">'outsider'</span><span class="token operator">:</span> <span class="token boolean">true</span><span class="token punctuation">,</span>
+                  <span class="token string-property property">'children'</span><span class="token operator">:</span> <span class="token punctuation">[</span>
+                    <span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token string-property property">'id'</span><span class="token operator">:</span> <span class="token string">'7'</span><span class="token punctuation">,</span> <span class="token string-property property">'name'</span><span class="token operator">:</span> <span class="token string">'Dan Dan'</span><span class="token punctuation">,</span> <span class="token string-property property">'title'</span><span class="token operator">:</span> <span class="token string">'Daughter'</span> <span class="token punctuation">}</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+                    <span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token string-property property">'id'</span><span class="token operator">:</span> <span class="token string">'6'</span><span class="token punctuation">,</span> <span class="token string-property property">'name'</span><span class="token operator">:</span> <span class="token string">'Er Dan'</span><span class="token punctuation">,</span> <span class="token string-property property">'title'</span><span class="token operator">:</span> <span class="token string">'Daughter'</span> <span class="token punctuation">}</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+                  <span class="token punctuation">]</span>
+                <span class="token punctuation">}</span><span class="token punctuation">,</span>
+                <span class="token punctuation">{</span> <span class="token string-property property">'id'</span><span class="token operator">:</span> <span class="token string">'5'</span><span class="token punctuation">,</span> <span class="token string-property property">'name'</span><span class="token operator">:</span> <span class="token string">'Hei Hei'</span><span class="token punctuation">,</span> <span class="token string-property property">'title'</span><span class="token operator">:</span> <span class="token string">'Me'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+              <span class="token punctuation">]</span>
+            <span class="token punctuation">]</span>
+          <span class="token punctuation">}</span><span class="token punctuation">,</span>
+          <span class="token punctuation">{</span> <span class="token string-property property">'id'</span><span class="token operator">:</span> <span class="token string">'9'</span><span class="token punctuation">,</span> <span class="token string-property property">'name'</span><span class="token operator">:</span> <span class="token string">'Tie Hua'</span><span class="token punctuation">,</span> <span class="token string-property property">'title'</span><span class="token operator">:</span> <span class="token string">'Father'</span><span class="token punctuation">,</span> <span class="token string-property property">'outsider'</span><span class="token operator">:</span> <span class="token boolean">true</span> <span class="token punctuation">}</span>
+        <span class="token punctuation">]</span><span class="token punctuation">,</span>
+        <span class="token punctuation">[</span>
+          <span class="token punctuation">{</span> <span class="token string-property property">'id'</span><span class="token operator">:</span> <span class="token string">'10'</span><span class="token punctuation">,</span> <span class="token string-property property">'name'</span><span class="token operator">:</span> <span class="token string">'Hong miao'</span><span class="token punctuation">,</span> <span class="token string-property property">'title'</span><span class="token operator">:</span> <span class="token string">'Aunt'</span> <span class="token punctuation">}</span>
+        <span class="token punctuation">]</span>
+      <span class="token punctuation">]</span>
+    <span class="token punctuation">}</span>
+  <span class="token punctuation">]</span>
+<span class="token punctuation">]</span><span class="token punctuation">;</span>
 </code></pre>
 <ul>
 <li><a href="https://dabeng.github.io/OrgChart/family-tree-with-flat-datasource.html">使用平面记录构建相同的家谱 (parent_id + family_id)</a></li>
@@ -400,40 +400,40 @@ $ npm install orgchart
 <p>70 项端到端测试覆盖桌面（1200px）和窄屏（390px）视口：初始成员、头像和父节点图标；夫妻任一方的共享子树控制；左右箭头；祖先链；单配偶状态下的子节点连线；隐藏兄弟家庭后完整恢复夫妻双方；嵌套分支恢复；键盘与焦点行为；快速点击与重复操作；以及动画中间帧的配偶连线透明度和位移同步。头像请求使用仓库中的本地图片，测试等待实际状态变化，而不使用固定延时。截图保存在 <code>test/cypress/screenshots/family-tree.cy.js</code> 目录。</p>
 <h2 id="使用">使用</h2>
 <h3 id="实例化组织结构图">实例化组织结构图</h3>
-<pre><code class="language-js">var oc = new OrgChart({
-  chartContainer: '#chartContainerId',
-  data: datasource
-});
+<pre class="language-js" tabindex="0"><code class="language-js"><span class="token keyword">var</span> oc <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">OrgChart</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+  <span class="token literal-property property">chartContainer</span><span class="token operator">:</span> <span class="token string">'#chartContainerId'</span><span class="token punctuation">,</span>
+  <span class="token literal-property property">data</span><span class="token operator">:</span> datasource
+<span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
 </code></pre>
 <h3 id="数据源示例">数据源示例</h3>
-<pre><code class="language-js">{
-  'id': 'rootNode', // 可选属性。将来插件会基于它，创建节点的id，data-parent（当前节点的父节点的id属性）等特性
-  'collapsed': true, // 默认初始化时，当前节点处于折叠状态，其子节点不显示
-  'className': 'top-level', // 可选属性。将来组件会把它的值追加到节点的CSS 类中
-  'nodeTitle': 'name', // 可选属性。插件会以该属性的值为属性，
-  // 来检索数据源，然后渲染默认结构样式的节点的上半部分
-  'nodeContent': 'title', // 可选属性。插件会以该属性的值为属性，
-  // 来检索数据源，然后渲染默认结构样式的节点的下半部分
-  'children': [ // The property stands for nested nodes.
-    { 'name': 'Bo Miao', 'title': 'department manager' },
-    { 'name': 'Su Miao', 'title': 'department manager',
-      'children': [
-        { 'name': 'Tie Hua', 'title': 'senior engineer' },
-        { 'name': 'Hei Hei', 'title': 'senior engineer' }
-      ]
-    },
-    { 'name': 'Yu Jie', 'title': 'department manager' }
-  ],
-  'otherPro': anyValue // 数据源中可以追加任意其他字段，只要你觉得
-  // 在之后的渲染和操作组织结构图时派得上用场
-};
+<pre class="language-js" tabindex="0"><code class="language-js"><span class="token punctuation">{</span>
+  <span class="token string-property property">'id'</span><span class="token operator">:</span> <span class="token string">'rootNode'</span><span class="token punctuation">,</span> <span class="token comment">// 可选属性。将来插件会基于它，创建节点的id，data-parent（当前节点的父节点的id属性）等特性</span>
+  <span class="token string-property property">'collapsed'</span><span class="token operator">:</span> <span class="token boolean">true</span><span class="token punctuation">,</span> <span class="token comment">// 默认初始化时，当前节点处于折叠状态，其子节点不显示</span>
+  <span class="token string-property property">'className'</span><span class="token operator">:</span> <span class="token string">'top-level'</span><span class="token punctuation">,</span> <span class="token comment">// 可选属性。将来组件会把它的值追加到节点的CSS 类中</span>
+  <span class="token string-property property">'nodeTitle'</span><span class="token operator">:</span> <span class="token string">'name'</span><span class="token punctuation">,</span> <span class="token comment">// 可选属性。插件会以该属性的值为属性，</span>
+  <span class="token comment">// 来检索数据源，然后渲染默认结构样式的节点的上半部分</span>
+  <span class="token string-property property">'nodeContent'</span><span class="token operator">:</span> <span class="token string">'title'</span><span class="token punctuation">,</span> <span class="token comment">// 可选属性。插件会以该属性的值为属性，</span>
+  <span class="token comment">// 来检索数据源，然后渲染默认结构样式的节点的下半部分</span>
+  <span class="token string-property property">'children'</span><span class="token operator">:</span> <span class="token punctuation">[</span> <span class="token comment">// The property stands for nested nodes.</span>
+    <span class="token punctuation">{</span> <span class="token string-property property">'name'</span><span class="token operator">:</span> <span class="token string">'Bo Miao'</span><span class="token punctuation">,</span> <span class="token string-property property">'title'</span><span class="token operator">:</span> <span class="token string">'department manager'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token punctuation">{</span> <span class="token string-property property">'name'</span><span class="token operator">:</span> <span class="token string">'Su Miao'</span><span class="token punctuation">,</span> <span class="token string-property property">'title'</span><span class="token operator">:</span> <span class="token string">'department manager'</span><span class="token punctuation">,</span>
+      <span class="token string-property property">'children'</span><span class="token operator">:</span> <span class="token punctuation">[</span>
+        <span class="token punctuation">{</span> <span class="token string-property property">'name'</span><span class="token operator">:</span> <span class="token string">'Tie Hua'</span><span class="token punctuation">,</span> <span class="token string-property property">'title'</span><span class="token operator">:</span> <span class="token string">'senior engineer'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+        <span class="token punctuation">{</span> <span class="token string-property property">'name'</span><span class="token operator">:</span> <span class="token string">'Hei Hei'</span><span class="token punctuation">,</span> <span class="token string-property property">'title'</span><span class="token operator">:</span> <span class="token string">'senior engineer'</span> <span class="token punctuation">}</span>
+      <span class="token punctuation">]</span>
+    <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token punctuation">{</span> <span class="token string-property property">'name'</span><span class="token operator">:</span> <span class="token string">'Yu Jie'</span><span class="token punctuation">,</span> <span class="token string-property property">'title'</span><span class="token operator">:</span> <span class="token string">'department manager'</span> <span class="token punctuation">}</span>
+  <span class="token punctuation">]</span><span class="token punctuation">,</span>
+  <span class="token string-property property">'otherPro'</span><span class="token operator">:</span> anyValue <span class="token comment">// 数据源中可以追加任意其他字段，只要你觉得</span>
+  <span class="token comment">// 在之后的渲染和操作组织结构图时派得上用场</span>
+<span class="token punctuation">}</span><span class="token punctuation">;</span>
 </code></pre>
 <h4 id="跨层级多上级汇报">跨层级多上级汇报</h4>
 <p>员工可以向多位上级汇报时，传入 <code>{ nodes, edges }</code>。每人只写一条节点记录，每条 <code>{ from, to }</code> 表示<strong>从上级到直属下属</strong>的一条汇报线，不区分主次。汇报线只用水平和垂直线段，跨层连线也是如此。</p>
-<pre><code class="language-js">const oc = new OrgChart('#chart-container', { data: {
-  nodes: [{ id: 'vp', name: '副总' }, { id: 'lead', name: '组长' }, { id: 'analyst', name: '分析师' }],
-  edges: [{ from: 'vp', to: 'lead' }, { from: 'vp', to: 'analyst' }, { from: 'lead', to: 'analyst' }]
-} });
+<pre class="language-js" tabindex="0"><code class="language-js"><span class="token keyword">const</span> oc <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">OrgChart</span><span class="token punctuation">(</span><span class="token string">'#chart-container'</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">data</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+  <span class="token literal-property property">nodes</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token literal-property property">id</span><span class="token operator">:</span> <span class="token string">'vp'</span><span class="token punctuation">,</span> <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'副总'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">id</span><span class="token operator">:</span> <span class="token string">'lead'</span><span class="token punctuation">,</span> <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'组长'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">id</span><span class="token operator">:</span> <span class="token string">'analyst'</span><span class="token punctuation">,</span> <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'分析师'</span> <span class="token punctuation">}</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+  <span class="token literal-property property">edges</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token literal-property property">from</span><span class="token operator">:</span> <span class="token string">'vp'</span><span class="token punctuation">,</span> <span class="token literal-property property">to</span><span class="token operator">:</span> <span class="token string">'lead'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">from</span><span class="token operator">:</span> <span class="token string">'vp'</span><span class="token punctuation">,</span> <span class="token literal-property property">to</span><span class="token operator">:</span> <span class="token string">'analyst'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">from</span><span class="token operator">:</span> <span class="token string">'lead'</span><span class="token punctuation">,</span> <span class="token literal-property property">to</span><span class="token operator">:</span> <span class="token string">'analyst'</span> <span class="token punctuation">}</span><span class="token punctuation">]</span>
+<span class="token punctuation">}</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
 </code></pre>
 <p>分析师只显示一次，位于组长下方，同时有一条来自副总的跨层连线。收起组长时，分析师仍通过副总可见。只有从所有根节点出发的展开路径都被收起，该员工才隐藏。允许多个根节点和没有汇报关系的员工；拒绝重复 ID、重复连线、找不到端点的连线和循环汇报。ID 字段由 <code>nodeId</code> 指定（默认 <code>id</code>）；图节点不混用 <code>children</code> 或 <code>parent_id</code>。</p>
 <p>多父图采用自上而下布局，不支持树模式的紧凑/垂直布局、拖拽换上级或同级排序。要修改关系，编辑 <code>oc.getGraph()</code> 的返回值，再调用 <code>oc.init({ data: graph })</code>。PNG/PDF 导出当前可见图，JSON 保留所有节点和关系。<a href="../../multi-parent.html">示例：一名助理向三位不同层级的上级汇报，助理的下属也有两位上级（数据：节点与汇报关系；连线：SVG）</a>。</p>
@@ -441,13 +441,13 @@ $ npm install orgchart
 <p>跨层连线从卡片之间预留的空隙穿过；交叉处的断口表示两条线不相连。点击卡片或用 Tab 聚焦，可突出它的直属上级和下属；按 Esc 恢复全图。收起分支不会挪动其他卡片。</p>
 <h4 id="矩阵汇报为关系标注职责">矩阵汇报：为关系标注职责</h4>
 <p>多父节点是<strong>数据模型</strong>，全图分层是<strong>布局方式</strong>，矩阵汇报是一个<strong>业务场景</strong>。例如，林工的专业发展由工程经理负责，项目交付由项目经理负责。职责属于两人之间的关系，并不是员工卡片本身的属性：</p>
-<pre><code class="language-js">const oc = new OrgChart('#chart', {
-  data: { nodes: [{ id: 'eng', name: '工程经理' }, { id: 'pm', name: '项目经理' }, { id: 'lin', name: '林工' }],
-    edges: [{ from: 'eng', to: 'lin', kind: 'functional' }, { from: 'pm', to: 'lin', kind: 'project' }] },
-  edgeTypes: { functional: { label: '专业发展', lineStyle: 'solid' },
-    project: { label: '项目交付', lineStyle: 'dashed' } }
-});
-oc.getEdges({ to: 'lin' }); // 返回两位主管的汇报关系及其职责类型，包括已折叠的关系。
+<pre class="language-js" tabindex="0"><code class="language-js"><span class="token keyword">const</span> oc <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">OrgChart</span><span class="token punctuation">(</span><span class="token string">'#chart'</span><span class="token punctuation">,</span> <span class="token punctuation">{</span>
+  <span class="token literal-property property">data</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token literal-property property">nodes</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token literal-property property">id</span><span class="token operator">:</span> <span class="token string">'eng'</span><span class="token punctuation">,</span> <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'工程经理'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">id</span><span class="token operator">:</span> <span class="token string">'pm'</span><span class="token punctuation">,</span> <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'项目经理'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">id</span><span class="token operator">:</span> <span class="token string">'lin'</span><span class="token punctuation">,</span> <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'林工'</span> <span class="token punctuation">}</span><span class="token punctuation">]</span><span class="token punctuation">,</span>
+    <span class="token literal-property property">edges</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token literal-property property">from</span><span class="token operator">:</span> <span class="token string">'eng'</span><span class="token punctuation">,</span> <span class="token literal-property property">to</span><span class="token operator">:</span> <span class="token string">'lin'</span><span class="token punctuation">,</span> <span class="token literal-property property">kind</span><span class="token operator">:</span> <span class="token string">'functional'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">from</span><span class="token operator">:</span> <span class="token string">'pm'</span><span class="token punctuation">,</span> <span class="token literal-property property">to</span><span class="token operator">:</span> <span class="token string">'lin'</span><span class="token punctuation">,</span> <span class="token literal-property property">kind</span><span class="token operator">:</span> <span class="token string">'project'</span> <span class="token punctuation">}</span><span class="token punctuation">]</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token literal-property property">edgeTypes</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token literal-property property">functional</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token literal-property property">label</span><span class="token operator">:</span> <span class="token string">'专业发展'</span><span class="token punctuation">,</span> <span class="token literal-property property">lineStyle</span><span class="token operator">:</span> <span class="token string">'solid'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token literal-property property">project</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token literal-property property">label</span><span class="token operator">:</span> <span class="token string">'项目交付'</span><span class="token punctuation">,</span> <span class="token literal-property property">lineStyle</span><span class="token operator">:</span> <span class="token string">'dashed'</span> <span class="token punctuation">}</span> <span class="token punctuation">}</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+oc<span class="token punctuation">.</span><span class="token function">getEdges</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">to</span><span class="token operator">:</span> <span class="token string">'lin'</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">;</span> <span class="token comment">// 返回两位主管的汇报关系及其职责类型，包括已折叠的关系。</span>
 </code></pre>
 <p><code>kind</code> 可省略，由业务自行命名。未配置的类型使用原名和实线；不含 <code>kind</code> 的图保持原样，不显示图例。PNG/PDF 包含图例和线型，<code>getGraph()</code> 保存 <code>kind</code>。虚线不代表次要上级，不改变排层或折叠。即使职责类型不同，也不能重复传入同一对 <code>from</code>、<code>to</code>。</p>
 <h4 id="快照评审">快照评审</h4>
@@ -456,14 +456,14 @@ oc.getEdges({ to: 'lin' }); // 返回两位主管的汇报关系及其职责类�
 <p><a href="../../review/snapshots.html#sample">直接体验 Studio 团队评审</a>，无需准备文件；也可以在<a href="../../review/snapshots.html">本地评审页</a>载入自己的快照。可打印单团队或全组织清单，或明确选择 <strong>Preview A4 booklet for all nodes</strong> 生成涵盖所有节点的手册。长表续页，同一关系两端使用相同 R 编号并标注对端所在的实际页码。请用 A4 纵向、100% 打印。这是关系索引，不是对画布截图切片。<a href="../../service-coverage.html">服务交接示例</a>可把当前选择的主责、后备互换方案直接打开为手册；若浏览器阻止新标签页，仍可下载两份快照。</p>
 <h4 id="带-parent_id-的平面数组">带 parent_id 的平面数组</h4>
 <p>可以直接传入数据库查询得到的一维记录数组，无需额外转换工具：</p>
-<pre><code class="language-js">const oc = new OrgChart({
-  chartContainer: '#chart-container',
-  data: [
-    { id: 1, name: 'ELECTRONICS', parent_id: null },
-    { id: 2, name: 'TELEVISIONS', parent_id: 1 },
-    { id: 3, name: 'LCD', parent_id: 2 }
-  ]
-});
+<pre class="language-js" tabindex="0"><code class="language-js"><span class="token keyword">const</span> oc <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">OrgChart</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+  <span class="token literal-property property">chartContainer</span><span class="token operator">:</span> <span class="token string">'#chart-container'</span><span class="token punctuation">,</span>
+  <span class="token literal-property property">data</span><span class="token operator">:</span> <span class="token punctuation">[</span>
+    <span class="token punctuation">{</span> <span class="token literal-property property">id</span><span class="token operator">:</span> <span class="token number">1</span><span class="token punctuation">,</span> <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'ELECTRONICS'</span><span class="token punctuation">,</span> <span class="token literal-property property">parent_id</span><span class="token operator">:</span> <span class="token keyword">null</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token punctuation">{</span> <span class="token literal-property property">id</span><span class="token operator">:</span> <span class="token number">2</span><span class="token punctuation">,</span> <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'TELEVISIONS'</span><span class="token punctuation">,</span> <span class="token literal-property property">parent_id</span><span class="token operator">:</span> <span class="token number">1</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token punctuation">{</span> <span class="token literal-property property">id</span><span class="token operator">:</span> <span class="token number">3</span><span class="token punctuation">,</span> <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'LCD'</span><span class="token punctuation">,</span> <span class="token literal-property property">parent_id</span><span class="token operator">:</span> <span class="token number">2</span> <span class="token punctuation">}</span>
+  <span class="token punctuation">]</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
 </code></pre>
 <p>非空数组必须恰好有一个根节点，其 <code>parent_id</code> 为 <code>null</code> 或省略。ID 字段由 <code>nodeId</code> 选项指定，默认为 <code>id</code>；同一 ID 的数字和字符串形式可以匹配，数值 <code>0</code> 也是有效 ID。父记录不必排在子记录前面，同级节点保留输入顺序。重复 ID、缺失父节点、缺失或无效 ID、循环关系会抛出错误；空数组不渲染节点。</p>
 <p>组件会复制每条记录，根据 <code>parent_id</code> 生成 <code>children</code>，其他字段仍可用于 <code>nodeTitle</code>、<code>nodeContent</code> 和 <code>createNode</code>，不会修改原始记录。内部数据源会归一化为嵌套树；节点编辑、选项更新和 <code>getHierarchy()</code> 都使用这棵树，不会同步回写为平面表格。原有二维家谱数组保持兼容。参见<a href="../../flat-datasource.html">完整示例 (parent_id 平面记录)</a>。</p>
@@ -708,15 +708,15 @@ oc.getEdges({ to: 'lin' }); // 返回两位主管的汇报关系及其职责类�
 <p>普通单根树可用 <code>selectNode(id)</code> 按 <code>nodeId</code> 选中节点。找不到 ID 时抛出 <code>RangeError</code>，原选择不变。<code>getSelectedNode()</code> 返回不含 <code>children</code>、<code>level</code>、<code>parentId</code> 的浅快照，未选中时返回 <code>null</code>。<code>clearSelection()</code> 取消选中。点击或调用这些方法改变选择时，触发冒泡的 <code>selectionchange.orgchart</code>。在容器上监听即可通过 <code>event.detail.previous</code> 和 <code>event.detail.data</code> 读取前后快照或 <code>null</code>。切换引擎保留选择，不重复发事件。</p>
 <p>普通树的两种引擎共用编辑模型。<code>updateNode(id, patch)</code> 成功应用非空补丁时触发一次冒泡的 <code>update.orgchart</code> 事件。两种引擎都可通过 <code>event.detail.data</code> 读取更新后的记录。<code>event.detail.node</code> 在 DOM 模式下是原节点元素，在 Canvas 模式下为 <code>null</code>。空补丁不触发事件。</p>
 <p>单根树可通过 ID 共用业务代码。<code>getParent</code>、<code>getParents</code>、<code>getChildren</code>、<code>getSiblings</code> 和 <code>getRelatedNodes</code> 传入 ID 时返回浅拷贝的节点快照，不含 <code>children</code>、<code>level</code>、<code>parentId</code>。DOM 模式传元素仍返回元素。<code>getNodeState(id, relation)</code> 判断逻辑可见性，不要求在视口内。</p>
-<pre><code class="language-js">const chart = new OrgChart({
-  chartContainer: '#chart-container',
-  renderer: 'canvas', // 也可以使用 'dom'
-  data: { id: 'team', name: '团队', children: [{ id: 'lead', name: '主管' }] }
-});
-chart.addParent('team', { id: 'org', name: '总部' });
-chart.addChildren('lead', [{ id: 1, name: '小林' }]);
-chart.addSiblings(1, [{ id: 2, name: '小周' }], 'after');
-console.log(chart.getChildren('lead'));
+<pre class="language-js" tabindex="0"><code class="language-js"><span class="token keyword">const</span> chart <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">OrgChart</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+  <span class="token literal-property property">chartContainer</span><span class="token operator">:</span> <span class="token string">'#chart-container'</span><span class="token punctuation">,</span>
+  <span class="token literal-property property">renderer</span><span class="token operator">:</span> <span class="token string">'canvas'</span><span class="token punctuation">,</span> <span class="token comment">// 也可以使用 'dom'</span>
+  <span class="token literal-property property">data</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token literal-property property">id</span><span class="token operator">:</span> <span class="token string">'team'</span><span class="token punctuation">,</span> <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'团队'</span><span class="token punctuation">,</span> <span class="token literal-property property">children</span><span class="token operator">:</span> <span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token literal-property property">id</span><span class="token operator">:</span> <span class="token string">'lead'</span><span class="token punctuation">,</span> <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'主管'</span> <span class="token punctuation">}</span><span class="token punctuation">]</span> <span class="token punctuation">}</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+chart<span class="token punctuation">.</span><span class="token function">addParent</span><span class="token punctuation">(</span><span class="token string">'team'</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">id</span><span class="token operator">:</span> <span class="token string">'org'</span><span class="token punctuation">,</span> <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'总部'</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+chart<span class="token punctuation">.</span><span class="token function">addChildren</span><span class="token punctuation">(</span><span class="token string">'lead'</span><span class="token punctuation">,</span> <span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token literal-property property">id</span><span class="token operator">:</span> <span class="token number">1</span><span class="token punctuation">,</span> <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'小林'</span> <span class="token punctuation">}</span><span class="token punctuation">]</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+chart<span class="token punctuation">.</span><span class="token function">addSiblings</span><span class="token punctuation">(</span><span class="token number">1</span><span class="token punctuation">,</span> <span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token literal-property property">id</span><span class="token operator">:</span> <span class="token number">2</span><span class="token punctuation">,</span> <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'小周'</span> <span class="token punctuation">}</span><span class="token punctuation">]</span><span class="token punctuation">,</span> <span class="token string">'after'</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>chart<span class="token punctuation">.</span><span class="token function">getChildren</span><span class="token punctuation">(</span><span class="token string">'lead'</span><span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
 </code></pre>
 <p><code>hideParent</code> / <code>showParent</code>、<code>hideSiblings</code> / <code>showSiblings</code> 也支持 ID，同级方法可指定 <code>'left'</code> 或 <code>'right'</code>。Canvas 会缓存最近查询过的路径，首次查找可能遍历整棵树。</p>
 <p><code>renderer: 'canvas'</code> 不会自动切回 DOM。使用 <code>orgchart.css</code> 和有明确高度的容器。</p>
@@ -952,17 +952,17 @@ console.log(chart.getChildren('lead'));
       <td>否</td>
       <td></td>
       <td>自定义图标的 CSS 类名。部分图标对象会逐字段与默认值合并，父节点图标使用 icons.parentNode 设置。
-        <pre>          <code>
-'icons': {
-  'theme': 'fa-solid fa-sm',
-  'parentNode': 'fa-user-tie',
-  'expandToUp': 'fa-angles-up',
-  'collapseToDown': 'fa-angles-down',
-  'collapseToLeft': 'fa-angles-left',
-  'expandToRight': 'fa-angles-right',
-  'collapsed': 'fa-circle-plus',
-  'expanded': 'fa-circle-minus'
-}
+        <pre class="language-js" tabindex="0">          <code class="language-js">
+<span class="token string-property property">'icons'</span><span class="token operator">:</span> <span class="token punctuation">{</span>
+  <span class="token string-property property">'theme'</span><span class="token operator">:</span> <span class="token string">'fa-solid fa-sm'</span><span class="token punctuation">,</span>
+  <span class="token string-property property">'parentNode'</span><span class="token operator">:</span> <span class="token string">'fa-user-tie'</span><span class="token punctuation">,</span>
+  <span class="token string-property property">'expandToUp'</span><span class="token operator">:</span> <span class="token string">'fa-angles-up'</span><span class="token punctuation">,</span>
+  <span class="token string-property property">'collapseToDown'</span><span class="token operator">:</span> <span class="token string">'fa-angles-down'</span><span class="token punctuation">,</span>
+  <span class="token string-property property">'collapseToLeft'</span><span class="token operator">:</span> <span class="token string">'fa-angles-left'</span><span class="token punctuation">,</span>
+  <span class="token string-property property">'expandToRight'</span><span class="token operator">:</span> <span class="token string">'fa-angles-right'</span><span class="token punctuation">,</span>
+  <span class="token string-property property">'collapsed'</span><span class="token operator">:</span> <span class="token string">'fa-circle-plus'</span><span class="token punctuation">,</span>
+  <span class="token string-property property">'expanded'</span><span class="token operator">:</span> <span class="token string">'fa-circle-minus'</span>
+<span class="token punctuation">}</span>
           </code>
         </pre>
       </td>
@@ -978,24 +978,24 @@ console.log(chart.getChildren('lead'));
 </table></div>
 <h3 id="方法">方法</h3>
 <p>使用 <code>new OrgChart(options)</code> 创建实例。<code>chartContainer</code> 和 <code>chart</code> 属性分别提供原生容器元素与已渲染的组织结构图元素。</p>
-<pre><code class="language-js">const oc = new OrgChart({ chartContainer: '#chartContainerId', data: datasource });
+<pre class="language-js" tabindex="0"><code class="language-js"><span class="token keyword">const</span> oc <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">OrgChart</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">chartContainer</span><span class="token operator">:</span> <span class="token string">'#chartContainerId'</span><span class="token punctuation">,</span> <span class="token literal-property property">data</span><span class="token operator">:</span> datasource <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
 </code></pre>
 <p>公开方法见 <a href="#api-%E5%8F%82%E8%80%83">API 参考</a>。节点和图表参数使用原生 <code>HTMLElement</code>；<code>updateNode</code> 按 ID 查找节点，<code>getEdges</code> 按端点 ID 或关系类型筛选汇报线。</p>
 <h4 id="数据与生命周期契约">数据与生命周期契约</h4>
 <p>初始化和编辑先复制节点记录及子节点数组，再添加内部布局信息，不修改原始数据。<code>createNode</code> 接收实例拥有的数据记录。请通过 <code>getHierarchy(true)</code> 或 <code>getFlatDatasource()</code> 获取当前编辑结果，不要依赖原始输入对象变化。默认标题和内容按文本渲染；HTML 应放在明确可信或经过净化的 <code>nodeTemplate</code> 中。</p>
 <p>从 v8 开始，标题字段中的 <code>&lt;a&gt;</code> 字符串会原样显示。要保留默认节点布局和控件，请将标题文字存为纯文本，再用 <code>createNode</code> 创建链接：</p>
-<pre><code class="language-js">new OrgChart({
-  chartContainer: '#chart-container',
-  data: { id: 'root', name: 'some text' },
-  createNode: function (node, data) {
-    if (data.id !== 'root') return;
-    const title = node.querySelector(':scope &gt; .title');
-    const link = node.ownerDocument.createElement('a');
-    link.href = 'something.html';
-    link.textContent = data.name;
-    title.replaceChild(link, title.lastChild);
-  }
-});
+<pre class="language-js" tabindex="0"><code class="language-js"><span class="token keyword">new</span> <span class="token class-name">OrgChart</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+  <span class="token literal-property property">chartContainer</span><span class="token operator">:</span> <span class="token string">'#chart-container'</span><span class="token punctuation">,</span>
+  <span class="token literal-property property">data</span><span class="token operator">:</span> <span class="token punctuation">{</span> <span class="token literal-property property">id</span><span class="token operator">:</span> <span class="token string">'root'</span><span class="token punctuation">,</span> <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'some text'</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+  <span class="token function-variable function">createNode</span><span class="token operator">:</span> <span class="token keyword">function</span> <span class="token punctuation">(</span><span class="token parameter">node<span class="token punctuation">,</span> data</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token keyword">if</span> <span class="token punctuation">(</span>data<span class="token punctuation">.</span>id <span class="token operator">!==</span> <span class="token string">'root'</span><span class="token punctuation">)</span> <span class="token keyword">return</span><span class="token punctuation">;</span>
+    <span class="token keyword">const</span> title <span class="token operator">=</span> node<span class="token punctuation">.</span><span class="token function">querySelector</span><span class="token punctuation">(</span><span class="token string">':scope &gt; .title'</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+    <span class="token keyword">const</span> link <span class="token operator">=</span> node<span class="token punctuation">.</span>ownerDocument<span class="token punctuation">.</span><span class="token function">createElement</span><span class="token punctuation">(</span><span class="token string">'a'</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+    link<span class="token punctuation">.</span>href <span class="token operator">=</span> <span class="token string">'something.html'</span><span class="token punctuation">;</span>
+    link<span class="token punctuation">.</span>textContent <span class="token operator">=</span> data<span class="token punctuation">.</span>name<span class="token punctuation">;</span>
+    title<span class="token punctuation">.</span><span class="token function">replaceChild</span><span class="token punctuation">(</span>link<span class="token punctuation">,</span> title<span class="token punctuation">.</span>lastChild<span class="token punctuation">)</span><span class="token punctuation">;</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
 </code></pre>
 <p>链接可以正常跳转，无需自定义点击处理函数。如果 URL 来自不可信的数据，请先验证再赋给 <code>href</code>。</p>
 <p>紧凑和家谱编辑尽可能只更新受影响分支，并保留选中、键盘焦点、展开和视口位置。重建分支中的节点可能被替换，应重新查询这些元素；子树更新不会替换无关分支。替换根数据或修改配置仍会重建图表。移除图表容器前调用 <code>destroy()</code>，释放全局监听器、Observer、待完成动画、拖拽预览和生成的控件。删除树根节点使用相同清理流程。</p>
@@ -1330,10 +1330,10 @@ console.log(chart.getChildren('lead'));
 </table></div>
 <h4 id="updatenodeid-patch">updateNode(id, patch)</h4>
 <p>只传要修改的字段。更新按字段浅合并，未传的字段保持不变。修改后仍是同一个节点，其他分支不会重建，已展开或折叠的分支也保持原状。</p>
-<pre><code class="language-js">// 设置 nodeContent: 'title' 后，图中显示姓名和职务，备注只保存在数据中。
-oc.updateNode('lead', { name: '小林', title: '高级工程师', note: '团队导师' });
-const json = JSON.stringify(oc.getHierarchy(true)); // 保存更新后的树
-const rows = oc.getFlatDatasource();                // 或保存平面记录
+<pre class="language-js" tabindex="0"><code class="language-js"><span class="token comment">// 设置 nodeContent: 'title' 后，图中显示姓名和职务，备注只保存在数据中。</span>
+oc<span class="token punctuation">.</span><span class="token function">updateNode</span><span class="token punctuation">(</span><span class="token string">'lead'</span><span class="token punctuation">,</span> <span class="token punctuation">{</span> <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'小林'</span><span class="token punctuation">,</span> <span class="token literal-property property">title</span><span class="token operator">:</span> <span class="token string">'高级工程师'</span><span class="token punctuation">,</span> <span class="token literal-property property">note</span><span class="token operator">:</span> <span class="token string">'团队导师'</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+<span class="token keyword">const</span> json <span class="token operator">=</span> <span class="token constant">JSON</span><span class="token punctuation">.</span><span class="token function">stringify</span><span class="token punctuation">(</span>oc<span class="token punctuation">.</span><span class="token function">getHierarchy</span><span class="token punctuation">(</span><span class="token boolean">true</span><span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">;</span> <span class="token comment">// 保存更新后的树</span>
+<span class="token keyword">const</span> rows <span class="token operator">=</span> oc<span class="token punctuation">.</span><span class="token function">getFlatDatasource</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">;</span>                <span class="token comment">// 或保存平面记录</span>
 </code></pre>
 <p>ID 取 <code>nodeId</code> 配置指定的字段值。DOM 成功时返回原节点元素，找不到时返回 <code>null</code>；Canvas 成功时返回 <code>null</code>，找不到时抛出 <code>RangeError</code>。ID 或补丁无效，或补丁包含标识、结构或布局字段（如 <code>children</code>、<code>parent_id</code>、<code>collapsed</code>）时，会抛出 <code>TypeError</code>，不会应用其他字段。</p>
 <p>默认标题和内容按纯文本显示。使用 <code>nodeTemplate</code> 时，只重新渲染该节点的模板。<code>createNode</code> 不会重复执行；如需同步自定义控件，可监听冒泡的 <code>update.orgchart</code> 事件，从 <code>event.detail.node</code> 和 <code>event.detail.data</code> 取得节点及新数据。使用 <code>contenteditable</code> 时，请在保存时显式调用 <code>updateNode</code>，图表不会从自定义 HTML 猜测要写回的字段。<a href="../../update-node.html">查看示例</a>。</p>
@@ -1357,7 +1357,7 @@ const rows = oc.getFlatDatasource();                // 或保存平面记录
 </tbody></table></div>
 <h4 id="getflatdatasource">getFlatDatasource()</h4>
 <p>按深度优先顺序返回全部已加载节点的平面数组快照，包括已折叠或隐藏的后代。节点字段与 <code>getHierarchy(true)</code> 相同，根据配置的 <code>nodeId</code> 重新计算 <code>parent_id</code>，并移除 <code>children</code>、<code>level</code> 和内部字段 <code>parentId</code>。根记录的 <code>parent_id</code> 为 <code>null</code>，导出不会修改图表数据。图表、节点或必要 ID 缺失时，返回与 <code>getHierarchy()</code> 相同的错误字符串。</p>
-<pre><code class="language-js">const records = oc.getFlatDatasource();
+<pre class="language-js" tabindex="0"><code class="language-js"><span class="token keyword">const</span> records <span class="token operator">=</span> oc<span class="token punctuation">.</span><span class="token function">getFlatDatasource</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
 </code></pre>
 <p>普通树的返回数组可以直接作为 <code>data</code> 重新渲染。家谱数据会额外生成同组共享的 <code>family_id</code>，例如 <code>family-1</code>；它们描述本次导出的分组，会替换原有 <code>family_id</code>，不是持久化的家庭标识。重建家谱时应使用<a href="../../family-tree-with-flat-datasource.html">平面家谱示例 (parent_id + family_id)</a>中的转换代码，而不是把记录直接作为单根平面数据源传入。参见 <a href="../../get-flat-datasource.html">getFlatDatasource 示例 (嵌套 UL)</a>，查看节点移动后的重复导出。</p>
 <h4 id="hideparentnode">hideParent(node)</h4>
@@ -1508,10 +1508,10 @@ const rows = oc.getFlatDatasource();                // 或保存平面记录
   </tr>
 </tbody></table></div>
 <p>本方法的返回对象的结构如下:</p>
-<pre><code class="language-js">{
-  "exist": true|false, // 标识你想了解的父节点，孩子节点，兄弟节点是否存在
-  "visible":true|false, // 标识相关节点当前是否可见
-}
+<pre class="language-js" tabindex="0"><code class="language-js"><span class="token punctuation">{</span>
+  <span class="token string-property property">"exist"</span><span class="token operator">:</span> <span class="token boolean">true</span><span class="token operator">|</span><span class="token boolean">false</span><span class="token punctuation">,</span> <span class="token comment">// 标识你想了解的父节点，孩子节点，兄弟节点是否存在</span>
+  <span class="token string-property property">"visible"</span><span class="token operator">:</span><span class="token boolean">true</span><span class="token operator">|</span><span class="token boolean">false</span><span class="token punctuation">,</span> <span class="token comment">// 标识相关节点当前是否可见</span>
+<span class="token punctuation">}</span>
 </code></pre>
 <h4 id="getrelatednodesnode-relation">getRelatedNodes(node, relation)</h4>
 <p>获得指定节点的关联节点。</p>
@@ -1603,9 +1603,9 @@ const rows = oc.getFlatDatasource();                // 或保存平面记录
 <p>将准备好的 canvas 导出为 PDF 下载。<code>exportScale</code> 是 canvas 的渲染缩放比例，用于保持 PDF 的逻辑尺寸；大多数场景应使用 <code>export()</code>。</p>
 <h3 id="文本框">文本框</h3>
 <p>树图和关系图都内置纯文本备注，无需加载 SVG 搭建示例。坐标相对图表左上角，位置和尺寸单位为 CSS 像素。默认尺寸为 192 × 64，省略 <code>text</code> 可直接输入。</p>
-<pre><code class="language-js">const box = chart.addTextBox({ x: 12, y: 8, width: 160, height: 48, text: '草稿' });
-const notes = chart.getTextBoxes();
-chart.removeTextBox(box);
+<pre class="language-js" tabindex="0"><code class="language-js"><span class="token keyword">const</span> box <span class="token operator">=</span> chart<span class="token punctuation">.</span><span class="token function">addTextBox</span><span class="token punctuation">(</span><span class="token punctuation">{</span> <span class="token literal-property property">x</span><span class="token operator">:</span> <span class="token number">12</span><span class="token punctuation">,</span> <span class="token literal-property property">y</span><span class="token operator">:</span> <span class="token number">8</span><span class="token punctuation">,</span> <span class="token literal-property property">width</span><span class="token operator">:</span> <span class="token number">160</span><span class="token punctuation">,</span> <span class="token literal-property property">height</span><span class="token operator">:</span> <span class="token number">48</span><span class="token punctuation">,</span> <span class="token literal-property property">text</span><span class="token operator">:</span> <span class="token string">'草稿'</span> <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+<span class="token keyword">const</span> notes <span class="token operator">=</span> chart<span class="token punctuation">.</span><span class="token function">getTextBoxes</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+chart<span class="token punctuation">.</span><span class="token function">removeTextBox</span><span class="token punctuation">(</span>box<span class="token punctuation">)</span><span class="token punctuation">;</span>
 </code></pre>
 <p><code>init()</code> 保留文本框，<code>destroy()</code> 清除文本框。请将 <code>getTextBoxes()</code> 的结果与组织数据分开保存，恢复时逐条调用 <code>addTextBox()</code>。空白文本框失焦后移除。</p>
 <h3 id="svg-剪贴板">SVG 剪贴板</h3>
@@ -1614,15 +1614,15 @@ chart.removeTextBox(box);
 <h3 id="右键菜单">右键菜单</h3>
 <p>在 SVG 搭建示例中，右键点击画布空白处，选择 <strong>Add text box</strong> 添加文本节点。可单击或框选，拖动框体移动，拖动右下角调整大小。双击或按 Enter 编辑，按 Esc 结束编辑，选中后按 Delete 删除。文本节点始终位于普通节点和连线下方，不能连线。</p>
 <p><a href="../../build-svg-chart.html">SVG 搭建示例</a> 使用 <code>contextMenu</code> 在画布右键位置添加节点或整理布局，在节点上剪切、复制或删除，在空白处粘贴节点，在连线或标注上选中起点或终点节点，或删除连线及其全部标注。组件负责定位、按 Esc 或点击外部关闭，并在 <code>init()</code> 或 <code>destroy()</code> 时清理菜单。</p>
-<pre><code class="language-js">chart.setOptions({
-  contextMenu(ctx) {
-    if (ctx.type === 'node') return [
-      { label: '聚焦节点', disabled: !ctx.node, action: () =&gt; ctx.node?.focus() }
-    ];
-    if (ctx.type === 'edge') return document.getElementById('line-actions');
-    return null; // 空白处保留浏览器菜单
-  }
-});
+<pre class="language-js" tabindex="0"><code class="language-js">chart<span class="token punctuation">.</span><span class="token function">setOptions</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+  <span class="token function">contextMenu</span><span class="token punctuation">(</span><span class="token parameter">ctx</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+    <span class="token keyword">if</span> <span class="token punctuation">(</span>ctx<span class="token punctuation">.</span>type <span class="token operator">===</span> <span class="token string">'node'</span><span class="token punctuation">)</span> <span class="token keyword">return</span> <span class="token punctuation">[</span>
+      <span class="token punctuation">{</span> <span class="token literal-property property">label</span><span class="token operator">:</span> <span class="token string">'聚焦节点'</span><span class="token punctuation">,</span> <span class="token literal-property property">disabled</span><span class="token operator">:</span> <span class="token operator">!</span>ctx<span class="token punctuation">.</span>node<span class="token punctuation">,</span> <span class="token function-variable function">action</span><span class="token operator">:</span> <span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">=&gt;</span> ctx<span class="token punctuation">.</span>node<span class="token operator">?.</span><span class="token function">focus</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">}</span>
+    <span class="token punctuation">]</span><span class="token punctuation">;</span>
+    <span class="token keyword">if</span> <span class="token punctuation">(</span>ctx<span class="token punctuation">.</span>type <span class="token operator">===</span> <span class="token string">'edge'</span><span class="token punctuation">)</span> <span class="token keyword">return</span> document<span class="token punctuation">.</span><span class="token function">getElementById</span><span class="token punctuation">(</span><span class="token string">'line-actions'</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+    <span class="token keyword">return</span> <span class="token keyword">null</span><span class="token punctuation">;</span> <span class="token comment">// 空白处保留浏览器菜单</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
 </code></pre>
 <p><code>ctx.target</code> 是命中元素，<code>ctx.originalEvent</code> 提供视口坐标。<code>canvas</code> 表示空白；<code>node</code> 提供节点元素 <code>node</code> 和不含子节点的浅拷贝 <code>data</code>；<code>edge</code> 提供连线浅拷贝 <code>edge</code>（仅图模式）；<code>textBox</code> 提供 <code>textBox</code> 和 <code>editor</code>；<code>control</code> 表示其他交互控件或图例。请显式判断 <code>ctx.type</code>，不处理的目标返回 <code>null</code>。图内自定义热区或标注可用 <code>data-oc-from</code> 和 <code>data-oc-to</code> 关联已有连线。</p>
 <ul>
@@ -1630,17 +1630,17 @@ chart.removeTextBox(box);
 <li>返回 <code>false</code> 可禁止组件菜单和原生菜单，适合直接打开自己的对话框。返回 <code>null</code> 或 <code>[]</code> 保留原生菜单。配置 <code>contextMenu: false</code> 则禁用功能。浏览器不支持 Popover API 时仍可执行回调，但无法显示内置菜单。</li>
 <li>只替换某一类右键行为时，在事件监听器内同步调用 <code>detail.respondWith(result)</code>，即可跳过原回调，不影响其他目标。例如在 SVG 搭建示例中：</li>
 </ul>
-<pre><code class="language-js">document.querySelector('#workspace').addEventListener('orgchart:contextmenu', ({ detail }) =&gt; {
-  if (detail.type !== 'edge') return;
-  detail.respondWith([{ label: '查看连线', action: () =&gt; console.log(detail.edge) }]);
-});
+<pre class="language-js" tabindex="0"><code class="language-js">document<span class="token punctuation">.</span><span class="token function">querySelector</span><span class="token punctuation">(</span><span class="token string">'#workspace'</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">addEventListener</span><span class="token punctuation">(</span><span class="token string">'orgchart:contextmenu'</span><span class="token punctuation">,</span> <span class="token punctuation">(</span><span class="token parameter"><span class="token punctuation">{</span> detail <span class="token punctuation">}</span></span><span class="token punctuation">)</span> <span class="token operator">=&gt;</span> <span class="token punctuation">{</span>
+  <span class="token keyword">if</span> <span class="token punctuation">(</span>detail<span class="token punctuation">.</span>type <span class="token operator">!==</span> <span class="token string">'edge'</span><span class="token punctuation">)</span> <span class="token keyword">return</span><span class="token punctuation">;</span>
+  detail<span class="token punctuation">.</span><span class="token function">respondWith</span><span class="token punctuation">(</span><span class="token punctuation">[</span><span class="token punctuation">{</span> <span class="token literal-property property">label</span><span class="token operator">:</span> <span class="token string">'查看连线'</span><span class="token punctuation">,</span> <span class="token function-variable function">action</span><span class="token operator">:</span> <span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">=&gt;</span> console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>detail<span class="token punctuation">.</span>edge<span class="token punctuation">)</span> <span class="token punctuation">}</span><span class="token punctuation">]</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
 </code></pre>
 <h3 id="事件">事件</h3>
 <p>OrgChart 会派发可冒泡的原生 <code>CustomEvent</code>。请使用 <code>addEventListener</code> 订阅，事件参数位于 <code>event.detail</code>。</p>
 <p>启用 <code>contextMenu</code> 后，图表在回调前派发 <code>orgchart:contextmenu</code>。在该自定义事件上调用 <code>preventDefault()</code> 可取消组件菜单。<code>orgchart:contextmenuopen</code> 和 <code>orgchart:contextmenuclose</code> 提供 <code>detail.menu</code>。点击内置菜单项会派发 <code>orgchart:contextmenuaction</code>，提供 <code>menu</code>、<code>item</code> 和点击事件 <code>event</code>。取消该事件可阻止操作并保持菜单打开；否则默认先关闭再执行操作，设置 <code>keepOpen: true</code> 可保持打开。</p>
-<pre><code class="language-js">oc.chart.addEventListener('nodedrop.orgchart', function (event) {
-  const { draggedNode, dragZone, dropZone } = event.detail;
-});
+<pre class="language-js" tabindex="0"><code class="language-js">oc<span class="token punctuation">.</span>chart<span class="token punctuation">.</span><span class="token function">addEventListener</span><span class="token punctuation">(</span><span class="token string">'nodedrop.orgchart'</span><span class="token punctuation">,</span> <span class="token keyword">function</span> <span class="token punctuation">(</span><span class="token parameter">event</span><span class="token punctuation">)</span> <span class="token punctuation">{</span>
+  <span class="token keyword">const</span> <span class="token punctuation">{</span> draggedNode<span class="token punctuation">,</span> dragZone<span class="token punctuation">,</span> dropZone <span class="token punctuation">}</span> <span class="token operator">=</span> event<span class="token punctuation">.</span>detail<span class="token punctuation">;</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
 </code></pre>
 <div class="table-scroll"><table>
   <thead>
@@ -1682,9 +1682,9 @@ chart.removeTextBox(box);
 <h4 id="默认的展开折叠节点功能虽然很好但是我想禁掉它咋办">默认的展开/折叠节点功能虽然很好，但是我想禁掉它，咋办？</h4>
 <p>关于这个需求的展开讨论可以看这个<a href="https://github.com/dabeng/OrgChart/issues/25">问题</a>。感谢<a href="https://github.com/der-robert">der-robert</a>和<a href="https://github.com/ActiveScottShaw">ActiveScottShaw</a>的非常有建设性的讨论:blush:</p>
 <p>我们提供了一个CSS类"noncollapsable"，可以方便地完成这件事。</p>
-<pre><code class="language-js">oc.chart.classList.add('noncollapsable'); // 禁掉展开/折叠
+<pre class="language-js" tabindex="0"><code class="language-js">oc<span class="token punctuation">.</span>chart<span class="token punctuation">.</span>classList<span class="token punctuation">.</span><span class="token function">add</span><span class="token punctuation">(</span><span class="token string">'noncollapsable'</span><span class="token punctuation">)</span><span class="token punctuation">;</span> <span class="token comment">// 禁掉展开/折叠</span>
 
-oc.chart.classList.remove('noncollapsable'); // 开启展开/折叠
+oc<span class="token punctuation">.</span>chart<span class="token punctuation">.</span>classList<span class="token punctuation">.</span><span class="token function">remove</span><span class="token punctuation">(</span><span class="token string">'noncollapsable'</span><span class="token punctuation">)</span><span class="token punctuation">;</span> <span class="token comment">// 开启展开/折叠</span>
 </code></pre>
 <h4 id="为啥根节点消失了看不到了">为啥根节点消失了，看不到了？</h4>
 <p>比如说我渲染了一个非常庞大的组织结构图，同时我启用了“平移”特性，这时如果我隐藏掉某个节点的大量的后代节点，可能会导致上层的一些节点在当前可视区域内消失。
