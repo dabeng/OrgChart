@@ -623,7 +623,7 @@
     if (!drag.guide) {
       drag.card.classList.add('lab-connect-source');
       drag.guide = routing.svgNode('path', { class: 'lab-connect-preview', stroke: '#1460a2',
-        'stroke-width': 2, 'stroke-dasharray': '4 3', fill: 'none', 'pointer-events': 'none' });
+        'stroke-width': 1, 'stroke-dasharray': '4 3', fill: 'none', 'pointer-events': 'none' });
       svg.append(drag.guide);
     }
     drag.guide.setAttribute('d', route ? routing.pathData(route) : `M ${a.x} ${a.y} L ${b.x} ${b.y}`);

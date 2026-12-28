@@ -136,7 +136,7 @@
         ? 'Each cell is a family. Partners stay together. Try expanding a parent, then switch renderers.' : hint;
       chart = new OrgChart(host, {
         data, renderer, history: true, enhancedInteractions: true, pan: true, zoom: true, nodeContent: 'role',
-        connectorStyle: { color: '#397b72', radius: 6 },
+        connectorStyle: { color: '#397b72', width: 1, radius: 6 },
         ...(interactive.checked ? {
           canvasAutoSize: true,
           nodeTemplate: data => `<section class="profile" style="width:${data.id === 0 ? 192 : 152}px;height:${data.id === 0 ? 68 : 48}px"><strong>${data.name}</strong><small>${data.role}</small><button type="button">Info</button></section>`,

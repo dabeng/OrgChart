@@ -46,7 +46,7 @@ window.relationshipMapSheets = (graph, geometry, freePlacement = false) => {
       viewBox: `0 ${top.y} ${geometry.width} ${bottom.y - top.y}`, overflow: 'hidden' });
     for (const { edge, parts } of routes) {
       band.append(svgNode('path', { d: pathData(parts), fill: 'none', stroke: edge.appearance?.color ?? '#171717',
-        'stroke-width': edge.appearance?.width ?? 1.7, 'stroke-dasharray': strokePattern(edge) }));
+        'stroke-width': edge.appearance?.width ?? 1, 'stroke-dasharray': strokePattern(edge) }));
     }
     for (const { edge, parts } of routes) {
       band.append(...endpointSymbols(parts, edge.appearance, edge.appearance?.color ?? '#171717', top.y, bottom.y));

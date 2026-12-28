@@ -48,12 +48,10 @@
     @media (hover: none) {
       #workspace .node .builder-handle { opacity: 1; pointer-events: auto; }
     }
-    #workspace [data-kind="direct"] { stroke-width: 1px; }
-    #workspace [data-kind="matrix"] { stroke-width: 2px; }
     #workspace :is(.builder-bus, .builder-branch) { stroke: var(--oc-line-color); stroke-width: 1px; fill: none; pointer-events: none; }
     #workspace .graph-hit { pointer-events: stroke; cursor: pointer; stroke: var(--oc-focus-color); stroke-opacity: 0; }
     #workspace .graph-hit:hover { stroke-opacity: .2; }
-    #workspace .builder-selected-line { stroke: var(--oc-focus-color); stroke-width: 1.5px; }
+    #workspace .builder-selected-line { stroke: var(--oc-focus-color); }
     .builder-selection-box {
       position: absolute; z-index: 20; pointer-events: none; box-sizing: border-box;
       border: 1px solid var(--oc-focus-color); background: color-mix(in srgb, var(--oc-focus-color) 12%, transparent);

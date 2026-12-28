@@ -361,7 +361,7 @@
     }
     if (!drag.guide) {
       drag.guide = routing.svgNode('path', { class: 'builder-guide', fill: 'none',
-        'stroke-dasharray': '4 3', 'stroke-width': 2 });
+        'stroke-dasharray': '4 3', 'stroke-width': 1 });
       svg().append(drag.guide);
     }
     if (drag.result.path) drag.guide.setAttribute('d', drag.result.path);
