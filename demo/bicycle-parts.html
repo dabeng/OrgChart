@@ -41,6 +41,7 @@
     ] };
     const batch = document.getElementById('batch');
     const chart = new OrgChart('#chart-container', { data: assembly, nodeContent: 'quantity' });
+    window.demoChart = chart;
     function updateOrder() {
       const parts = new Map();
       function visit(node, parentsNeeded) {

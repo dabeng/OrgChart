@@ -165,7 +165,7 @@ $ npm install orgchart
 
 ## [gihtub pages实例集合](https://dabeng.github.io/OrgChart/)
 
-每个示例的说明都放在标题下方的蓝色栏内，支持主题切换时，下拉菜单在同一栏的右侧。紧接着是随内容调整高度的交互预览。可通过预览下方的 **Example files** 查看 HTML 和引用的本地源码，切换文件不会重置图表。组件构建产物、共用主题切换脚本和 BrowserSync 开发客户端不单独显示为源码标签页。
+支持切换的示例默认使用 **DOM**。通过 **Theme** 下方的单选按钮可切换到 **Canvas**，首次切换时才加载相关依赖。SVG 和 Canvas 专用示例保持原引擎。可通过预览下方的 **Example files** 查看 HTML 和引用的本地源码，切换文件不会重置图表。组件构建产物、共用主题切换脚本和 BrowserSync 开发客户端不单独显示为源码标签页。
 ## [基于嵌套ul的实例集合](https://codepen.io/collection/nWqvzY)
 ## [基于嵌套table的实例集合](https://codepen.io/collection/AWxGVb/) (过时)
 

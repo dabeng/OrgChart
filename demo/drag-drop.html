@@ -58,8 +58,9 @@
         return true;
       }
     });
+    window.demoChart = oc;
 
-    oc.chart.addEventListener('nodedrop.orgchart', (event) => {
+    oc.chartContainer.addEventListener('nodedrop.orgchart', (event) => {
       const extraParams = event.detail;
       console.log('draggedNode:' + extraParams.draggedNode.querySelector('.title').textContent
         + ', dragZone:' + extraParams.dragZone.querySelector('.title').textContent

@@ -36,19 +36,21 @@
       { id: 'prototype', name: 'Prototype lab', parent_id: 'berlin' },
       { id: 'research', name: 'Global R&D VP', parent_id: 'ceo' }
     ];
-    const chart = new OrgChart('#chart-container', { data: roster, edgeTypes: {
+    const edgeTypes = {
       regional: { label: 'Line management' },
       functional: { label: 'Functional reporting', lineStyle: 'dashed' }
-    } });
+    };
+    const chart = new OrgChart('#chart-container', { data: roster });
+    window.demoChart = chart;
     const view = document.getElementById('reporting-view');
     function showManagers() {
-      const parents = chart.getParents(document.getElementById('shanghai'));
+      const parents = chart.getParents('shanghai');
       document.getElementById('shanghai-parents').textContent =
-        'Shanghai R&D reports to: ' + parents.map(p => p.querySelector('.title').textContent).join(' and ') + '.';
+        'Shanghai R&D reports to: ' + parents.map(p => p.name).join(' and ') + '.';
     }
     view.addEventListener('change', () => {
       if (view.value === 'region') {
-        chart.init({ data: roster });
+        chart.init({ data: roster, edgeTypes: undefined });
       } else {
         const nodes = roster.map(({ id, name }) => ({ id, name }));
         const edges = [];
@@ -56,7 +58,7 @@
           if (role.parent_id) edges.push({ from: role.parent_id, to: role.id, kind: 'regional' });
           if (role.functional) edges.push({ from: role.functional, to: role.id, kind: 'functional' });
         }
-        chart.init({ data: { nodes, edges } });
+        chart.init({ data: { nodes, edges }, edgeTypes });
       }
       showManagers();
     });

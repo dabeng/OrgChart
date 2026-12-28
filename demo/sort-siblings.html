@@ -27,6 +27,7 @@
         { id: 'design', name: 'Design' }, { id: 'ops', name: 'Operations' }
       ]
     } });
+    window.demoChart = chart;
     document.getElementById('reparent').onchange = e => chart.setOptions('draggable', e.target.checked);
     document.getElementById('order').onclick = () => {
       document.getElementById('result').textContent = chart.getFlatDatasource().map(row => row.name).join(' → ');

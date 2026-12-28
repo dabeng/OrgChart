@@ -60,6 +60,25 @@ body {
   overflow-wrap: anywhere;
 }
 
+.demo-display-controls {
+  display: grid;
+  justify-items: end;
+  gap: .35rem;
+  flex: none;
+  max-width: 100%;
+}
+.demo-display-controls [role="status"] { max-width: 12rem; overflow-wrap: anywhere; }
+.demo-display-controls [role="status"]:empty { display: none; }
+.demo-renderer-picker {
+  display: flex;
+  gap: .6rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: .875rem/1.4 Arial, sans-serif;
+}
+.demo-renderer-picker label { display: flex; align-items: center; gap: .2rem; cursor: pointer; }
+.demo-renderer-picker input { margin: 0; }
 .demo-theme-picker {
   display: inline-flex;
   flex: none;

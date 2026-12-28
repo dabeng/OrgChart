@@ -45,7 +45,7 @@
       return { from, to, percent: Number(percent) };
     });
     const companies = new Set(holdings.flatMap(h => [h.from, h.to]));
-    new OrgChart('#chart-container', { data: {
+    window.demoChart = new OrgChart('#chart-container', { data: {
       nodes: Array.from(companies, id => ({ id, name: id })), edges: holdings
     } });
     const investor = document.getElementById('investor');

@@ -109,6 +109,7 @@
         node.id = getId();
       }
     });
+    window.demoChart = oc;
 
     chartContainer.addEventListener('click', (event) => {
       const clickedNode = event.target.closest('.node');
@@ -203,6 +204,7 @@
               node.id = getId();
             }
           });
+          window.demoChart = oc;
           syncChartEditState();
         } else {
           oc.addParent(selectedNode || rootNode, { 'name': nodeVals[0], 'id': getId() });

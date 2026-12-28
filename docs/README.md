@@ -187,7 +187,7 @@ FYI, [How to use jQuery Orchart in React](https://stackblitz.com/edit/vitejs-vit
 
 ## [Demos](https://dabeng.github.io/OrgChart/)
 
-Each gallery example shows its instructions in the demo header directly below the title, with the theme picker on the right when available. The interactive preview follows and fits its contents. Use **Example files** below the preview to read the HTML and referenced local source files without resetting the chart. The library bundle, shared theme picker, and BrowserSync development client do not get their own tabs.
+In supported demos, use the radio buttons below **Theme** to switch between **DOM** (default) and **Canvas**. Canvas dependencies load on first use. Dedicated SVG and Canvas demos keep their own renderer. Use **Example files** below the preview to read the HTML and referenced local source files without resetting the chart. The library bundle, shared theme picker, and BrowserSync development client do not get their own tabs.
 
 - [I want to render 10,000 nodes within 500 milliseconds](https://dabeng.github.io/OrgChart/10000-nodes.html)
 

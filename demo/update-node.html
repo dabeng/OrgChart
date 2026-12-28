@@ -37,6 +37,7 @@
         lead, { id: 'operations', name: 'Morgan', title: 'Operations lead' }
       ] }
     });
+    window.demoChart = chart;
     const form = document.getElementById('edit-lead');
     for (const field of ['name', 'title', 'note']) form.elements.namedItem(field).value = lead[field];
     form.addEventListener('submit', event => {
@@ -47,7 +48,7 @@
     function showExport() {
       output.textContent = JSON.stringify(chart.getHierarchy(true), null, 2);
     }
-    chart.chart.addEventListener('update.orgchart', showExport);
+    chart.chartContainer.addEventListener('update.orgchart', showExport);
     showExport();
     document.getElementById('download').addEventListener('click', () => {
       const link = document.createElement('a');

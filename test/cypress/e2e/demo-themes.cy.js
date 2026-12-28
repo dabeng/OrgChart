@@ -1,6 +1,18 @@
 const picker = '.demo-theme-picker select';
 
 describe('Demo theme picker', () => {
+  it('switches the current demo between DOM and Canvas without resetting its theme', () => {
+    cy.visit('demo/local-datasource.html');
+    cy.get('[name="demo-renderer"][value="dom"]').should('be.checked');
+    cy.get(picker).select('blue');
+    cy.get('[name="demo-renderer"][value="canvas"]').check();
+    cy.get('#chart-container canvas').should('be.visible');
+    cy.get('[name="demo-renderer"][value="dom"]').check();
+    cy.get('#chart-container canvas').should('not.exist');
+    cy.contains('#chart-container .title', 'Lao Lao').should('be.visible');
+    cy.get(picker).should('have.value', 'blue');
+  });
+
   it('keeps the picker at the top right without covering the title or description', () => {
     cy.visit('demo/local-datasource.html');
     for (const width of [1100, 320]) {

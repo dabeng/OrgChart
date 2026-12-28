@@ -70,6 +70,7 @@
     const chart = new OrgChart('#chart-container', { data: project(), nodeContent: 'category',
       edgeTypes: { Owner: { label: 'Service owner' }, Backup: { label: 'Backup team', lineStyle: 'dashed' } }
     });
+    window.demoChart = chart;
     for (const control of [lens, backups]) {
       control.addEventListener('change', () => chart.init({ data: project() }));
     }

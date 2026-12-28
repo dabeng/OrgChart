@@ -98,6 +98,7 @@
         data: document.getElementById('ul-data'),
         draggable: true
       });
+      window.demoChart = oc;
       const exportDatasource = () => {
         const records = oc.getFlatDatasource();
         document.getElementById('flat-datasource-output').textContent = typeof records === 'string'
