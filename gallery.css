@@ -30,7 +30,7 @@ button { font: inherit; }
 }
 .brand, .site-header nav { display: flex; align-items: center; gap: .75rem; }
 .brand { font-weight: 750; text-decoration: none; }
-.brand img { width: 1.75rem; height: 1.75rem; }
+.brand img { width: 4rem; height: 4rem; flex: none; }
 .brand span { font-weight: 500; }
 .site-header nav { font-size: .9rem; }
 
