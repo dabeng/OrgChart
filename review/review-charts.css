@@ -41,8 +41,8 @@
 .review-pair [data-change="Ended"] { color: #52657c; stroke: #778ba3; stroke-dasharray: 4 3; }
 .review-pair [data-change="Started"] { color: #006747; stroke: #00845e; }
 .review-pair [data-change="Duty changed"] { color: #56518c; stroke: #7169ac; }
-.review-pair path[data-from] { stroke-width: 1.25; stroke-linejoin: round; }
-.review-pair path[data-from]:not([data-change]) { stroke: #647687; stroke-width: 1; }
+.review-pair path[data-from] { stroke-linejoin: round; }
+.review-pair path[data-from]:not([data-change]) { stroke: #647687; }
 @media print {
   .review-pair:not([hidden]) { display: none; }
 }
