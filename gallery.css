@@ -59,10 +59,10 @@ button { font: inherit; }
 #open-demo { font-size: .875rem; }
 #demo-files { margin-top: 1.5rem; }
 #demo-files-title { margin: 0 0 .5rem; font-size: 1.125rem; }
-.tabs { display: flex; gap: .25rem; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
+.tabs { display: flex; gap: .25rem; flex-wrap: wrap; background: #1e1f1c; border-radius: .4rem .4rem 0 0; }
 .tabs button {
   cursor: pointer;
-  color: var(--muted);
+  color: #cfcfc2;
   overflow-wrap: anywhere;
   min-width: 0;
   max-width: 100%;
@@ -71,8 +71,9 @@ button { font: inherit; }
   border-bottom: 3px solid transparent;
   background: none;
 }
-.tabs button:hover, .tabs button[aria-selected="true"] { color: var(--accent); background: var(--wash); }
-.tabs button[aria-selected="true"] { border-color: var(--accent); font-weight: 700; }
+.tabs button:hover { color: #f8f8f2; background: #3e3d32; }
+.tabs button[aria-selected="true"] { color: #f8f8f2; background: #272822; border-color: #a6e22e; font-weight: 700; }
+.tabs button:focus-visible { outline: 2px solid #66d9ef; outline-offset: -3px; }
 #demo-preview {
   display: block;
   width: 100%;
@@ -84,12 +85,22 @@ button { font: inherit; }
   padding: 1rem;
   max-height: max(30rem, calc(100dvh - 13rem));
   overflow: auto;
-  border: 1px solid var(--border);
-  border-top: 0;
-  background: var(--wash);
+  border-radius: 0 0 .4rem .4rem;
+  color-scheme: dark;
+  background: #272822;
+  color: #f8f8f2;
   font: .85rem/1.6 ui-monospace, Consolas, monospace;
 }
 #source-panels code { font: inherit; }
+#source-panels ::selection { background: #49483e; }
+#source-panels .token:is(.comment, .doctype, .prolog, .cdata) { color: #a6a28c; }
+#source-panels .token:is(.tag, .keyword, .operator, .important) { color: #f92672; }
+#source-panels .token:is(.attr-name, .selector, .function) { color: #a6e22e; }
+#source-panels .token:is(.string, .attr-value, .url, .char) { color: #e6db74; }
+#source-panels .token:is(.number, .boolean, .constant, .regex) { color: #ae81ff; }
+#source-panels .token:is(.property, .class-name, .builtin, .atrule) { color: #66d9ef; }
+#source-panels .token.parameter { color: #fd971f; }
+#source-panels .token.punctuation { color: #f8f8f2; }
 .source-status:empty { display: none; }
 
 @media (max-width: 48rem) {
