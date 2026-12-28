@@ -56,9 +56,16 @@ a:hover { color: var(--ink); }
   padding-inline-start: .6rem;
   font-size: .875rem;
 }
-.section-tree summary { padding: .4rem .5rem; font-weight: 650; overflow-wrap: anywhere; }
+.section-tree summary { padding-inline: .5rem; font-weight: 650; overflow-wrap: anywhere; }
+.section-tree summary a { flex: 1; padding: .4rem 0; color: inherit; }
 .section-tree a { display: block; padding: .3rem .55rem; text-decoration: none; overflow-wrap: anywhere; }
 .section-tree a:hover { text-decoration: underline; }
+.section-tree li > a[aria-current], .section-tree summary:has(> a[aria-current]) {
+  border-radius: .25rem;
+  color: var(--ink);
+  background: #e5e5e5;
+  font-weight: 700;
+}
 .mobile-toc { display: none; }
 
 article { max-width: 70rem; overflow-wrap: anywhere; }

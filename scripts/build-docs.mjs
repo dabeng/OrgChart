@@ -12,22 +12,20 @@ const publishedDocs = 'https://dabeng.github.io/OrgChart/docs/';
 const markdown = new MarkdownIt({ html: true, linkify: true });
 const locales = [
   { lang: 'en', name: 'English', dir: '', file: 'README.md', title: 'Documentation',
-    toc: 'On this page', browse: 'Browse sections', jump: 'Go to section', demos: 'Demos', versions: 'Other versions', skip: 'Skip to content' },
+    toc: 'On this page', browse: 'Browse sections', demos: 'Demos', versions: 'Other versions', skip: 'Skip to content' },
   { lang: 'zh-CN', name: '简体中文', dir: 'zh-cn/', file: 'README.zh-cn.md', title: '文档',
-    toc: '本页目录', browse: '浏览章节', jump: '跳到本节', demos: '演示', versions: '其他版本', skip: '跳到正文' },
+    toc: '本页目录', browse: '浏览章节', demos: '演示', versions: '其他版本', skip: '跳到正文' },
   { lang: 'zh-TW', name: '繁體中文', dir: 'zh-tw/', file: 'README.zh-tw.md', title: '文件',
-    toc: '本頁目錄', browse: '瀏覽章節', jump: '跳到本節', demos: '示範', versions: '其他版本', skip: '跳到正文' }
+    toc: '本頁目錄', browse: '瀏覽章節', demos: '示範', versions: '其他版本', skip: '跳到正文' }
 ];
 const escape = markdown.utils.escapeHtml;
 const fragment = id => `#${encodeURIComponent(id)}`;
 
-function renderToc(entries, jump, firstItem = '') {
-  return `<ul>${firstItem}${entries.map(({ id, text, children }) => {
-    const href = fragment(id);
-    const label = escape(text);
-    if (!children.length) return `<li><a href="${href}">${label}</a></li>`;
-    const sectionLink = `<li><a href="${href}" aria-label="${jump}: ${label}">${jump}</a></li>`;
-    return `<li><details class="disclosure"><summary>${label}</summary>${renderToc(children, jump, sectionLink)}</details></li>`;
+function renderToc(entries) {
+  return `<ul>${entries.map(({ id, text, children }) => {
+    const link = `<a href="${fragment(id)}">${escape(text)}</a>`;
+    if (!children.length) return `<li>${link}</li>`;
+    return `<li><details class="disclosure"><summary>${link}</summary>${renderToc(children)}</details></li>`;
   }).join('')}</ul>`;
 }
 
@@ -105,7 +103,7 @@ for (const locale of locales) {
 
   const body = document.createElement('article');
   body.append(content);
-  const toc = renderToc(entries, locale.jump);
+  const toc = renderToc(entries);
   const languages = locales.map(item => `<a href="${docs}${item.dir}" lang="${item.lang}" hreflang="${item.lang}"${item === locale ? ' aria-current="page"' : ''}>${item.name}</a>`).join('');
   const output = new URL(`demo/docs/${locale.dir}`, root);
   await mkdir(output, { recursive: true });
@@ -118,6 +116,7 @@ for (const locale of locales) {
   <link rel="icon" href="${demos}img/logo.png">
   <link rel="stylesheet" href="${demos}site.css">
   <link rel="stylesheet" href="${docs}style.css">
+  <script defer src="${docs}navigation.js"></script>
 </head>
 <body>
   <a class="skip" href="#content">${locale.skip}</a>
