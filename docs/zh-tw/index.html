@@ -46,7 +46,8 @@
 <h2 id="圖表如何繪製">圖表如何繪製</h2>
 <p><code>history: true</code> 預設保留 30 步，亦可指定正整數。使用 <code>undo()</code>、<code>redo()</code>、<code>canUndo()</code>、<code>canRedo()</code>、<code>clearHistory()</code>。切換引擎保留資料歷史。結構歷史記錄路徑、移除的分支或圖的節點、邊與位置差異，不儲存整圖快照。刪除大分支仍需保留該分支。</p>
 <p>DOM 和 Canvas 共用編輯命令。復原和重做結構變更時會保留圖表根元素和渲染器，不重新初始化圖表。版面仍可能重新計算，節點卡片或圖層可能被替換，請使用 ID 或 NodeRef。</p>
-<p>監聽容器上的 <code>changeset.orgchart</code>，以 <code>detail.source</code> 和 <code>detail.changes</code> 取得來源與操作。同步批次在最外層結束時將已完成的編輯合併為一步，先交給渲染器，再通知一次監聽器。回呼拋錯時也會處理已完成的編輯。DOM 編輯保持同步。<code>workerLayout: true</code> 將固定尺寸 Canvas 一般樹的首次幾何計算交給 Worker，請等待 <code>initCompleted</code>；不支援時回退主執行緒。</p>
+<p>監聽容器上的 <code>changeset.orgchart</code>，以 <code>detail.source</code> 和 <code>detail.changes</code> 取得來源與操作。同步批次在最外層結束時將已完成的編輯合併為一步，先交給渲染器，再通知一次監聽器。回呼拋錯時也會處理已完成的編輯。DOM 編輯保持同步。</p>
+<p><code>workerLayout: true</code> 適用於固定尺寸 Canvas 初始化、展開摺疊、篩選及樹形結構編輯。Graph 由 Worker 計算已排序層級的橫座標，連線、碰撞判斷和剪貼簿提交仍在主執行緒。首次初始化請等待 <code>initCompleted</code>。後續 <code>layout.orgchart</code> 事件的 <code>detail.reason</code> 為 <code>visibility</code>、<code>filter</code> 或 <code>edit</code>，<code>detail.worker</code> 表示是否採用背景結果。新請求取代舊任務；立即定位或匯出時會同步完成待處理的佈局（<code>detail.synchronous</code>）。自動測量、分支隔離、視口遷移和 Worker 不可用時使用主執行緒。</p>
 <p><code>exportSVG(filename?)</code> 回傳結構向量圖，不複製 HTML 或圖片。<code>exportTiles({width, height, onTile})</code> 逐塊交付畫布，<code>exportPages({width, height, margin, orientation})</code> 使用 jsPDF 分頁下載，可能切開節點。兩者支援 <code>signal</code> 與 <code>onProgress(done, total)</code>。<code>nodeStyle</code> 可設定框線、圓角、陰影、字型與互動色彩；<code>connectorStyle</code> 設定連線，Canvas 一般樹橫排另支援直線與貝茲曲線。</p>
 <p>「使用原生 DOM」不等於「只使用 HTML 和 CSS」：行內 SVG 元素也是瀏覽器 DOM 的一部分。引入多父節點後，改變的是<strong>匯報線的畫法</strong>，不是將員工卡片改畫成 SVG。元件依資料來源選擇繪製方式，不需要開啟 SVG 選項。</p>
 <div class="table-scroll"><table>
@@ -73,6 +74,7 @@
 <p><strong>移動卡片。</strong> 兩種引擎均支援 <code>graphDraggable: true</code> 自由拖曳，或設定為 <code>'horizontal'</code> 限定同層橫向移動。拖曳時重新佈線，不改變匯報關係，最後一個有效位置儲存至 <code>graphPosition</code>。</p>
 <p><strong>圖表剪貼簿。</strong> 啟用 <code>graphClipboard: true</code>（<code>graphDraggable: true</code> 時預設開啟）後，Ctrl/⌘ 點選可混選卡片和文字方塊，整組拖曳保持間距。Ctrl/⌘ + C/X/V 或 <code>copySelection()</code>、<code>cutSelection()</code>、<code>pasteSelection()</code> 只攜帶選取卡片之間的邊。按 Delete 或呼叫 <code>deleteSelection()</code> 只刪除選取項目及其關聯邊，保留未選取的下屬，不覆蓋剪貼簿。切換引擎保留卡片多選和複製內容。Canvas 使用目前的選取範圍，不接受直接傳入的 DOM 元素。</p>
 <p><strong><a href="../../renderer-switch.html">雙引擎對照範例</a>。</strong> Canvas 原生繪製卡片和連線。以滑鼠右鍵點選連線時，選單回呼收到 <code>ctx.type === 'edge'</code> 和關係資料副本 <code>ctx.edge</code>。文字方塊使用隨圖平移、縮放的可編輯 HTML 覆蓋層。匯出點陣圖時繪製純文字，不重現任意 HTML 或 CSS。</p>
+<p>請透過圖表 API 讀取選取狀態，不要查詢 CSS 類別。圖表統一管理選取，切換渲染器時保留選取。為相容舊版 Graph 框選，DOM 適配器增量接收卡片和文字方塊的 <code>.selected</code> 變更，同一輪操作中立即讀取也能生效。Canvas 與 SVG 共用文字和裝飾佈局；結構化 SVG 不包含外部圖片和互動式 HTML 控制項。</p>
 <p><strong>切換引擎。</strong> 只改變 <code>renderer</code> 時，保留圖的選取節點、收合狀態和縮放比例，不重複觸發 <code>selectionchange.orgchart</code>。選取卡片在容器內的位置保持不變；沒有可見的選取節點時，以第一個根節點定位。因收合而隱藏的節點仍保留選取狀態。</p>
 <h2 id="能做什麼">能做什麼</h2>
 <p>OrgChart 是用來建立、瀏覽和維護組織架構、家譜與其他階層關係的瀏覽器元件。它涵蓋從載入記錄、編輯樹狀圖、追蹤關係到分享成果的完整流程。</p>

@@ -49,9 +49,8 @@
       #workspace .node .builder-handle { opacity: 1; pointer-events: auto; }
     }
     #workspace :is(.builder-bus, .builder-branch) { stroke: var(--oc-line-color); stroke-width: 1px; fill: none; pointer-events: none; }
-    #workspace .graph-hit { pointer-events: stroke; cursor: pointer; stroke: var(--oc-focus-color); stroke-opacity: 0; }
-    #workspace .graph-hit:hover { stroke-opacity: .2; }
-    #workspace .builder-selected-line { stroke: var(--oc-focus-color); }
+    #workspace .graph-hit { pointer-events: stroke; cursor: pointer; stroke-opacity: 0; }
+    #workspace :is(.builder-hover-line, .builder-selected-line) { stroke: var(--oc-focus-color); }
     .builder-selection-box {
       position: absolute; z-index: 20; pointer-events: none; box-sizing: border-box;
       border: 1px solid var(--oc-focus-color); background: color-mix(in srgb, var(--oc-focus-color) 12%, transparent);
@@ -119,7 +118,7 @@
     <p>Drag a text box to move it, double-click to edit, or drag its lower-right corner to resize. Press Esc to finish editing. Text boxes stay behind nodes and lines and cannot be connected.</p>
     <ol>
       <li>Drag the <strong>Node</strong> card from the toolbar onto the grid, or select it and click an empty spot. Drag a node to move it.</li>
-      <li>Hover over a manager or Tab to its connection dot. Drag the dot to a report, or select the dot and then the report. The preview arrow points to the report; a thin solid line keeps the previewed route without the arrow. Hold Shift when starting for a dashed matrix line.</li>
+      <li>Hover over a manager or Tab to its connection dot. Drag the dot to a report, or select the dot and then the report. The dashed preview arrow and finished line are both 1px wide. Hold Shift when starting for a dashed matrix line.</li>
       <li>Direct reports can share a horizontal bar. Select the branch leading to a report, not the shared bar. Double-click a line or note to change the line type or edit notes. Clear a note to remove it. Choose <strong>Save</strong> to apply changes, or click outside to discard them.</li>
       <li>Ctrl/⌘-click lines to select them, then right-click any selected line and choose <strong>Delete</strong> or press <kbd>Delete</kbd>. This removes the selected lines and notes, not the nodes. Right-clicking an unselected line selects only that line. Cut and Copy are disabled; Paste is hidden. <strong>Tidy layout</strong> centers the layered chart near the top of the grid without changing relationships.</li>
     </ol>

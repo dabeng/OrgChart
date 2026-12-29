@@ -22,17 +22,17 @@ button { font: inherit; }
   top: 0;
   z-index: 1;
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 1rem;
+  gap: .5rem;
   min-height: 4rem;
   padding-inline: clamp(1rem, 3vw, 2.5rem);
+  padding-inline-start: .25rem;
 }
 .brand, .site-header nav { display: flex; align-items: center; gap: .75rem; }
 .brand { font-weight: 750; text-decoration: none; }
 .brand img { width: 4rem; height: 4rem; flex: none; }
 .brand span { font-weight: 500; }
-.site-header nav { font-size: .9rem; }
+.site-header nav { margin-inline-start: auto; font-size: .9rem; }
 
 .gallery { display: grid; grid-template-columns: minmax(13rem, 18rem) minmax(0, 1fr); min-height: calc(100dvh - 4rem); }
 .catalog {
@@ -51,7 +51,21 @@ button { font: inherit; }
 .catalog li a { display: block; padding: .3rem .55rem; font-size: .875rem; text-decoration: none; overflow-wrap: anywhere; }
 .catalog li a:hover { text-decoration: underline; }
 .catalog li a[aria-current] { border-radius: .25rem; color: var(--ink); background: var(--selected); font-weight: 700; }
-#catalog-toggle { display: none; }
+#catalog-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 0;
+  border-radius: .3rem;
+  color: #e5e5e5;
+  background: transparent;
+  cursor: pointer;
+}
+#catalog-toggle:hover { color: #fff; background: #333; }
+#catalog-toggle[aria-expanded="false"] .chevron { transform: translateX(31px) scaleX(-1); }
+.gallery:has(.catalog[hidden]) { grid-template-columns: minmax(0, 1fr); }
 
 #viewer { min-width: 0; padding: clamp(1rem, 2.5vw, 2rem); }
 .viewer-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .35rem 1rem; margin-bottom: .85rem; }
@@ -95,7 +109,10 @@ button { font: inherit; }
   .site-header, .catalog { position: static; }
   .gallery { grid-template-columns: minmax(0, 1fr); }
   .catalog { padding: .65rem 1rem; border-inline-end: 0; border-bottom: 1px solid var(--border); max-height: min(60dvh, 30rem); }
-  #catalog-toggle { display: block; cursor: pointer; color: var(--ink); padding: .35rem .7rem; border: 1px solid var(--border); border-radius: .3rem; background: var(--paper); }
-  #catalog-toggle:not([hidden])[aria-expanded="false"] + nav { display: none; }
-  #demo-list { margin-top: .45rem; }
+}
+
+@media (max-width: 26rem) {
+  .brand, .site-header nav { gap: .4rem; }
+  .brand img { width: 2.5rem; height: 2.5rem; }
+  .brand span { display: none; }
 }
