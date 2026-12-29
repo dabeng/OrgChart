@@ -12,6 +12,13 @@
 </head>
 <body>
   <header class="site-header">
+    <button id="catalog-toggle" type="button" aria-controls="catalog" hidden>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="2" y="2" width="20" height="20" rx="2"/>
+        <path d="M9 2v20"/>
+        <path class="chevron" d="M17 9l-3 3 3 3"/>
+      </svg>
+    </button>
     <a class="brand" href="./"><img src="img/logo.png" alt="">OrgChart <span>Demos</span></a>
     <nav aria-label="Project links">
       <a href="docs/">Docs</a>
@@ -19,8 +26,7 @@
     </nav>
   </header>
   <div class="gallery">
-    <aside class="catalog">
-      <button id="catalog-toggle" type="button" aria-controls="demo-list" aria-expanded="false" hidden>Browse demos</button>
+    <aside class="catalog" id="catalog">
       <nav id="demo-list" aria-label="Demo catalog">
         <details class="disclosure" open>
           <summary>Data sources</summary>

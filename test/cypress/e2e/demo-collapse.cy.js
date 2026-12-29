@@ -659,6 +659,19 @@ describe('Demo inventory', () => {
     cy.get('#source-panels [role="tabpanel"]:visible code').should('contain.text', 'function trySample');
   });
 
+  it('gives the viewer the full width when the desktop catalog is collapsed', () => {
+    cy.viewport(1200, 800);
+    cy.visit('demo/index.html?demo=vertical-level');
+    cy.get('#viewer').invoke('width').then(width => {
+      cy.get('.site-header #catalog-toggle').click();
+      cy.get('#demo-list').should('not.be.visible');
+      cy.get('#viewer').invoke('width').should('be.greaterThan', width);
+      cy.get('#catalog-toggle').click();
+      cy.get('#viewer').invoke('width').should('eq', width);
+      cy.get('#demo-list a[href="vertical-level.html"][aria-current]').should('be.visible');
+    });
+  });
+
   it('closes the narrow-screen catalog after selecting an example', () => {
     cy.viewport(390, 844);
     cy.visit('demo/index.html');

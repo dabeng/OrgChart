@@ -1,6 +1,8 @@
 (() => {
   const catalog = document.querySelector('#demo-list');
   const toggle = document.querySelector('#catalog-toggle');
+  const sidebar = document.querySelector('#catalog');
+  const narrowScreen = window.matchMedia('(max-width: 48rem)');
   const viewer = document.querySelector('#viewer');
   const title = document.querySelector('#demo-title');
   const standalone = document.querySelector('#open-demo');
@@ -188,16 +190,23 @@
         history.pushState(null, '', url);
         showDemo(link);
       }
-      if (getComputedStyle(toggle).display !== 'none') {
-        toggle.setAttribute('aria-expanded', 'false');
+      if (narrowScreen.matches) {
+        setCatalogExpanded(false);
         title.focus();
       }
     });
   }
 
-  toggle.addEventListener('click', () => {
-    toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') === 'false'));
-  });
+  function setCatalogExpanded(expanded) {
+    sidebar.hidden = !expanded;
+    toggle.setAttribute('aria-expanded', String(expanded));
+    toggle.title = expanded ? 'Collapse demo catalog' : 'Expand demo catalog';
+    toggle.setAttribute('aria-label', toggle.title);
+  }
+
+  toggle.addEventListener('click', () => setCatalogExpanded(sidebar.hidden));
+  narrowScreen.addEventListener('change', () => setCatalogExpanded(!narrowScreen.matches));
+  setCatalogExpanded(!narrowScreen.matches);
 
   window.addEventListener('popstate', showFromUrl);
   viewer.hidden = false;
